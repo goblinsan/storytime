@@ -566,9 +566,13 @@ export default function Characters() {
     const qualifierWeight = (asset: MediaAsset) =>
       (asset.caption || asset.title || '').trim().split(/\s+/).filter(Boolean).length;
 
+    // The work being read through leads: its pictures are drawn in its style,
+    // so a graphic novel's inked portrait comes before the story's painted one.
+    const ofWork = (asset: MediaAsset) => (workId && asset.work?.id === workId ? 0 : 1);
     const ordered = (found: MediaAsset[]) =>
       [...found].sort((a, b) =>
-        (a.kind === 'reference' ? 0 : 1) - (b.kind === 'reference' ? 0 : 1)
+        ofWork(a) - ofWork(b)
+        || (a.kind === 'reference' ? 0 : 1) - (b.kind === 'reference' ? 0 : 1)
         || qualifierWeight(a) - qualifierWeight(b)
         || (a.caption || a.title || '').localeCompare(b.caption || b.title || ''));
 
@@ -585,7 +589,7 @@ export default function Characters() {
       }
       return ordered(found);
     };
-  }, [media.data]);
+  }, [media.data, workId]);
 
   /** Every edge touching a character, read from that character's end. */
   const tiesOf = useMemo(() => {

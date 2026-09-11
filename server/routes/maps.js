@@ -24,6 +24,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
+import { ACTIVE_WORK_FIRST } from '../pictureOrder.js';
 import { keepImage } from '../mediaStore.js';
 import { buildMapPrompt } from '../mapAgent.js';
 import { buildPlaceImagePrompt } from '../placeImageAgent.js';
@@ -152,7 +153,7 @@ router.get('/universe/:projectId', async (req, res) => {
   const pictures = await db.all(`
     SELECT id, url, kind, title, caption FROM media_assets
     WHERE subject_type = 'universe' AND subject_id = ? AND kind <> 'map'
-    ORDER BY created_at DESC
+    ORDER BY ${ACTIVE_WORK_FIRST}
   `, universe.id);
 
   // What sits directly in the universe: the places nothing else contains.
@@ -314,7 +315,7 @@ router.get('/place/:locationId', async (req, res) => {
     SELECT id, url, kind, title, caption
     FROM media_assets
     WHERE subject_type = 'location' AND subject_id = ? AND kind <> 'map'
-    ORDER BY created_at DESC
+    ORDER BY ${ACTIVE_WORK_FIRST}
   `, place.id);
 
   const inside = await db.all(

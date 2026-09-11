@@ -50,6 +50,7 @@ export default function NewWork({
   const [titled, setTitled] = useState(false);
   const [brief, setBrief] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const box = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -78,6 +79,7 @@ export default function NewWork({
     setTitle('');
     setTitled(false);
     setBrief('');
+    setFailed(null);
     opener.current?.focus();
   };
 
@@ -96,6 +98,7 @@ export default function NewWork({
     if (!ready || busy) return;
     const name = shownTitle.trim();
     setBusy(true);
+    setFailed(null);
     try {
       const made = await onCreate({
         title: name,
@@ -114,7 +117,14 @@ export default function NewWork({
       close();
       onCreated(made.id, said);
     } catch (e) {
-      onFailed(`Not created: ${e instanceof Error ? e.message : String(e)}`);
+      // Said here, inside the dialog. Said only in the page's status line, it
+      // sat behind the dialog, and Create looked like it did nothing at all.
+      const raw = e instanceof Error ? e.message : String(e);
+      const why = /failed to fetch|load failed|networkerror/i.test(raw)
+        ? 'the server did not answer. It may be restarting; try again in a moment.'
+        : raw;
+      setFailed(why);
+      onFailed(`Not created: ${why}`);
     } finally {
       setBusy(false);
     }
@@ -231,6 +241,8 @@ export default function NewWork({
                 ? 'Held to for every part it writes. What it is and a style for its pictures are proposed as soon as it is made.'
                 : 'Given a description, what it is and its parts are proposed as soon as it is made.'}
             </p>
+
+            {failed && <p className="editorial-field__failed" role="alert">{`Not created: ${failed}`}</p>}
 
             <div className="editorial-field__actions">
               <button type="submit" className="editorial-button editorial-button--secondary" disabled={busy || !ready}>

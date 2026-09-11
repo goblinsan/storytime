@@ -98,9 +98,12 @@ function named(raw: string | undefined | null): string {
  * one is most of what anybody does in a library.
  */
 function Viewer({
-  universeId, assets, index, busy, onStep, onClose, onDescribe, onDeleted,
+  universeId, assets, index, busy, onStep, onClose, onDescribe, onDeleted, works, onRetag,
 }: {
   universeId: string;
+  /** The works a picture can be drawn for. */
+  works: Array<{ id: string; title: string }>;
+  onRetag: (asset: MediaAsset, workId: string | null) => void;
   assets: MediaAsset[];
   index: number;
   busy: string | null;
@@ -156,6 +159,19 @@ function Viewer({
             {[inWords(asset.kind), asset.subject ? inWords(asset.subject.type) : null,
               STATUS_LABEL[asset.descriptionStatus]].filter(Boolean).join(' · ')}
           </p>
+          {/* Which work's style it is in. Pictures kept from a proposal know;
+              older ones and uploads are told here. */}
+          <label className="editorial-viewer__work">
+            <span className="editorial-form-label">Drawn for</span>
+            <select
+              className="editorial-field__select"
+              value={asset.work?.id ?? ''}
+              onChange={(e) => onRetag(asset, e.target.value || null)}
+            >
+              <option value="">No work</option>
+              {works.map((w) => <option key={w.id} value={w.id}>{w.title || 'Untitled'}</option>)}
+            </select>
+          </label>
           {asset.visualDescription && (
             <p className="editorial-viewer__description">{asset.visualDescription}</p>
           )}
@@ -242,7 +258,9 @@ export default function Media() {
   const { status, data, error, retry } = useAsync(
     (signal) => editorialApi.listMedia(id, signal), [id],
   );
+  const works = useAsync((signal) => editorialApi.listWorkTree(id, signal), [id]);
   const [kind, setKind] = useState('all');
+  const [drawnFor, setDrawnFor] = useState('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const tiles = useRef<Array<HTMLButtonElement | null>>([]);
@@ -265,7 +283,10 @@ export default function Media() {
     );
   }
 
-  const assets = data.filter((a) => kind === 'all' || a.kind === kind);
+  const assets = data.filter((a) => (kind === 'all' || a.kind === kind)
+    && (drawnFor === 'all' || (drawnFor === 'none' ? !a.work : a.work?.id === drawnFor)));
+  const topWorks = (works.data?.works ?? []).filter((w) => !w.parentId);
+  const everything = kind === 'all' && drawnFor === 'all';
 
   const describe = async (asset: MediaAsset) => {
     setBusy(asset.id);
@@ -283,27 +304,42 @@ export default function Media() {
         title={universe.data?.title ?? 'Media'}
         standfirst={`${data.length} pictures. Open one to see it in full, or to have what is in it described.`}
         action={(
-          <div className="editorial-form-group">
-            <label className="editorial-form-label" htmlFor="media-kind">Kind</label>
-            <select
-              id="media-kind"
-              className="editorial-field__select"
-              value={kind}
-              onChange={(e) => { setKind(e.target.value); setViewing(null); }}
-            >
-              <option value="all">Everything</option>
-              {KINDS.map((k) => <option key={k} value={k}>{inWords(k)}</option>)}
-            </select>
+          <div className="editorial-media-filters">
+            <div className="editorial-form-group">
+              <label className="editorial-form-label" htmlFor="media-kind">Kind</label>
+              <select
+                id="media-kind"
+                className="editorial-field__select"
+                value={kind}
+                onChange={(e) => { setKind(e.target.value); setViewing(null); }}
+              >
+                <option value="all">Everything</option>
+                {KINDS.map((k) => <option key={k} value={k}>{inWords(k)}</option>)}
+              </select>
+            </div>
+            <div className="editorial-form-group">
+              <label className="editorial-form-label" htmlFor="media-work">Drawn for</label>
+              <select
+                id="media-work"
+                className="editorial-field__select"
+                value={drawnFor}
+                onChange={(e) => { setDrawnFor(e.target.value); setViewing(null); }}
+              >
+                <option value="all">Any work</option>
+                {topWorks.map((w) => <option key={w.id} value={w.id}>{w.title || 'Untitled'}</option>)}
+                <option value="none">No work</option>
+              </select>
+            </div>
           </div>
         )}
       />
 
       {assets.length === 0 ? (
         <EmptyState
-          title={kind === 'all' ? 'No pictures yet' : `No ${kind} pictures`}
-          description={kind === 'all'
+          title={everything ? 'No pictures yet' : 'Nothing here'}
+          description={everything
             ? 'Illustrations, concept art, covers, maps and storyboard panels for this universe will appear here.'
-            : 'Try another kind, or Everything.'}
+            : 'Try another kind or another work.'}
         />
       ) : (
         <ul className="editorial-thumbs">
@@ -338,6 +374,11 @@ export default function Media() {
           onClose={() => close(viewing)}
           onDescribe={describe}
           onDeleted={() => { setViewing(null); retry(); }}
+          works={topWorks}
+          onRetag={async (asset, workId) => {
+            await editorialApi.setPictureWork(asset.id, workId);
+            retry();
+          }}
         />
       )}
     </Surface>

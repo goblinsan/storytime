@@ -4973,6 +4973,21 @@
   opacity: 1;
 }
 
+/* Media: filtering by kind and by the work a picture was drawn for, and the
+   viewer's control for saying which work that is. */
+.editorial-media-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--editorial-space-4, 1rem);
+}
+
+.editorial-viewer__work {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+
 /* Starting a record.
    A dialog rather than a strip in the list column: the control belongs to the
    surface, not to the list, and on a narrow screen a control inside the list

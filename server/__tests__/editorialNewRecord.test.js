@@ -22,6 +22,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const editorial = path.join(here, '..', '..', 'src', 'editorial');
 const pagesDir = path.join(editorial, 'pages');
 const CONTROL = path.join(editorial, 'components', 'NewRecord.tsx');
+// Works starts one two ways -- adapting a work or from scratch -- and asks for
+// a form and an audience, so it has a control of its own: the same dialog, in
+// the same classes, not a form written into the page.
+const WORK_CONTROL = path.join(editorial, 'components', 'NewWork.tsx');
+const USES = /from '\.\.\/components\/New(Record|Work)'/;
 
 /** The surfaces that hold records of their own, and what each one starts. */
 const SURFACES = {
@@ -44,7 +49,7 @@ describe('a surface can start a record', () => {
     // does not notice a new surface checks nothing about it.
     const using = readdirSync(pagesDir)
       .filter((f) => f.endsWith('.tsx'))
-      .filter((f) => /from '\.\.\/components\/NewRecord'/.test(
+      .filter((f) => USES.test(
         readFileSync(path.join(pagesDir, f), 'utf8'),
       ));
     const missing = using.filter((f) => !(f in SURFACES));
@@ -67,6 +72,13 @@ describe('a surface can start a record', () => {
     // A name and nothing else is the whole point: a form that demands a
     // category before it will take a name stops you mid-thought.
     expect(src).toMatch(/onCreate: \(name: string, extra: string, parentId: string\) => Promise<string>/);
+
+    const work = readFileSync(WORK_CONTROL, 'utf8');
+    expect(work).toMatch(/className="editorial-newrecord"/);
+    expect(work).toMatch(/showModal\(\)/);
+    // Its failure is said inside the dialog. Said only in the page's status
+    // line it sat behind the dialog, and Create looked like it did nothing.
+    expect(work).toMatch(/role="alert"/);
   });
 
   it('is offered by every surface that holds records, from its masthead', () => {
@@ -75,12 +87,12 @@ describe('a surface can start a record', () => {
       // In the head, where it belongs to the surface. In the list column it
       // belonged to the list, and went away with it on a narrow screen.
       expect(src, `${file} does not put the control in its masthead`)
-        .toMatch(/action=\{\(\s*\n\s*<NewRecord/);
+        .toMatch(/action=\{\(\s*\n\s*<New(Record|Work)\b/);
       // A nesting surface offers a second one inside the record, where the
       // parent is the thing you are standing in rather than a choice.
       expect(src, `${file} offers no way to start a record`)
-        .toMatch(/from '\.\.\/components\/NewRecord'/);
-      expect(src, `${file} imports the control but renders none`).toMatch(/<NewRecord/);
+        .toMatch(USES);
+      expect(src, `${file} imports the control but renders none`).toMatch(/<New(Record|Work)\b/);
       expect(src, `${file} renders the control but calls nothing`)
         .toMatch(new RegExp(`editorialApi\\.${method}\\b`));
     }

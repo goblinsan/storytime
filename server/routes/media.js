@@ -36,6 +36,8 @@ const shape = (row) => ({
   visualDescription: row.visualDescription ?? '',
   descriptionStatus: row.descriptionStatus,
   dashboardTaskId: row.dashboardTaskId ?? null,
+  // The work whose style it was drawn in, when it was drawn for one.
+  work: row.workId ? { id: row.workId, title: row.workTitle ?? null } : null,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -46,6 +48,7 @@ const SELECT = `
          observable_traits AS "observableTraits", inferred_traits AS "inferredTraits",
          uncertainties, visual_description AS "visualDescription",
          description_status AS "descriptionStatus", dashboard_task_id AS "dashboardTaskId",
+         work_id AS "workId",
          created_at AS "createdAt", updated_at AS "updatedAt"
   FROM media_assets
 `;
@@ -91,6 +94,44 @@ async function attachSubjectNames(assets) {
   return assets;
 }
 
+/** The title of the work each picture was drawn for, in one read. */
+async function attachWorkTitles(assets) {
+  const ids = [...new Set(assets.map((a) => a.work?.id).filter(Boolean))];
+  if (!ids.length) return assets;
+  const rows = await db.all(
+    `SELECT id, title FROM derivative_works WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids,
+  );
+  const titles = new Map(rows.map((r) => [r.id, r.title]));
+  for (const a of assets) if (a.work) a.work.title = titles.get(a.work.id) ?? null;
+  return assets;
+}
+
+/**
+ * Which work a picture is drawn for.
+ *
+ * Said outright, it must be a work in the same universe; null says none.
+ * Unsaid, it is found from the proposal the picture came from: every picture
+ * handler records the work whose style it drew in, and keeping a preview hands
+ * over that preview's URL. A picture uploaded by hand matches no proposal and
+ * belongs to no work.
+ */
+async function workFor(projectId, workId, url) {
+  if (workId === null || workId === '') return { id: null };
+  if (workId !== undefined) {
+    const w = await db.get('SELECT id FROM derivative_works WHERE id = ? AND project_id = ?', workId, projectId);
+    return w ? { id: w.id } : { error: 'That work is not in this universe.' };
+  }
+  const found = await db.get(`
+    SELECT payload->'proposed'->>'workId' AS "workId" FROM generated_drafts
+    WHERE project_id = ? AND payload->'proposed'->>'workId' IS NOT NULL
+      AND position(? in (payload->'proposed'->'images')::text) > 0
+    ORDER BY updated_at DESC LIMIT 1
+  `, projectId, url);
+  if (!found?.workId) return { id: null };
+  const w = await db.get('SELECT id FROM derivative_works WHERE id = ? AND project_id = ?', found.workId, projectId);
+  return { id: w?.id ?? null };
+}
+
 router.get('/', async (req, res) => {
   const { projectId, kind } = req.query;
   if (!projectId) return res.status(400).json({ error: 'projectId is required' });
@@ -104,7 +145,7 @@ router.get('/', async (req, res) => {
   sql += ' ORDER BY updated_at DESC';
 
   const rows = await db.all(sql, ...params);
-  res.json(await attachSubjectNames(rows.map(shape)));
+  res.json(await attachWorkTitles(await attachSubjectNames(rows.map(shape))));
 });
 
 /**
@@ -188,7 +229,7 @@ router.post('/upload', express.raw({ type: 'image/*', limit: '32mb' }), async (r
 router.post('/', async (req, res) => {
   const {
     projectId, url, kind = 'reference', title = null, caption = null, subject = null,
-    adopt = false,
+    adopt = false, workId,
   } = req.body ?? {};
 
   if (!projectId || typeof url !== 'string' || !url.trim()) {
@@ -203,6 +244,8 @@ router.post('/', async (req, res) => {
 
   const universe = await db.get('SELECT id FROM stories WHERE id = ?', projectId);
   if (!universe) return res.status(404).json({ error: 'Universe not found' });
+  const work = await workFor(projectId, workId, url.trim());
+  if (work.error) return res.status(400).json({ error: work.error });
 
   // Copy first, then write the row, so a cataloged asset always points at
   // something that is really there. The other order leaves a row pointing at a
@@ -219,10 +262,10 @@ router.post('/', async (req, res) => {
   const id = randomUUID();
   try {
     await db.run(`
-      INSERT INTO media_assets (id, project_id, url, kind, title, caption, subject_type, subject_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media_assets (id, project_id, url, kind, title, caption, subject_type, subject_id, work_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, id, projectId, kept.url, kind, title, caption,
-    subject?.type ?? null, subject?.id ?? null);
+    subject?.type ?? null, subject?.id ?? null, work.id);
   } catch (error) {
     // The copy has already happened by now, so say so rather than implying
     // nothing occurred. The file is not deleted: it is named by its content
@@ -240,7 +283,8 @@ router.post('/', async (req, res) => {
   // sit beside the asset rather than inside it: a reader should be able to tell
   // that a copy happened -- or that it could not -- without inferring it from
   // the shape of a URL.
-  res.status(201).json({ ...shape(row), stored: kept.stored, storage: kept.detail });
+  const [asset] = await attachWorkTitles([shape(row)]);
+  res.status(201).json({ ...asset, stored: kept.stored, storage: kept.detail });
 });
 
 /**
@@ -267,6 +311,7 @@ router.post('/:id/describe', async (req, res) => {
 router.patch('/:id', async (req, res) => {
   const {
     observableTraits, inferredTraits, uncertainties, visualDescription, descriptionStatus, caption,
+    workId,
   } = req.body ?? {};
 
   if (descriptionStatus !== undefined
@@ -294,8 +339,12 @@ router.patch('/:id', async (req, res) => {
     });
   }
 
-  const asset = await db.get('SELECT id FROM media_assets WHERE id = ?', req.params.id);
+  const asset = await db.get('SELECT id, project_id AS "projectId" FROM media_assets WHERE id = ?', req.params.id);
   if (!asset) return res.status(404).json({ error: 'Asset not found' });
+  // Sent at all means asked for: a work to move it to, or null for none.
+  const retag = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'workId');
+  const work = retag ? await workFor(asset.projectId, workId ?? null, '') : { id: null };
+  if (work.error) return res.status(400).json({ error: work.error });
 
   await db.run(`
     UPDATE media_assets SET
@@ -305,6 +354,7 @@ router.patch('/:id', async (req, res) => {
       visual_description = COALESCE(?, visual_description),
       description_status = COALESCE(?, description_status),
       caption = COALESCE(?, caption),
+      work_id = CASE WHEN ?::boolean THEN ? ELSE work_id END,
       updated_at = now()
     WHERE id = ?
   `,
@@ -314,6 +364,7 @@ router.patch('/:id', async (req, res) => {
   visualDescription ?? null,
   descriptionStatus ?? null,
   caption ?? null,
+  retag, work.id,
   req.params.id);
 
   res.json(shape(await db.get(`${SELECT} WHERE id = ?`, req.params.id)));

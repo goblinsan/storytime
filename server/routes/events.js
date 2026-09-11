@@ -18,6 +18,7 @@
  */
 import { Router } from 'express';
 import db from '../db.js';
+import { ACTIVE_WORK_FIRST } from '../pictureOrder.js';
 
 const router = Router();
 
@@ -122,7 +123,7 @@ router.get('/:eventId', async (req, res) => {
   const pictures = await db.all(`
     SELECT id, url, kind, title, caption FROM media_assets
     WHERE subject_type = 'event' AND subject_id = ? AND kind <> 'map'
-    ORDER BY created_at DESC
+    ORDER BY ${ACTIVE_WORK_FIRST}
   `, event.id);
 
   return res.json({ event, inside, partOf, pictures });

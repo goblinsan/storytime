@@ -152,3 +152,48 @@ describe('removal', () => {
     expect(left).toEqual([]);
   });
 });
+
+describe('the work a picture was drawn for', () => {
+  const makeWork = async (title, universe = projectId) =>
+    (await request(app).post('/api/derivatives').send({ projectId: universe, type: 'graphic_novel', title })).body.id;
+
+  it('records a work said outright, and names it in the library', async () => {
+    const gn = await makeWork('The Harrowed Veil: Graphic novel');
+    const res = await catalogue({ workId: gn });
+    expect(res.status).toBe(201);
+    expect(res.body.work).toEqual({ id: gn, title: 'The Harrowed Veil: Graphic novel' });
+    const listed = (await request(app).get('/api/media').query({ projectId })).body;
+    expect(listed[0].work).toEqual({ id: gn, title: 'The Harrowed Veil: Graphic novel' });
+  });
+
+  it('finds the work from the proposal a kept preview came from', async () => {
+    const gn = await makeWork('Inked');
+    const preview = 'http://render.test/view?filename=inked_00001_.png';
+    await db.run(`
+      INSERT INTO generated_drafts
+        (id, project_id, artifact_type, payload, status, model_provider, model_name, dashboard_task_id, prompt_fingerprint)
+      VALUES (?, ?, 'character_image_request', ?, 'generated', '', '', '', ?)
+    `, `draft-${randomUUID().slice(0, 8)}`, projectId,
+    JSON.stringify({ characterId: 'x', proposed: { images: [preview], prompt: 'ink', workId: gn } }), randomUUID());
+    expect((await catalogue({ url: preview })).body.work).toMatchObject({ id: gn });
+    // Uploaded by hand: no proposal drew it, so no work.
+    expect((await catalogue({ url: '/media/by-hand.png' })).body.work).toBeNull();
+  });
+
+  it('refuses a work from another universe', async () => {
+    const elsewhere = randomUUID();
+    await db.run(`INSERT INTO stories (id, title, author, description, content, type, created_at, updated_at)
+      VALUES (?, 'Elsewhere', '', '', '', 'universe', now(), now())`, elsewhere);
+    const foreign = await makeWork('Not here', elsewhere);
+    expect((await catalogue({ workId: foreign })).status).toBe(400);
+  });
+
+  it('moves a picture to another work, or to none, and leaves it alone otherwise', async () => {
+    const a = await makeWork('A');
+    const b = await makeWork('B');
+    const id = (await catalogue({ workId: a })).body.id;
+    expect((await request(app).patch(`/api/media/${id}`).send({ workId: b })).body.work).toMatchObject({ id: b });
+    expect((await request(app).patch(`/api/media/${id}`).send({ caption: 'Recaptioned' })).body.work).toMatchObject({ id: b });
+    expect((await request(app).patch(`/api/media/${id}`).send({ workId: null })).body.work).toBeNull();
+  });
+});

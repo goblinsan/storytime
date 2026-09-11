@@ -133,6 +133,8 @@ export interface MediaAsset {
   visualDescription: string;
   descriptionStatus: 'none' | 'requested' | 'ready' | 'accepted';
   dashboardTaskId: string | null;
+  /** The work whose style it was drawn in, when it was drawn for one. */
+  work?: { id: string; title: string | null } | null;
   updatedAt?: string;
 }
 
@@ -1027,6 +1029,11 @@ export const editorialApi = {
 
   async getWork(workId: string, signal?: AbortSignal): Promise<DerivativeWork> {
     return request<DerivativeWork>('GET', `/derivatives/${encodeURIComponent(workId)}`, { signal });
+  },
+
+  /** Say which work a picture was drawn for, or null for none. */
+  async setPictureWork(assetId: string, workId: string | null, signal?: AbortSignal): Promise<MediaAsset> {
+    return request<MediaAsset>('PATCH', `/media/${encodeURIComponent(assetId)}`, { signal, body: { workId } });
   },
 
   async listMedia(universeId: string, signal?: AbortSignal): Promise<MediaAsset[]> {

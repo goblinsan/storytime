@@ -15,6 +15,7 @@
  */
 import { Router } from 'express';
 import db from '../db.js';
+import { ACTIVE_WORK_FIRST } from '../pictureOrder.js';
 import { readEdge, isAligned } from '../tieWords.js';
 
 const router = Router();
@@ -139,7 +140,7 @@ router.get('/:factionId', async (req, res) => {
 
   const pictures = await db.all(`
     SELECT id, url, kind, title, caption FROM media_assets
-    WHERE subject_type = 'faction_crest' AND subject_id = ? ORDER BY created_at DESC
+    WHERE subject_type = 'faction_crest' AND subject_id = ? ORDER BY ${ACTIVE_WORK_FIRST}
   `, faction.id).catch(() => []);
 
   return res.json({ faction: shape(faction), ties, pictures });

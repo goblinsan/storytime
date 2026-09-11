@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
+import { ACTIVE_WORK_FIRST } from '../pictureOrder.js';
 
 const router = Router();
 
@@ -277,7 +278,7 @@ router.get('/surface/:id', async (req, res) => {
 
   const pictures = await db.all(`
     SELECT id, url, kind, title, caption FROM media_assets
-    WHERE subject_type = 'creature' AND subject_id = ? ORDER BY created_at DESC
+    WHERE subject_type = 'creature' AND subject_id = ? ORDER BY ${ACTIVE_WORK_FIRST}
   `, req.params.id).catch(() => []);
 
   return res.json({

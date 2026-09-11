@@ -282,7 +282,7 @@ async function answerImageRequest(draft) {
     // The look belongs to whatever the universe is currently being read
     // through, so a picture matches the book it is for.
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -310,7 +310,7 @@ async function answerImageRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }), agentModel(), draft.id);
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }), agentModel(), draft.id);
     console.log(`image agent: ${images.length} previews for ${character.name}`);
   } catch (error) {
     await giveUp(draft, 'image agent', error);
@@ -577,7 +577,7 @@ async function answerMapRequest(draft) {
     if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
 
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -609,7 +609,7 @@ async function answerMapRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }), agentModel(), draft.id);
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }), agentModel(), draft.id);
     console.log(`map agent: ${images.length} maps of ${place.name}`);
   } catch (error) {
     await giveUp(draft, 'map agent', error);
@@ -721,7 +721,7 @@ async function answerPlaceImageRequest(draft) {
     if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
 
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -757,7 +757,7 @@ async function answerPlaceImageRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }), agentModel(), draft.id);
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }), agentModel(), draft.id);
     console.log(`place picture agent: ${images.length} pictures of ${place.name}`);
   } catch (error) {
     await giveUp(draft, 'place picture agent', error);
@@ -978,7 +978,7 @@ async function answerEventImageRequest(draft) {
     if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
 
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -1007,7 +1007,7 @@ async function answerEventImageRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }),
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }),
     agentModel(), draft.id);
     console.log(`event picture agent: ${images.length} of ${event.title}`);
   } catch (error) {
@@ -1183,7 +1183,7 @@ async function answerSocietyImageRequest(draft) {
     if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
 
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -1212,7 +1212,7 @@ async function answerSocietyImageRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }),
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }),
     agentModel(), draft.id);
     console.log(`society picture agent: ${images.length} for ${faction.name}`);
   } catch (error) {
@@ -1320,7 +1320,7 @@ async function answerCreatureImageRequest(draft) {
     if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
 
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -1349,7 +1349,7 @@ async function answerCreatureImageRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }),
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }),
     agentModel(), draft.id);
     console.log(`creature picture agent: ${images.length} of ${creature.name}`);
   } catch (error) {
@@ -1450,7 +1450,7 @@ async function answerTechnologyImageRequest(draft) {
     if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
 
     const work = await db.get(`
-      SELECT d.image_style AS style, d.image_style_negative AS negative
+      SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
       FROM stories s LEFT JOIN derivative_works d ON d.id = s.active_work_id
       WHERE s.id = ?
     `, draft.projectId);
@@ -1479,7 +1479,7 @@ async function answerTechnologyImageRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive } }),
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }),
     agentModel(), draft.id);
     console.log(`technology picture agent: ${images.length} of ${technology.name}`);
   } catch (error) {
