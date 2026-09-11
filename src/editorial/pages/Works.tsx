@@ -78,16 +78,15 @@ const PART_FIELDS: RecordSpec[] = [
 ];
 
 /**
- * Past a few hundred words a part is written, and Collaborate would have to
- * REPLACE it: the agent is handed only the opening of what is there and asked
- * for a chapter back, so "improve" on a nine-thousand-word chapter would be a
- * two-thousand-word rewrite of its first seven hundred -- and Put it in force
- * would swap one for the other. Composing is offered while a part is unwritten.
- * Revising a written passage is a different ask, and the next thing to build.
+ * Past a few hundred words a part is written, and Collaborate on its prose
+ * REVISES it rather than composing it again: the agent is handed all of it,
+ * paragraphs intact, and the proposal shows what it changed against what was
+ * there. The work's own Collaborate leaves written prose alone; a chapter is
+ * rewritten only when that is what was asked, from the prose itself.
  */
 const WRITTEN = 300;
-const WRITTEN_HINT = 'Written. Edit it directly: composing writes a whole part, so it is '
-  + 'offered only while a part is unwritten. Revising a passage is the next thing to build.';
+const WRITTEN_HINT = 'Written. Edit it directly, or Collaborate to have it revised: '
+  + 'the revision arrives as a proposal showing what it changed.';
 
 /** Where a piece of canon a work draws on lives in the site. */
 const CANON_SURFACE: Record<string, { section: UniverseSection; param: string }> = {
@@ -169,15 +168,20 @@ export default function Works() {
 
   const askForCanon = async (fields: string[], brief?: string) => {
     if (!workId || filing || !fields.length) return;
+    const revising = fields.includes('content') && (open.data?.work.words ?? 0) > WRITTEN;
     setFiling(true);
     setSaid(null);
     let filed = 0;
     try {
       for (const field of fields) {
-        await editorialApi.askForWorkCanon(universeId, workId, [field], brief || undefined);
+        await editorialApi.askForWorkCanon(universeId, workId, [field], brief || undefined, {
+          revise: field === 'content' && revising,
+        });
         filed += 1;
       }
-      setSaid(fields.includes('content')
+      setSaid(revising
+        ? 'Revising. The revision arrives below as a proposal, showing what it changed.'
+        : fields.includes('content')
         ? 'Composing. The prose arrives below as a proposal when it is written.'
         : 'Asked. The proposal arrives below when it is written.');
     } catch (e) {
@@ -350,7 +354,7 @@ function Detail({
       ? [...(isPart ? PART_FIELDS : [...WORK_FIELDS, PART_FIELDS[1]])]
       : WORK_FIELDS;
     return base.map((f) => (f.key === 'content' && work.words > WRITTEN
-      ? { ...f, noAgent: true, hint: WRITTEN_HINT }
+      ? { ...f, hint: WRITTEN_HINT }
       : f));
   }, [isPart, hasProse, work.words]);
   const groups: RecordGroup[] = isPart
@@ -388,7 +392,7 @@ function Detail({
       what: lastAsked.artifactType === 'work_parts_request'
         ? 'Proposing its parts'
         : (lastAsked.payload.fields ?? []).includes('content')
-          ? 'Composing the prose'
+          ? (lastAsked.payload.revise ? 'Revising the prose' : 'Composing the prose')
           : `Writing ${(lastAsked.payload.fields ?? []).map((k) => fields.find((f) => f.key === k)?.label ?? k).join(', ')}`,
       reason: lastAsked.payload.failed.reason,
     }
@@ -457,7 +461,8 @@ function Detail({
             about={{ kind: 'work', id: work.id }}
             label={filing ? 'Asking…' : drafting.size > 0 ? 'Drafting…' : 'Collaborate'}
             disabled={filing || drafting.size > 0}
-            onAsk={(brief) => onAskCanon(fields.filter((f) => !f.noAgent)
+            onAsk={(brief) => onAskCanon(fields
+              .filter((f) => !f.noAgent && !(f.key === 'content' && work.words > WRITTEN))
               .map((f) => f.key).filter((k) => !drafting.has(k)), brief)}
           />
           {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (

@@ -95,6 +95,8 @@ export interface CanonRequest {
     previous?: Record<string, string | string[]>;
     /** What the owner said was wrong with it. */
     note?: string;
+    /** Written prose asked to be revised, rather than composed again. */
+    revise?: boolean;
     /** Why the agent could not answer. The request is refused when this is set. */
     failed?: { reason: string; at: string };
   };
@@ -1813,11 +1815,16 @@ export const editorialApi = {
   },
 
   async askForWorkCanon(
-    projectId: string, workId: string, fields: string[], brief?: string, signal?: AbortSignal,
+    projectId: string, workId: string, fields: string[], brief?: string,
+    { revise = false, signal }: { revise?: boolean; signal?: AbortSignal } = {},
   ): Promise<CanonRequest> {
     return request<CanonRequest>('POST', '/generated-drafts', {
       signal,
-      body: { projectId, artifactType: WORK_CANON_REQUEST, payload: { workId, fields, brief } },
+      body: {
+        projectId,
+        artifactType: WORK_CANON_REQUEST,
+        payload: { workId, fields, brief, ...(revise ? { revise: true } : {}) },
+      },
     }) as Promise<CanonRequest>;
   },
 
