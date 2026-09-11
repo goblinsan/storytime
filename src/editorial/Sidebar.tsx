@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { UniverseSummary } from './types';
+import { editorialApi } from './api';
+import { useAsync } from './useAsync';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
   compendiumPath,
@@ -34,6 +36,7 @@ import {
   faFeatherPointed,
   faPhotoFilm,
   faGear,
+  faChevronDown,
   faChevronLeft,
   faChevronRight,
   faXmark,
@@ -65,10 +68,6 @@ export interface EditorialSidebarProps {
    * Optional callback when New Universe action is clicked.
    */
   onNewUniverse?: () => void;
-  /**
-   * Optional callback when universe switcher is clicked.
-   */
-  onSelectUniverse?: () => void;
 }
 
 interface NavItemConfig {
@@ -110,10 +109,45 @@ export function Sidebar({
   mobileOpen = false,
   onCloseMobile,
   onNewUniverse,
-  onSelectUniverse,
 }: EditorialSidebarProps) {
   const sidebarRef = useRef<HTMLElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const location = useLocation();
+
+  // The active universe is also the way to another one. The list is read when
+  // it is opened rather than on every page, and closes on Escape or a click
+  // anywhere else, the way a menu does.
+  const [picking, setPicking] = useState(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+  const listId = useId();
+  const universes = useAsync(
+    (signal) => (picking ? editorialApi.listUniverses(signal) : Promise.resolve(null)),
+    [picking],
+  );
+  useEffect(() => {
+    if (!picking) return;
+    const away = (event: MouseEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) setPicking(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPicking(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [picking]);
+
+  // Changing universe keeps you where you were: from one universe's Works to
+  // the other's. A record open here means nothing there, so the query goes.
+  // The Reader belongs to Works; anything else lands on the overview.
+  const section = (() => {
+    if (!universe) return null;
+    const next = location.pathname.slice(universePath(universe.id).length).split('/').filter(Boolean)[0];
+    if (next === 'read') return 'works';
+    return UNIVERSE_SECTIONS.some((s) => s.id === next && s.id !== 'overview') ? next as UniverseSection : null;
+  })();
+  const pathIn = (id: string) => (section ? universeSectionPath(id, section) : universePath(id));
 
   // Drawer focus contract: entering the drawer moves focus into it, Tab stays
   // inside it while the backdrop covers the page, and closing returns focus to
@@ -291,21 +325,53 @@ export function Sidebar({
           </div>
 
           {universe && (
-            <div className="editorial-sidebar__universe-picker">
-              <span className="editorial-sidebar__universe-label">Active Universe</span>
-              {onSelectUniverse ? (
-                <button
-                  type="button"
-                  className="editorial-button editorial-button--ghost editorial-sidebar__universe-title editorial-sidebar__universe-switch"
-                  onClick={onSelectUniverse}
-                  title={`Switch universe (current: ${universe.title})`}
-                >
-                  {universe.title}
-                </button>
-              ) : (
-                <span className="editorial-sidebar__universe-title" title={universe.title}>
-                  {universe.title}
+            <div className="editorial-sidebar__universe-picker" ref={pickerRef}>
+              <button
+                type="button"
+                className="editorial-button editorial-button--ghost editorial-sidebar__universe-switch"
+                aria-expanded={picking}
+                aria-controls={listId}
+                onClick={() => setPicking((open) => !open)}
+                title={`Change the active universe (now ${universe.title})`}
+              >
+                <span className="editorial-sidebar__universe-name">
+                  <span className="editorial-sidebar__universe-label">Active Universe</span>
+                  <span className="editorial-sidebar__universe-title">{universe.title}</span>
                 </span>
+                <FontAwesomeIcon icon={faChevronDown} className="editorial-sidebar__universe-chevron" aria-hidden="true" />
+              </button>
+              {picking && (
+                <ul id={listId} className="editorial-sidebar__universe-list" aria-label="Universes">
+                  {universes.status === 'loading' && (
+                    <li className="editorial-sidebar__universe-note">Reading universes…</li>
+                  )}
+                  {universes.status === 'error' && (
+                    <li className="editorial-sidebar__universe-note">Could not list the universes.</li>
+                  )}
+                  {(universes.data ?? []).map((other) => (
+                    <li key={other.id}>
+                      <Link
+                        to={pathIn(other.id)}
+                        className={other.id === universe.id
+                          ? 'editorial-sidebar__link editorial-sidebar__link--active'
+                          : 'editorial-sidebar__link'}
+                        aria-current={other.id === universe.id ? 'true' : undefined}
+                        onClick={() => { setPicking(false); handleLinkClick(); }}
+                      >
+                        <span className="editorial-sidebar__text">{other.title}</span>
+                      </Link>
+                    </li>
+                  ))}
+                  <li>
+                    <Link
+                      to={universesPath()}
+                      className="editorial-sidebar__link"
+                      onClick={() => { setPicking(false); handleLinkClick(); }}
+                    >
+                      <span className="editorial-sidebar__text">All universes</span>
+                    </Link>
+                  </li>
+                </ul>
               )}
             </div>
           )}

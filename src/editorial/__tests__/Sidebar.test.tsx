@@ -116,9 +116,17 @@ describe('editorial sidebar drawer', () => {
   });
 
   it('styles the callback controls by class rather than inline style', () => {
-    const markup = render({ universe, onNewUniverse: () => {}, onSelectUniverse: () => {} });
+    const markup = render({ universe, onNewUniverse: () => {} });
     expect(markup).toContain('editorial-sidebar__link--action');
     expect(markup).toContain('editorial-sidebar__universe-switch');
     expect(markup).not.toContain('style="');
+  });
+
+  // The active universe is a control whether or not the shell passes anything:
+  // it opens the list of universes, and the list is not in the page until then.
+  it('makes the active universe a control that opens the universe list', () => {
+    const markup = render({ universe });
+    expect(markup).toMatch(/<button[^>]*editorial-sidebar__universe-switch[^>]*aria-expanded="false"/);
+    expect(markup).not.toContain('editorial-sidebar__universe-list');
   });
 });

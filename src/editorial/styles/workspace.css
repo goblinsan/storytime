@@ -173,13 +173,21 @@
   color: var(--editorial-text-heading, #1c1917);
 }
 
+/* The active universe, and the way to another: the whole box is the control,
+   and the list of universes opens inside it. */
 .editorial-sidebar__universe-picker {
   margin-bottom: var(--editorial-space-4, 1rem);
-  padding: var(--editorial-space-2, 0.5rem);
   background-color: var(--editorial-surface-subtle, #f6f5f2);
   border: 1px solid var(--editorial-border-subtle, #e5e3dd);
   border-radius: var(--editorial-radius-md, 6px);
   font-size: var(--editorial-font-size-sm, 0.84375rem);
+}
+
+.editorial-app .editorial-sidebar__universe-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
 
 .editorial-sidebar__universe-label {
@@ -190,13 +198,38 @@
   display: block;
 }
 
-.editorial-app .editorial-button.editorial-sidebar__universe-title {
+.editorial-app .editorial-sidebar__universe-title {
   font-weight: var(--editorial-weight-semibold, 600);
   color: var(--editorial-text-heading, #1c1917);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
+}
+
+.editorial-app .editorial-sidebar__universe-chevron {
+  flex-shrink: 0;
+  color: var(--editorial-text-muted, #57534e);
+}
+
+.editorial-app .editorial-sidebar__universe-switch[aria-expanded='true'] .editorial-sidebar__universe-chevron {
+  transform: rotate(180deg);
+}
+
+.editorial-app .editorial-sidebar__universe-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-1, 0.25rem);
+  list-style: none;
+  margin: 0;
+  padding: var(--editorial-space-1, 0.25rem);
+  border-top: 1px solid var(--editorial-border-subtle, #e5e3dd);
+}
+
+.editorial-app .editorial-sidebar__universe-note {
+  padding: var(--editorial-space-2, 0.5rem);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  color: var(--editorial-text-muted, #57534e);
 }
 
 .editorial-app .editorial-sidebar__nav {
@@ -231,7 +264,17 @@
 }
 
 .editorial-app .editorial-button.editorial-sidebar__universe-switch {
-  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-2, 0.5rem);
+  height: auto;
+  min-height: 0;
+  padding: var(--editorial-space-2, 0.5rem);
+}
+
+.editorial-app .editorial-button.editorial-sidebar__universe-switch:hover:not(:disabled) {
+  background-color: var(--editorial-surface-hover, #f2f0eb);
+  color: var(--editorial-text-heading, #1c1917);
 }
 
 /* Specificity note: tokens.css styles all prose links via `.editorial-app a`
