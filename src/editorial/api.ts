@@ -76,6 +76,7 @@ export const TECHNOLOGY_IMAGE_REQUEST = 'technology_image_request';
 export const ARC_CANON_REQUEST = 'arc_canon_request';
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
+const WORK_PANELS_REQUEST = 'work_panels_request';
 export const DIRECTION_REQUEST = 'universe_direction_request';
 
 export interface CanonRequest {
@@ -1921,6 +1922,31 @@ export const editorialApi = {
         payload: { workId, fields, brief, ...(revise ? { revise: true } : {}) },
       },
     }) as Promise<CanonRequest>;
+  },
+
+  /**
+   * Ask what is drawn on one page: its panels, in order. Nothing is created
+   * by asking; the panels arrive as a proposal to accept or refuse.
+   */
+  async askForWorkPanels(
+    projectId: string, workId: string, pageId: string, brief?: string, signal?: AbortSignal,
+  ): Promise<CanonRequest> {
+    return request<CanonRequest>('POST', '/generated-drafts', {
+      signal,
+      body: {
+        projectId,
+        artifactType: WORK_PANELS_REQUEST,
+        payload: { workId, pageId, brief, at: Date.now() },
+      },
+    }) as Promise<CanonRequest>;
+  },
+
+  /** What has been asked of a part's pages, answered or not. */
+  async listPanelRequests(projectId: string, signal?: AbortSignal): Promise<CanonRequest[]> {
+    const rows = await request<CanonRequest[]>(
+      'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}&status=generated`, { signal },
+    );
+    return (rows ?? []).filter((row) => row.artifactType === WORK_PANELS_REQUEST);
   },
 
   /** Ask what a work is made of. Nothing is created by asking. */

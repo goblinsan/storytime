@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import db from '../db.js';
+import { readPages } from '../workPages.js';
 import { env } from '../env.js';
 import {
   CANON_REQUEST, agentEnabled, agentModel, buildPrompt, checkAnswer, extractJson, runAgent,
@@ -30,8 +31,9 @@ import {
 } from '../arcAgent.js';
 import { parseList } from '../arcActs.js';
 import {
-  WORK_CANON_REQUEST, WORK_PARTS_REQUEST,
+  WORK_CANON_REQUEST, WORK_PARTS_REQUEST, WORK_PANELS_REQUEST,
   buildWorkPrompt, readWorkAnswer, buildWorkPartsPrompt, checkWorkPartsAnswer,
+  buildWorkPanelsPrompt, checkWorkPanelsAnswer,
 } from '../workAgent.js';
 import {
   TECHNOLOGY_CANON_REQUEST, TECHNOLOGY_IMAGE_REQUEST, TECHNOLOGY_IMAGE_SIZE,
@@ -1783,6 +1785,41 @@ async function answerWorkPartsRequest(draft) {
   }
 }
 
+/** Propose the panels of one page. Nothing is drawn or created by asking. */
+async function answerWorkPanelsRequest(draft) {
+  if (draft.artifactType !== WORK_PANELS_REQUEST || !agentEnabled()) return;
+  const workId = draft.payload?.workId;
+  const pageId = draft.payload?.pageId;
+  if (!workId || !pageId) return;
+  if (!mayAnswer(await autonomyOf(draft.projectId))) {
+    console.log(`panel agent: ${draft.id} filed and waiting (autonomy is manual)`);
+    return;
+  }
+  try {
+    const ctx = await workContext(draft, workId);
+    const pages = await readPages(db, workId);
+    const page = pages.find((p) => p.id === pageId);
+    if (!page) throw new Error('that page is not one of this part\'s');
+    const { prompt } = buildWorkPanelsPrompt({
+      ...ctx,
+      page,
+      panels: page.panels,
+      brief: draft.payload?.brief,
+      previous: draft.payload?.previous,
+      note: draft.payload?.note,
+    });
+    const proposed = checkWorkPanelsAnswer(extractJson(await runAgent(prompt)));
+    if (!proposed) throw new Error('the answer proposed no panels');
+    await db.run(`
+      UPDATE generated_drafts SET payload = ?, model_name = ?, updated_at = now()
+      WHERE id = ? AND status = 'generated'
+    `, JSON.stringify({ ...draft.payload, proposed }), agentModel(), draft.id);
+    console.log(`panel agent: ${proposed.panels.length} panels for page ${page.pageNumber} of ${ctx.work.title}`);
+  } catch (error) {
+    await giveUp(draft, 'panel agent', error);
+  }
+}
+
 function announce(draft) {
   void answerCanonRequest(draft);
   void answerImageRequest(draft);
@@ -1804,6 +1841,7 @@ function announce(draft) {
   void answerArcRequest(draft);
   void answerWorkRequest(draft);
   void answerWorkPartsRequest(draft);
+  void answerWorkPanelsRequest(draft);
   const url = env('CANON_REQUEST_WEBHOOK');
   if (!url) return;
   const body = JSON.stringify({ event: 'draft.created', draft });

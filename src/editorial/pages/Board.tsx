@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPlus } from '@fortawesome/free-solid-svg-icons';
-import { editorialApi, type WorkPage, type WorkPanel } from '../api';
-import { useAsync } from '../useAsync';
+import { editorialApi, type CanonRequest, type WorkPage, type WorkPanel } from '../api';
+import Collaborate from '../components/Collaborate';
+import Proposal from '../components/Proposal';
+import { useAsync, useRefreshWhile } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { formName } from '../workFormats';
 import { themeStyle } from '../themes';
@@ -41,7 +43,11 @@ export default function Board() {
   const { id: universeId = '', workId = '' } = useParams();
   const work = useAsync((signal) => editorialApi.getWork(workId, signal), [workId]);
   const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
+  const asked = useAsync((signal) => editorialApi.listPanelRequests(universeId, signal), [universeId]);
   const appearance = appearanceNow();
+  // While a page is being broken into panels, keep looking: the answer is
+  // written by something else and the board has no other way to know.
+  useRefreshWhile((asked.data ?? []).some((r) => !r.payload?.proposed), asked.retry);
   const board = useAsync((signal) => editorialApi.listWorkPages(workId, signal), [workId]);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -49,6 +55,8 @@ export default function Board() {
 
   const pages = board.data?.pages ?? [];
   const panels = pages.reduce((n, p) => n + p.panels.length, 0);
+  const forPage = (pageId: string) => (asked.data ?? [])
+    .filter((r) => (r.payload as { pageId?: string }).pageId === pageId);
 
   const run = async (what: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -121,6 +129,12 @@ export default function Board() {
               editing={editing}
               onEdit={setEditing}
               onRun={run}
+              universeId={universeId}
+              workId={workId}
+              asked={forPage(page.id)}
+              onAsked={asked.retry}
+              onChanged={() => { board.retry(); asked.retry(); }}
+              onSaid={setSaid}
             />
           ))}
         </ol>
@@ -130,20 +144,44 @@ export default function Board() {
 }
 
 function Page({
-  page, busy, editing, onEdit, onRun,
+  page, busy, editing, onEdit, onRun, universeId, workId, asked, onAsked, onChanged, onSaid,
 }: {
   page: WorkPage;
   busy: boolean;
   editing: string | null;
   onEdit: (id: string | null) => void;
   onRun: (what: () => Promise<unknown>, done: string) => Promise<void>;
+  universeId: string;
+  workId: string;
+  /** What has been asked of this page: being drawn, or proposed and waiting. */
+  asked: CanonRequest[];
+  onAsked: () => void;
+  onChanged: () => void;
+  onSaid: (s: string) => void;
 }) {
+  const drafting = asked.some((r) => !r.payload?.proposed);
+  const proposals = asked.filter((r) => r.payload?.proposed);
   return (
     <li className="editorial-board__page">
       <div className="editorial-board__page-head">
         <h2 className="editorial-board__page-number">{`Page ${page.pageNumber}`}</h2>
         {page.note && <p className="editorial-board__page-note">{page.note}</p>}
         <span className="editorial-board__page-actions">
+          {/* What is drawn on this page, proposed a page at a time: an artist
+              is handed a page, not a chapter. */}
+          {drafting ? (
+            <span className="editorial-field__drafting">Drawing the page…</span>
+          ) : (
+            <Collaborate
+              label="Collaborate"
+              about={{ kind: 'work', id: workId, fields: ['panels'] }}
+              onAsk={async (brief) => {
+                await editorialApi.askForWorkPanels(universeId, workId, page.id, brief || undefined);
+                onSaid(`Asked what is drawn on page ${page.pageNumber}. The panels arrive here to accept or refuse.`);
+                onAsked();
+              }}
+            />
+          )}
           <button
             type="button"
             className="editorial-link"
@@ -165,6 +203,43 @@ function Page({
           </button>
         </span>
       </div>
+
+      {proposals.map((row) => (
+        <Proposal
+          key={row.id}
+          request={row}
+          labelFor={() => 'Panels'}
+          acceptLabel="Put these panels on the page"
+          acceptedMessage={`Page ${page.pageNumber} drawn.`}
+          render={(proposed) => (
+            <ol className="editorial-board__proposed">
+              {((proposed as unknown as { panels?: WorkPanel[] }).panels ?? []).map((p, i) => (
+                <li key={`${row.id}-${i}`} className="editorial-board__proposed-panel">
+                  {p.framing && <span className="editorial-board__framing">{p.framing}</span>}
+                  <p className="editorial-board__drawn">{p.description}</p>
+                  {p.caption && <p className="editorial-board__caption">{p.caption}</p>}
+                  {(p.dialogue ?? []).map((d, at) => (
+                    <p key={`${row.id}-${i}-${at}`} className="editorial-board__proposed-line">
+                      <span className="editorial-board__proposed-speaker">{d.speaker}</span>
+                      {` ${d.line}`}
+                    </p>
+                  ))}
+                  {(p.sfx ?? []).length > 0 && <p className="editorial-board__sfx">{(p.sfx ?? []).join(' · ')}</p>}
+                </li>
+              ))}
+            </ol>
+          )}
+          onAccept={async (proposed) => {
+            // Accepted in order, each becoming a real panel after the last, the
+            // way accepted parts become real parts.
+            for (const panel of (proposed as unknown as { panels?: WorkPanel[] }).panels ?? []) {
+              await editorialApi.addWorkPanel(page.id, panel);
+            }
+          }}
+          onChanged={onChanged}
+          onSaid={onSaid}
+        />
+      ))}
 
       <ol className="editorial-board__panels">
         {page.panels.map((panel) => (

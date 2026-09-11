@@ -20,6 +20,7 @@ import { audienceOf, formOf } from './workForms.js';
 
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
+export const WORK_PANELS_REQUEST = 'work_panels_request';
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
@@ -261,6 +262,72 @@ export function buildWorkPartsPrompt(input) {
       ]),
     ].join('\n'),
   };
+}
+
+/**
+ * Breaking one page into panels.
+ *
+ * A page is the unit an artist is handed, so this is asked a page at a time
+ * rather than a chapter at a time: what is drawn in each panel, the framing,
+ * the narration over it, who speaks, and the sound. The same ask reads for a
+ * storyboard, where the page is a scene and a panel is a shot.
+ */
+export function buildWorkPanelsPrompt(input) {
+  const { page, panels = [], note, previous, form } = input;
+  const shot = formOf(form).parts === 'sequences' || form === 'storyboard' || form === 'promo_video';
+  const word = shot ? 'shots' : 'panels';
+  return {
+    prompt: [
+      `You are breaking one page of a work into its ${word}: what is drawn, in order.`,
+      `Every ${word.slice(0, -1)} you propose becomes a real one once it is accepted.`,
+      '',
+      ...context(input),
+      `THIS IS PAGE ${page?.pageNumber ?? 1}${said(page?.note) ? `: ${said(page.note)}` : ''}.`,
+      '',
+      ...(panels.length ? [
+        `THE PAGE AS IT STANDS, in order. Keep what works and say the whole page again:`,
+        ...panels.map((p) => [
+          `  ${p.panelNumber}. ${said(p.framing) ? `[${said(p.framing)}] ` : ''}${said(p.description)}`,
+          ...(said(p.caption) ? [`     CAPTION: ${said(p.caption)}`] : []),
+          ...(p.dialogue ?? []).map((d) => `     ${said(d.speaker)}: ${said(d.line)}`),
+          ...(p.sfx?.length ? [`     SFX: ${p.sfx.map(said).join(', ')}`] : []),
+        ].join('\n')),
+        '',
+      ] : []),
+      ...(previous?.panels?.length && note?.trim() ? [
+        'YOU ALREADY PROPOSED THESE, AND THEY WERE SENT BACK:',
+        ...previous.panels.map((p, i) => `  ${i + 1}. ${said(p.description).slice(0, 200)}`),
+        '',
+        `WHAT THEY SAID: ${note.trim()}`,
+        '',
+        'Answer that. Change what they objected to; keep what they did not.',
+        '',
+      ] : note?.trim() ? [`WHAT THEY ASKED FOR: ${note.trim()}`, ''] : []),
+      `A page carries four to seven ${word}, and one of them is worth more room than the others.`,
+      'The framing is what the eye is given: Establishing, Wide, Medium, Close, Extreme close,',
+      'Overhead or Insert. What is drawn is a sentence or two, and is drawable: no thoughts,',
+      'no back story, nothing a reader cannot see. A caption is narration and is used sparingly.',
+      '',
+      'Answer with JSON and nothing else:',
+      '{ "panels": [ { "framing": "Close", "description": "what is drawn",',
+      '  "caption": "narration, or leave it out", "dialogue": [ { "speaker": "NAME", "line": "..." } ],',
+      '  "sfx": ["THKT"] } ] }',
+    ].join('\n'),
+  };
+}
+
+export function checkWorkPanelsAnswer(proposed) {
+  const panels = Array.isArray(proposed?.panels) ? proposed.panels : [];
+  const kept = panels.map((p) => ({
+    framing: said(p?.framing),
+    description: said(p?.description),
+    caption: said(p?.caption),
+    dialogue: (Array.isArray(p?.dialogue) ? p.dialogue : [])
+      .map((d) => ({ speaker: said(d?.speaker), line: said(d?.line) }))
+      .filter((d) => d.speaker || d.line),
+    sfx: (Array.isArray(p?.sfx) ? p.sfx : []).map(said).filter(Boolean),
+  })).filter((p) => p.description);
+  return kept.length ? { panels: kept } : null;
 }
 
 export function checkWorkPartsAnswer(proposed) {

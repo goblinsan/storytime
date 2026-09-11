@@ -6089,3 +6089,36 @@
   font-size: var(--editorial-font-size-xs, 0.75rem);
   color: var(--editorial-text-muted, #57534e);
 }
+
+/* Panels proposed for a page: read as a page reads, before any of it is put
+   on the page. */
+.editorial-app .editorial-board__proposed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--editorial-space-3, 0.75rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.editorial-board__proposed-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-2, 0.5rem);
+  flex: 1 1 16rem;
+  max-width: 22rem;
+  padding: var(--editorial-space-3, 0.75rem);
+  border: 1px dashed var(--editorial-border-subtle, #e5e3dd);
+  border-radius: var(--editorial-radius-md, 6px);
+}
+
+.editorial-app .editorial-board__proposed-line {
+  margin: 0;
+  color: var(--editorial-text-body, #292524);
+}
+
+.editorial-board__proposed-speaker {
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  text-transform: uppercase;
+  color: var(--editorial-text-muted, #57534e);
+}

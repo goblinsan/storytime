@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildWorkPartsPrompt, buildWorkPrompt, checkWorkPartsAnswer, readWorkAnswer,
+  buildWorkPanelsPrompt, buildWorkPartsPrompt, buildWorkPrompt,
+  checkWorkPanelsAnswer, checkWorkPartsAnswer, readWorkAnswer,
 } from '../workAgent.js';
 
 const base = {
@@ -138,5 +139,51 @@ describe('writing in the work\'s form, for its audience', () => {
   it('asks a work, never a part, for an image style', () => {
     expect(buildWorkPrompt({ ...base, chain: [], fields: ['imageStyle'], form: 'graphic_novel' }).asked).toEqual(['imageStyle']);
     expect(buildWorkPrompt({ ...base, fields: ['imageStyle'] }).asked).toEqual([]);
+  });
+});
+
+describe('breaking a page into panels', () => {
+  const page = { id: 'p1', pageNumber: 3, note: 'The turn', panels: [] };
+
+  it('asks for the panels of one page, as drawable things', () => {
+    const { prompt } = buildWorkPanelsPrompt({ ...base, form: 'graphic_novel', page, panels: [] });
+    expect(prompt).toMatch(/THIS IS PAGE 3: The turn\./);
+    expect(prompt).toMatch(/four to seven panels/);
+    expect(prompt).toMatch(/no thoughts,\nno back story, nothing a reader cannot see/);
+    expect(prompt).toMatch(/Answer with JSON/);
+  });
+
+  it('hands back the page as it stands, so a redraft keeps what works', () => {
+    const { prompt } = buildWorkPanelsPrompt({
+      ...base,
+      form: 'graphic_novel',
+      page,
+      panels: [{
+        panelNumber: 1, framing: 'Close', description: 'The face-plate.',
+        caption: 'Slipway 9.', dialogue: [{ speaker: 'MALAKOR', line: 'Better a rumour.' }], sfx: ['THKT'],
+      }],
+    });
+    expect(prompt).toMatch(/THE PAGE AS IT STANDS/);
+    expect(prompt).toMatch(/1\. \[Close\] The face-plate\./);
+    expect(prompt).toMatch(/MALAKOR: Better a rumour\./);
+    expect(prompt).toMatch(/SFX: THKT/);
+  });
+
+  it('calls them shots for a storyboard', () => {
+    const { prompt } = buildWorkPanelsPrompt({ ...base, form: 'storyboard', page, panels: [] });
+    expect(prompt).toMatch(/into its shots/);
+  });
+
+  it('keeps a proposed panel only when something is drawn in it', () => {
+    const answer = checkWorkPanelsAnswer({
+      panels: [
+        { framing: 'Wide', description: 'The yard.', dialogue: [{ speaker: 'LYRA', line: 'Is that him?' }], sfx: ['KTANG'] },
+        { caption: 'Nothing is drawn here.' },
+      ],
+    });
+    expect(answer.panels).toHaveLength(1);
+    expect(answer.panels[0]).toMatchObject({ framing: 'Wide', description: 'The yard.', caption: '' });
+    expect(answer.panels[0].dialogue).toEqual([{ speaker: 'LYRA', line: 'Is that him?' }]);
+    expect(checkWorkPanelsAnswer({ panels: [] })).toBeNull();
   });
 });
