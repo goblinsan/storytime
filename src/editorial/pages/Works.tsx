@@ -17,8 +17,8 @@ import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
-import { audienceLabel, contentName, formName, formatLabel, isReadable } from '../workFormats';
-import { readerPath, universeSectionPath, type UniverseSection } from '../paths';
+import { audienceLabel, contentName, formName, formatLabel, isPaneled, isReadable } from '../workFormats';
+import { boardPath, readerPath, universeSectionPath, type UniverseSection } from '../paths';
 
 /**
  * Where everything is put together.
@@ -599,6 +599,16 @@ function Detail({
               to={readerPath(universeId, parts.length ? parts[0].id : work.id)}
             >
               {parts.length ? 'Read from the start' : 'Read it'}
+            </Link>
+          )}
+          {/* A drawn form is read as pages and panels rather than as a column
+              of text: the board is where its panels are. */}
+          {isPaneled(work.type) && (
+            <Link
+              className="editorial-link"
+              to={boardPath(universeId, isPart || !parts.length ? work.id : parts[0].id)}
+            >
+              See the pages
             </Link>
           )}
         </div>

@@ -23,6 +23,7 @@ import Works from './pages/Works';
 import Media from './pages/Media';
 import UniverseSettings from './pages/UniverseSettings';
 import Reader from './pages/Reader';
+import Board from './pages/Board';
 
 /**
  * The editorial route tree.
@@ -41,6 +42,13 @@ export default function EditorialApp() {
       <Route
         path="universes/:id/read/:workId"
         element={<SurfaceBoundary key={location.pathname}><Reader /></SurfaceBoundary>}
+      />
+
+      {/* Pages and panels, for the forms that are drawn rather than read in a
+          line. Full-viewport for the same reason the reader is. */}
+      <Route
+        path="universes/:id/board/:workId"
+        element={<SurfaceBoundary key={location.pathname}><Board /></SurfaceBoundary>}
       />
 
       <Route element={<SurfaceBoundary key={location.pathname}><EditorialShell /></SurfaceBoundary>}>

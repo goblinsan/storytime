@@ -68,3 +68,7 @@ export const universeSectionPath = (universeId: string, section: UniverseSection
 
 export const readerPath = (universeId: string, workId: string): string =>
   join(universePath(universeId), 'read', encodeURIComponent(workId));
+
+/** Where a chapter is read as pages and panels rather than as prose. */
+export const boardPath = (universeId: string, workId: string): string =>
+  join(universePath(universeId), 'board', encodeURIComponent(workId));

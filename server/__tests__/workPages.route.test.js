@@ -62,6 +62,23 @@ describe('the pages of a chapter, and the panels on them', () => {
     expect(again).toHaveLength(2);
   });
 
+  // The board asked for its pages twice at once and got the chapter twice:
+  // page 1, page 2, page 1, page 2, every panel doubled.
+  it('adopts once when two readers arrive together', async () => {
+    const work = await request(app).post('/api/derivatives').send({
+      projectId: universeId, type: 'graphic_novel', title: 'Read at once',
+    });
+    const part = (await request(app).post(`/api/derivatives/surface/${work.body.id}/parts`)
+      .send({ title: 'Chapter 1' })).body.id;
+    await request(app).patch(`/api/derivatives/surface/${part}`).send({ content: SCRIPT });
+
+    const [a, b, c] = await Promise.all([pagesOf(part), pagesOf(part), pagesOf(part)]);
+    expect(a).toHaveLength(2);
+    expect(b.map((p) => p.id)).toEqual(a.map((p) => p.id));
+    expect(c.map((p) => p.id)).toEqual(a.map((p) => p.id));
+    expect(a[0].panels).toHaveLength(2);
+  });
+
   it('edits a panel, and keeps what was not sent', async () => {
     const [page] = await pagesOf(chapterId);
     const panel = page.panels[0];

@@ -5890,3 +5890,202 @@
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--editorial-status-critical-text, #9f1239) 60%, transparent);
 }
+
+/* A chapter as it is drawn: pages, and the panels on them.
+   Full-viewport like the reader, because a page is a unit the eye takes whole
+   and a column of one panel at a time is a different book. */
+.editorial-app .editorial-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-6, 1.5rem);
+  padding: var(--editorial-space-6, 1.5rem) var(--editorial-content-gutter, 1.5rem);
+  background: var(--editorial-canvas, #fbfaf8);
+  min-height: 100vh;
+}
+
+.editorial-board__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--editorial-space-3, 0.75rem);
+  padding-bottom: var(--editorial-space-3, 0.75rem);
+  border-bottom: 1px solid var(--editorial-border-subtle, #e5e3dd);
+}
+
+.editorial-board__title {
+  font-family: var(--editorial-font-heading, serif);
+  font-size: var(--editorial-font-size-xl, 1.5rem);
+  font-weight: var(--editorial-weight-semibold, 600);
+  color: var(--editorial-text-heading, #1c1917);
+}
+
+.editorial-board__meta {
+  margin-inline-end: auto;
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+.editorial-app .editorial-board__said {
+  margin: 0;
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+.editorial-app .editorial-board__nothing {
+  margin: 0;
+  max-width: var(--editorial-measure-prose, 57ch);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+.editorial-app .editorial-board__pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-8, 2rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.editorial-board__page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-3, 0.75rem);
+}
+
+.editorial-board__page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--editorial-space-3, 0.75rem);
+}
+
+.editorial-app .editorial-board__page-number {
+  margin: 0;
+  font-family: var(--editorial-font-heading, serif);
+  font-size: var(--editorial-font-size-lg, 1.25rem);
+  color: var(--editorial-text-heading, #1c1917);
+}
+
+.editorial-app .editorial-board__page-note {
+  margin: 0;
+  max-width: var(--editorial-measure-prose, 57ch);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+.editorial-board__page-actions {
+  display: flex;
+  gap: var(--editorial-space-3, 0.75rem);
+  margin-inline-start: auto;
+}
+
+/* The panels of one page, side by side: a page is read across, not down.
+   auto-fit rather than auto-fill, so two panels are two cards and not two
+   cards and a column of air. */
+.editorial-app .editorial-board__panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 22rem));
+  gap: var(--editorial-space-4, 1rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.editorial-board__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-2, 0.5rem);
+  padding: var(--editorial-space-4, 1rem);
+  background: var(--editorial-surface, #fdfcfa);
+  border: 1px solid var(--editorial-border-subtle, #e5e3dd);
+  border-radius: var(--editorial-radius-md, 6px);
+}
+
+.editorial-board__panel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+
+.editorial-board__panel-number {
+  font-family: var(--editorial-font-mono, monospace);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+/* What the eye is given. First on the card, because a shot list is this
+   column read down the page. */
+.editorial-board__framing {
+  padding: 0 var(--editorial-space-2, 0.5rem);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  text-transform: uppercase;
+  color: var(--editorial-text-body, #292524);
+  background: var(--editorial-surface-muted, #edece8);
+  border-radius: var(--editorial-radius-xs, 2px);
+}
+
+.editorial-board__panel-head .editorial-link {
+  margin-inline-start: auto;
+}
+
+.editorial-app .editorial-board__drawn {
+  margin: 0;
+  color: var(--editorial-text-body, #292524);
+}
+
+.editorial-app .editorial-board__caption {
+  margin: 0;
+  padding: var(--editorial-space-2, 0.5rem) var(--editorial-space-3, 0.75rem);
+  background: var(--editorial-surface-muted, #edece8);
+  border-radius: var(--editorial-radius-xs, 2px);
+  font-family: var(--editorial-font-heading, serif);
+  color: var(--editorial-text-heading, #1c1917);
+}
+
+.editorial-app .editorial-board__dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-1, 0.25rem);
+  margin: 0;
+}
+
+.editorial-board__line {
+  display: flex;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+
+.editorial-app .editorial-board__line dt {
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  text-transform: uppercase;
+  letter-spacing: var(--editorial-letter-spacing, 0);
+  color: var(--editorial-text-muted, #57534e);
+  white-space: nowrap;
+}
+
+.editorial-app .editorial-board__line dd {
+  margin: 0;
+  color: var(--editorial-text-body, #292524);
+}
+
+.editorial-app .editorial-board__sfx {
+  margin: 0;
+  font-family: var(--editorial-font-mono, monospace);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-accent-primary, #1e293b);
+}
+
+.editorial-board__empty {
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+.editorial-board__edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+
+.editorial-board__label {
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  color: var(--editorial-text-muted, #57534e);
+}

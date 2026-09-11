@@ -68,6 +68,15 @@ const SCRIPTS = new Set(['graphic_novel', 'screenplay', 'play', 'storyboard', 'p
 /** What a part of this form is made of, as its heading: "The script" or "The prose". */
 export const contentName = (type?: string): string => (SCRIPTS.has(type ?? '') ? 'The script' : 'The prose');
 
+/**
+ * The forms made of panels: drawn a panel at a time and read as a board
+ * rather than as continuous text. A storyboard's shots are panels too, and a
+ * promo video's, which is why one board reads all three.
+ */
+const PANELED = new Set(['graphic_novel', 'storyboard', 'promo_video']);
+
+export const isPaneled = (type?: string): boolean => PANELED.has(type ?? '');
+
 const READABLE = new Set(['story', 'novel', 'graphic_novel', 'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
 
 export const isReadable = (type?: string): boolean => READABLE.has(type ?? '');

@@ -146,9 +146,18 @@ export async function readPages(db, workId) {
   const work = await db.get('SELECT id, content FROM derivative_works WHERE id = ?', workId);
   const parsed = work ? parseScript(work.content) : null;
   if (!parsed) return [];
-  await writePages(db, workId, parsed);
-  // Read again rather than returning what was written: two readers can arrive
-  // at an unadopted chapter at once, and the rows are the answer either way.
+  // Two readers can arrive at an unadopted chapter at once -- a page and its
+  // own retry, or two tabs -- and both find nothing. One page number to a
+  // chapter is a unique index (migration 042), so the second writer's INSERT
+  // is refused and the whole attempt rolls back rather than doubling it.
+  try {
+    await db.transaction(async (tx) => writePages(tx, workId, parsed));
+  } catch (error) {
+    const already = await db.get('SELECT id FROM work_pages WHERE work_id = ? LIMIT 1', workId);
+    if (!already) throw error;
+  }
+  // Read again rather than returning what was written: the rows are the
+  // answer whoever wrote them.
   const adopted = await db.all(`
     SELECT id, page_number AS "pageNumber", note FROM work_pages
     WHERE work_id = ? ORDER BY page_number, created_at

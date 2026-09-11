@@ -99,7 +99,18 @@ describe('route tree structure', () => {
     // the boundary and pass trivially, proving nothing about the wiring.
     const source = readFileSync(join(root, 'EditorialApp.tsx'), 'utf8');
     expect(source).toContain('SurfaceBoundary');
-    expect(source.match(/<SurfaceBoundary/g) ?? []).toHaveLength(2);
+    // Every full-viewport route -- the ones outside the shell, which have no
+    // boundary above them -- carries its own. Counting them was a number that
+    // had to be edited every time a surface like the reader was added, and a
+    // guard nobody can add a route without editing teaches people to edit the
+    // guard. The rule is the wrapping, so check the wrapping: everything
+    // declared before the shell must be wrapped, and so must the shell.
+    const shellAt = source.indexOf('<EditorialShell');
+    expect(shellAt, 'the shell route should be in EditorialApp').toBeGreaterThan(-1);
+    const outside = source.slice(0, shellAt).match(/element=\{</g) ?? [];
+    const wrapped = source.slice(0, shellAt).match(/element=\{<SurfaceBoundary/g) ?? [];
+    expect(wrapped.length, 'a route outside the shell renders without an error boundary').toBe(outside.length);
+    expect(source.slice(shellAt - 200, shellAt)).toContain('SurfaceBoundary');
   });
 
   it('has no placeholder surface left in the pages directory', () => {
