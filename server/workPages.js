@@ -25,13 +25,13 @@ const numberIn = (raw) => {
   return WORDS[said] ?? null;
 };
 
-const PAGE = /^(?:PAGE|SCENE)\s+([A-Za-z0-9]+)\s*[:.\-]?\s*(.*)$/;
-const PANEL = /^(?:PANEL|SHOT|FRAME)\s+([A-Za-z0-9]+)\s*[:.\-]?\s*(.*)$/;
+const PAGE = /^(?:PAGE|SCENE)\s+([A-Za-z0-9]+)\s*[:.-]?\s*(.*)$/;
+const PANEL = /^(?:PANEL|SHOT|FRAME)\s+([A-Za-z0-9]+)\s*[:.-]?\s*(.*)$/;
 const CAPTION = /^CAPTION\s*\d*\s*[:.]\s*(.*)$/;
 const SFX = /^(?:SFX|SOUND|SOUNDS)\s*[:.]\s*(.*)$/;
 const FRAMING = /^(?:FRAMING|SHOT TYPE|ANGLE)\s*[:.]\s*(.*)$/;
 /** A speaker is written in capitals, which is how a script says who talks. */
-const SPEAKER = /^([A-Z][A-Z0-9 .'’\-]{0,30}?)\s*(\([^)]*\))?\s*[:.]\s*(.+)$/;
+const SPEAKER = /^([A-Z][A-Z0-9 .'’-]{0,30}?)\s*(\([^)]*\))?\s*[:.]\s*(.+)$/;
 const NOT_A_SPEAKER = new Set(['CAPTION', 'SFX', 'SOUND', 'SOUNDS', 'FRAMING', 'ANGLE', 'NOTE', 'PAGE', 'PANEL', 'SHOT', 'FRAME', 'SHOT TYPE']);
 
 /** What the eye is given, when the description says so and nobody wrote it down. */
