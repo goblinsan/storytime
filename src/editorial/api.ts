@@ -631,6 +631,27 @@ export interface WorkInDepth {
   adaptations?: Array<{ id: string; title: string; type: string }>;
 }
 
+/** One panel: what is drawn, and what is heard over it. */
+export interface WorkPanel {
+  id: string;
+  panelNumber: number;
+  /** Wide, medium, close: what the eye is given. A storyboard reads this column. */
+  framing: string;
+  description: string;
+  caption: string;
+  dialogue: Array<{ speaker: string; line: string }>;
+  sfx: string[];
+}
+
+/** A page of a graphic novel, or a scene of a storyboard. */
+export interface WorkPage {
+  id: string;
+  pageNumber: number;
+  /** What the page as a whole is for, when it says so. */
+  note: string;
+  panels: WorkPanel[];
+}
+
 export interface Encyclopedia {
   project: { id: string; title: string; description?: string; updatedAt?: string };
   counts: Record<string, number>;
@@ -1840,6 +1861,42 @@ export const editorialApi = {
         metadata: s.adaptation?.trim() ? { adaptation: s.adaptation.trim() } : {},
       },
     });
+  },
+
+  /**
+   * The pages of a part, and the panels on them. Read the first time from the
+   * script the agent wrote; from then on the records are the work.
+   */
+  async listWorkPages(workId: string, signal?: AbortSignal): Promise<{ pages: WorkPage[] }> {
+    return request<{ pages: WorkPage[] }>(
+      'GET', `/derivatives/surface/${encodeURIComponent(workId)}/pages`, { signal },
+    );
+  },
+
+  async addWorkPage(workId: string, note = '', signal?: AbortSignal): Promise<{ id: string; pageNumber: number }> {
+    return request('POST', `/derivatives/surface/${encodeURIComponent(workId)}/pages`, { signal, body: { note } });
+  },
+
+  async updateWorkPage(pageId: string, patch: { note?: string; pageNumber?: number }, signal?: AbortSignal) {
+    return request('PATCH', `/derivatives/pages/${encodeURIComponent(pageId)}`, { signal, body: patch });
+  },
+
+  async deleteWorkPage(pageId: string, signal?: AbortSignal) {
+    return request('DELETE', `/derivatives/pages/${encodeURIComponent(pageId)}`, { signal });
+  },
+
+  async addWorkPanel(
+    pageId: string, panel: Partial<WorkPanel> = {}, signal?: AbortSignal,
+  ): Promise<{ id: string; panelNumber: number }> {
+    return request('POST', `/derivatives/pages/${encodeURIComponent(pageId)}/panels`, { signal, body: panel });
+  },
+
+  async updateWorkPanel(panelId: string, patch: Partial<WorkPanel>, signal?: AbortSignal) {
+    return request('PATCH', `/derivatives/panels/${encodeURIComponent(panelId)}`, { signal, body: patch });
+  },
+
+  async deleteWorkPanel(panelId: string, signal?: AbortSignal) {
+    return request('DELETE', `/derivatives/panels/${encodeURIComponent(panelId)}`, { signal });
   },
 
   /** A part of a work, numbered after the last. */

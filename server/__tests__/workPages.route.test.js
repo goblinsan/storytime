@@ -1,0 +1,110 @@
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const connectionString = process.env.CONTESORA_TEST_DATABASE_URL || process.env.STORYTIME_TEST_DATABASE_URL;
+if (!connectionString) throw new Error('CONTESORA_TEST_DATABASE_URL is not set.');
+process.env.CONTESORA_DATABASE_URL = connectionString;
+
+let app;
+let db;
+let universeId;
+let chapterId;
+
+const SCRIPT = `PAGE 1
+
+PANEL 1: Wide establishing shot of the boneyard.
+CAPTION: Slipway 9.
+
+PANEL 2: Close on the face-plate.
+MALAKOR: Better a rumour than a name.
+SFX: THKT
+
+PAGE 2
+
+PANEL 1: The frigate hangs motionless.
+`;
+
+beforeAll(async () => {
+  db = await import('../db.js');
+  await db.migrate();
+  await db.run('TRUNCATE stories CASCADE');
+  app = (await import('../app.js')).default;
+  universeId = (await request(app).post('/api/stories').send({ title: 'The Veil', type: 'universe' })).body.id;
+  const work = await request(app).post('/api/derivatives').send({
+    projectId: universeId, type: 'graphic_novel', title: 'The Harrowed Veil: Graphic novel',
+  });
+  chapterId = (await request(app).post(`/api/derivatives/surface/${work.body.id}/parts`)
+    .send({ title: 'Chapter 1' })).body.id;
+  await request(app).patch(`/api/derivatives/surface/${chapterId}`).send({ content: SCRIPT });
+});
+
+afterAll(async () => {
+  await db.run('TRUNCATE stories CASCADE');
+  await db.close();
+});
+
+const pagesOf = async (id) => (await request(app).get(`/api/derivatives/surface/${id}/pages`)).body.pages;
+
+describe('the pages of a chapter, and the panels on them', () => {
+  it('adopts the pages from the script the first time they are read', async () => {
+    const pages = await pagesOf(chapterId);
+    expect(pages.map((p) => p.pageNumber)).toEqual([1, 2]);
+    expect(pages[0].panels).toHaveLength(2);
+    expect(pages[0].panels[0].framing).toBe('Establishing');
+    expect(pages[0].panels[1].dialogue).toEqual([{ speaker: 'MALAKOR', line: 'Better a rumour than a name.' }]);
+    expect(pages[0].panels[1].sfx).toEqual(['THKT']);
+  });
+
+  it('adopts once: reading again is the same records, not a second set', async () => {
+    const first = await pagesOf(chapterId);
+    const again = await pagesOf(chapterId);
+    expect(again.map((p) => p.id)).toEqual(first.map((p) => p.id));
+    expect(again).toHaveLength(2);
+  });
+
+  it('edits a panel, and keeps what was not sent', async () => {
+    const [page] = await pagesOf(chapterId);
+    const panel = page.panels[0];
+    const res = await request(app).patch(`/api/derivatives/panels/${panel.id}`).send({
+      framing: 'Wide', dialogue: [{ speaker: 'LYRA', line: 'Is that him?' }],
+    });
+    expect(res.status).toBe(200);
+    const after = (await pagesOf(chapterId))[0].panels[0];
+    expect(after.framing).toBe('Wide');
+    expect(after.dialogue).toEqual([{ speaker: 'LYRA', line: 'Is that him?' }]);
+    expect(after.description).toBe(panel.description);
+    expect(after.caption).toBe(panel.caption);
+  });
+
+  it('refuses dialogue that is not a list of who says what', async () => {
+    const [page] = await pagesOf(chapterId);
+    const res = await request(app).patch(`/api/derivatives/panels/${page.panels[0].id}`)
+      .send({ dialogue: 'MALAKOR: hello' });
+    expect(res.status).toBe(400);
+  });
+
+  it('adds a page and a panel, and takes them away again', async () => {
+    const page = await request(app).post(`/api/derivatives/surface/${chapterId}/pages`).send({ note: 'The turn' });
+    expect(page.status).toBe(201);
+    expect(page.body.pageNumber).toBe(3);
+    const panel = await request(app).post(`/api/derivatives/pages/${page.body.id}/panels`)
+      .send({ description: 'The hull gives.', sfx: ['KTANG'] });
+    expect(panel.status).toBe(201);
+    expect((await pagesOf(chapterId))[2].panels[0].sfx).toEqual(['KTANG']);
+
+    expect((await request(app).delete(`/api/derivatives/panels/${panel.body.id}`)).status).toBe(200);
+    expect((await pagesOf(chapterId))[2].panels).toHaveLength(0);
+    expect((await request(app).delete(`/api/derivatives/pages/${page.body.id}`)).status).toBe(200);
+    expect(await pagesOf(chapterId)).toHaveLength(2);
+  });
+
+  it('has no pages for a chapter written as prose', async () => {
+    const work = await request(app).post('/api/derivatives').send({
+      projectId: universeId, type: 'story', title: 'A story',
+    });
+    const part = (await request(app).post(`/api/derivatives/surface/${work.body.id}/parts`)
+      .send({ title: 'Chapter 1' })).body.id;
+    await request(app).patch(`/api/derivatives/surface/${part}`).send({ content: 'He woke in the wreck.' });
+    expect(await pagesOf(part)).toEqual([]);
+  });
+});

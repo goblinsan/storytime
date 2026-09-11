@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { EDIT, keepDraft } from '../workDrafts.js';
+import { parseList, readPages } from '../workPages.js';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { AUDIENCES, WORK_TYPES } from '../workForms.js';
@@ -10,6 +11,30 @@ const router = Router();
 const VALID_TYPES = WORK_TYPES;
 const knownAudience = (a) => a === '' || Object.prototype.hasOwnProperty.call(AUDIENCES, a);
 const VALID_STATUSES = ['draft', 'in_progress', 'completed', 'accepted', 'in_review', 'archived'];
+
+/**
+ * What a panel was told to be. Dialogue is a list of who says what, in order,
+ * because two people speak in one panel all the time; sound is a list of
+ * noises. Anything else said about them is refused rather than stored as a
+ * shape the reader cannot draw.
+ */
+function panelFrom(body) {
+  const said = {};
+  for (const key of ['framing', 'description', 'caption']) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) said[key] = String(body[key] ?? '');
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'dialogue')) {
+    if (!Array.isArray(body.dialogue)) return { error: 'dialogue must be a list of { speaker, line }.' };
+    said.dialogue = body.dialogue
+      .map((d) => ({ speaker: String(d?.speaker ?? '').trim(), line: String(d?.line ?? '').trim() }))
+      .filter((d) => d.speaker || d.line);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'sfx')) {
+    if (!Array.isArray(body.sfx)) return { error: 'sfx must be a list of sounds.' };
+    said.sfx = body.sfx.map((s) => String(s ?? '').trim()).filter(Boolean);
+  }
+  return said;
+}
 
 function safeJson(val, fallback) {
   if (!val) return fallback;
@@ -268,6 +293,103 @@ router.patch('/surface/:id', async (req, res) => {
   linking('actId'), linking('actId') ? (req.body.actId || null) : null,
   new Date().toISOString(), req.params.id);
 
+  return res.json({ ok: true });
+});
+
+/**
+ * The pages of a part, and the panels on them.
+ *
+ * Read once, they are adopted from the script the agent wrote (workPages.js);
+ * from then on the records are the work and the script column is what they
+ * were made from. A storyboard reads the same way: a page is a scene, a panel
+ * is a shot, and the framing is the column a shot list is read down.
+ */
+router.get('/surface/:id/pages', async (req, res) => {
+  const work = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
+  if (!work) return res.status(404).json({ error: 'Work not found' });
+  return res.json({ pages: await readPages(db, work.id) });
+});
+
+/** A new page, after the last one. */
+router.post('/surface/:id/pages', async (req, res) => {
+  const work = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
+  if (!work) return res.status(404).json({ error: 'Work not found' });
+  const last = await db.get('SELECT max(page_number) AS n FROM work_pages WHERE work_id = ?', work.id);
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  await db.run(`
+    INSERT INTO work_pages (id, work_id, page_number, note, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `, id, work.id, (Number(last?.n) || 0) + 1, String(req.body?.note ?? '').trim(), now, now);
+  return res.status(201).json({ id, pageNumber: (Number(last?.n) || 0) + 1 });
+});
+
+router.patch('/pages/:pageId', async (req, res) => {
+  const page = await db.get('SELECT id FROM work_pages WHERE id = ?', req.params.pageId);
+  if (!page) return res.status(404).json({ error: 'Page not found' });
+  const { note, pageNumber } = req.body ?? {};
+  await db.run(`
+    UPDATE work_pages SET
+      note = COALESCE(?, note),
+      page_number = COALESCE(?, page_number),
+      updated_at = ?
+    WHERE id = ?
+  `, note ?? null, Number.isInteger(pageNumber) ? pageNumber : null, new Date().toISOString(), page.id);
+  return res.json({ ok: true });
+});
+
+router.delete('/pages/:pageId', async (req, res) => {
+  const { changes } = await db.run('DELETE FROM work_pages WHERE id = ?', req.params.pageId);
+  if (!changes) return res.status(404).json({ error: 'Page not found' });
+  return res.json({ ok: true });
+});
+
+/** A new panel on a page, after the last one. */
+router.post('/pages/:pageId/panels', async (req, res) => {
+  const page = await db.get('SELECT id FROM work_pages WHERE id = ?', req.params.pageId);
+  if (!page) return res.status(404).json({ error: 'Page not found' });
+  const said = panelFrom(req.body ?? {});
+  if (said.error) return res.status(400).json({ error: said.error });
+  const last = await db.get('SELECT max(panel_number) AS n FROM work_panels WHERE page_id = ?', page.id);
+  const number = (Number(last?.n) || 0) + 1;
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  await db.run(`
+    INSERT INTO work_panels
+      (id, page_id, panel_number, framing, description, caption, dialogue, sfx, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, id, page.id, number, said.framing ?? '', said.description ?? '', said.caption ?? '',
+  JSON.stringify(said.dialogue ?? []), JSON.stringify(said.sfx ?? []), now, now);
+  return res.status(201).json({ id, panelNumber: number });
+});
+
+router.patch('/panels/:panelId', async (req, res) => {
+  const panel = await db.get('SELECT id FROM work_panels WHERE id = ?', req.params.panelId);
+  if (!panel) return res.status(404).json({ error: 'Panel not found' });
+  const said = panelFrom(req.body ?? {});
+  if (said.error) return res.status(400).json({ error: said.error });
+  const has = (key) => Object.prototype.hasOwnProperty.call(req.body ?? {}, key);
+  await db.run(`
+    UPDATE work_panels SET
+      framing = COALESCE(?, framing),
+      description = COALESCE(?, description),
+      caption = COALESCE(?, caption),
+      dialogue = COALESCE(?, dialogue),
+      sfx = COALESCE(?, sfx),
+      panel_number = COALESCE(?, panel_number),
+      updated_at = ?
+    WHERE id = ?
+  `, said.framing ?? null, said.description ?? null, said.caption ?? null,
+  has('dialogue') ? JSON.stringify(said.dialogue ?? []) : null,
+  has('sfx') ? JSON.stringify(said.sfx ?? []) : null,
+  Number.isInteger(req.body?.panelNumber) ? req.body.panelNumber : null,
+  new Date().toISOString(), panel.id);
+  return res.json({ ok: true });
+});
+
+router.delete('/panels/:panelId', async (req, res) => {
+  const { changes } = await db.run('DELETE FROM work_panels WHERE id = ?', req.params.panelId);
+  if (!changes) return res.status(404).json({ error: 'Panel not found' });
   return res.json({ ok: true });
 });
 
