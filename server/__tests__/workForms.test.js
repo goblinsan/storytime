@@ -24,6 +24,11 @@ describe('the forms and audiences a work can have', () => {
     expect(listed('AUDIENCES')).toEqual(Object.keys(AUDIENCES).sort());
   });
 
+  it('calls a part a script on the page exactly where the agent is asked for one', () => {
+    const scripts = [...client.match(/const SCRIPTS = new Set\(\[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
+    expect(scripts).toEqual(Object.entries(WORK_FORMS).filter(([, f]) => f.script).map(([k]) => k).sort());
+  });
+
   it('tells the agent what a part of every form is', () => {
     for (const [key, form] of Object.entries(WORK_FORMS)) {
       expect(form.content, key).toMatch(/\w{3,}/);

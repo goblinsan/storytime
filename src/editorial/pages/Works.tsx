@@ -17,7 +17,7 @@ import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
-import { audienceLabel, formName, formatLabel, isReadable } from '../workFormats';
+import { audienceLabel, contentName, formName, formatLabel, isReadable } from '../workFormats';
 import { readerPath, universeSectionPath, type UniverseSection } from '../paths';
 
 /**
@@ -381,6 +381,8 @@ function Detail({
   };
   const drafts = depth.drafts ?? [];
   const styleInUse = activeWorkId === work.id;
+  // A graphic novel's part is a script, not prose, and says so.
+  const proseName = contentName(work.type);
   const [confirmingPictures, setConfirmingPictures] = useState(false);
   const [askingPictures, setAskingPictures] = useState(false);
   const isPart = Boolean(parent);
@@ -393,9 +395,11 @@ function Detail({
     const base = isPart || hasProse
       ? [...(isPart ? PART_FIELDS : [...WORK_FIELDS, PART_FIELDS[1]])]
       : WORK_FIELDS;
-    const shaped = base.map((f) => (f.key === 'content' && work.words > WRITTEN
-      ? { ...f, hint: WRITTEN_HINT }
-      : f));
+    const shaped = base.map((f) => (f.key !== 'content' ? f : {
+      ...f,
+      label: proseName,
+      ...(work.words > WRITTEN ? { hint: WRITTEN_HINT } : {}),
+    }));
     if (isPart) return shaped;
     const hasStyle = Boolean(work.imageStyle?.trim());
     const styleHint = !hasStyle
@@ -404,7 +408,7 @@ function Detail({
         ? 'In use: every picture asked for in this universe is drawn in this style. Draw the cast and places again to have them in it.'
         : "Not in use: pictures are drawn in another work's style until you choose Use for pictures.";
     return [...shaped, ...PICTURE_FIELDS.map((f) => (f.key === 'imageStyle' ? { ...f, hint: styleHint } : f))];
-  }, [isPart, hasProse, work.words, work.imageStyle, styleInUse]);
+  }, [isPart, hasProse, work.words, work.imageStyle, styleInUse, proseName]);
   // Its cast and the places it draws on, drawn again in its style: one
   // request each, arriving as proposals on Characters and Geography.
   const placeIds = (work.sourceCanonReferences ?? [])
@@ -443,9 +447,9 @@ function Detail({
   ) : null;
 
   const groups: RecordGroup[] = isPart
-    ? PART_PARTS
+    ? PART_PARTS.map((g) => (g.keys.includes('content') ? { ...g, title: proseName } : g))
     : [
-      ...(hasProse ? [WORK_PARTS[0], { title: 'The prose', keys: ['content'], startClosed: true }] : WORK_PARTS),
+      ...(hasProse ? [WORK_PARTS[0], { title: proseName, keys: ['content'], startClosed: true }] : WORK_PARTS),
       { title: 'Its pictures', keys: PICTURE_FIELDS.map((f) => f.key), actions: pictureActions },
     ];
   const partWords = parts.reduce((n, p) => n + (p.words || 0), 0);
@@ -705,7 +709,7 @@ function Detail({
                 </p>
                 <Proposal
                   request={row}
-                  labelFor={(key) => (key === 'content' ? 'The prose' : 'What happens')}
+                  labelFor={(key) => (key === 'content' ? proseName : 'What happens')}
                   onAccept={async (proposed) => {
                     await editorialApi.updateWorkRecord(part.id, 'content' in proposed
                       ? { ...proposed, draftReason: 'Before a revision was put in force' }

@@ -62,6 +62,12 @@ export const formName = (type?: string): string => {
 /** "PG-13", or null when no audience was given. */
 export const audienceLabel = (key?: string | null): string | null => (key ? RATINGS.get(key) ?? null : null);
 
+/** The forms written as scripts; the rest are prose. Held to server/workForms.js by a test. */
+const SCRIPTS = new Set(['graphic_novel', 'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
+
+/** What a part of this form is made of, as its heading: "The script" or "The prose". */
+export const contentName = (type?: string): string => (SCRIPTS.has(type ?? '') ? 'The script' : 'The prose');
+
 const READABLE = new Set(['story', 'novel', 'graphic_novel', 'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
 
 export const isReadable = (type?: string): boolean => READABLE.has(type ?? '');
