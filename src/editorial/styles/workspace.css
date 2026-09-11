@@ -226,6 +226,14 @@
   border-top: 1px solid var(--editorial-border-subtle, #e5e3dd);
 }
 
+/* A name you choose from is read whole: it wraps rather than being cut off,
+   which the nav links above do to keep to one line each. */
+.editorial-app .editorial-sidebar .editorial-sidebar__universe-list .editorial-sidebar__link,
+.editorial-app .editorial-sidebar .editorial-sidebar__universe-list .editorial-sidebar__text {
+  white-space: normal;
+  overflow: visible;
+}
+
 .editorial-app .editorial-sidebar__universe-note {
   padding: var(--editorial-space-2, 0.5rem);
   font-size: var(--editorial-font-size-xs, 0.75rem);
