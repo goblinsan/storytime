@@ -1583,7 +1583,9 @@ async function workContext(draft, workId) {
   const work = await db.get(`
     SELECT id, title, type, description, content, parent_id AS "parentId",
            part_number AS "partNumber", source_canon_references AS refs,
-           arc_id AS "arcId", act_id AS "actId"
+           arc_id AS "arcId", act_id AS "actId",
+           audience, adapted_from_id AS "adaptedFromId", metadata,
+           image_style AS "imageStyle", image_style_negative AS "imageStyleNegative"
     FROM derivative_works WHERE id = ?
   `, workId);
   if (!work) throw new Error(`no work with id ${workId}`);
@@ -1591,7 +1593,11 @@ async function workContext(draft, workId) {
   const chain = [];
   let up = work.parentId;
   for (let i = 0; up && i < 4; i += 1) {
-    const p = await db.get('SELECT id, title, description, parent_id AS "parentId", arc_id AS "arcId" FROM derivative_works WHERE id = ?', up);
+    const p = await db.get(`
+      SELECT id, title, description, parent_id AS "parentId", arc_id AS "arcId",
+             type, audience, adapted_from_id AS "adaptedFromId", metadata
+      FROM derivative_works WHERE id = ?
+    `, up);
     if (!p) break;
     chain.unshift(p);
     up = p.parentId;
@@ -1673,7 +1679,32 @@ async function workContext(draft, workId) {
     }
   }
 
-  return { work, chain, before, after, children, cast, refs: Array.isArray(refs) ? refs : [], arcs, direction, arc, act };
+  // The form and the audience are the whole work's, and so is what the author
+  // asked of an adaptation. What it adapts: a part is handed the whole of the
+  // part it was made from; a work, what the original is and is made of.
+  const top = chain[0] ?? work;
+  let topMeta = {};
+  try { topMeta = typeof top.metadata === 'string' ? JSON.parse(top.metadata) : (top.metadata ?? {}); } catch { topMeta = {}; }
+  const sourceId = work.adaptedFromId ?? top.adaptedFromId ?? null;
+  let source = null;
+  if (sourceId) {
+    const row = await db.get('SELECT id, title, type, description, content FROM derivative_works WHERE id = ?', sourceId);
+    if (row) {
+      const own = sourceId === work.adaptedFromId;
+      const sourceParts = own && !chain.length
+        ? await db.all(`
+            SELECT title, description, part_number AS "partNumber" FROM derivative_works
+            WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at
+          `, row.id)
+        : [];
+      source = { ...row, content: own ? row.content : '', parts: sourceParts };
+    }
+  }
+
+  return {
+    work, chain, before, after, children, cast, refs: Array.isArray(refs) ? refs : [], arcs, direction, arc, act,
+    form: top.type ?? work.type, audience: top.audience ?? '', source, adaptationNote: topMeta?.adaptation ?? '',
+  };
 }
 
 /** Past this, a part's prose is written, and the agent does not rewrite it. */

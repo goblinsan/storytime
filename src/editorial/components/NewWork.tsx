@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from 'react';
+import { AUDIENCES, WORK_FORMATS, formName } from '../workFormats';
+
+export interface WorkSource {
+  id: string;
+  title: string;
+  type: string;
+}
+
+export interface NewWorkSpec {
+  title: string;
+  type: string;
+  audience: string;
+  /** The work it adapts, or null for one started from scratch. */
+  adaptedFromId: string | null;
+  /** What the author asked of the adaptation, held to for every part it writes. */
+  adaptation: string;
+  brief: string;
+}
+
+/**
+ * Starting a work: a new telling of one that exists, or one of your own.
+ *
+ * The two are different asks. Adapting keeps a story and changes its form --
+ * a graphic novel of The Harrowed Veil, for a PG-13 reader -- so it begins
+ * from the story's own parts, one for each, each written from the part it
+ * adapts. Starting from scratch begins from the universe's canon and nothing
+ * else. Both choose a form and an audience, because the agent writes to both.
+ *
+ * The same dialog as every other surface's New control, in the same classes:
+ * a first screen of two ways in, each with its reason, then the form.
+ */
+export default function NewWork({
+  works, selected, onCreate, onCreated, onFailed,
+}: {
+  /** The works that stand alone, any of which can be adapted. */
+  works: WorkSource[];
+  /** The work open now, offered as the one to adapt. */
+  selected: WorkSource | null;
+  onCreate: (spec: NewWorkSpec) => Promise<{ id: string; partsMade?: number }>;
+  onCreated: (id: string, said: string) => void;
+  onFailed: (why: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'choose' | 'adapt' | 'scratch'>('choose');
+  const [sourceId, setSourceId] = useState('');
+  const [type, setType] = useState('');
+  const [audience, setAudience] = useState('');
+  const [title, setTitle] = useState('');
+  const [titled, setTitled] = useState(false);
+  const [brief, setBrief] = useState('');
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+
+  // showModal, as the other New dialogs: the top layer, focus kept inside,
+  // Escape closes it.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    if (!open && el.open) el.close();
+  }, [open]);
+
+  const source = works.find((w) => w.id === sourceId) ?? null;
+  const form = WORK_FORMATS.find((f) => f.key === type) ?? null;
+  // An adaptation is offered a title from what it adapts and what it becomes,
+  // until one is typed.
+  const offered = mode === 'adapt' && source && form ? `${source.title}: ${form.one}` : '';
+  const shownTitle = titled ? title : offered;
+
+  const close = () => {
+    setOpen(false);
+    setMode('choose');
+    setSourceId('');
+    setType('');
+    setAudience('');
+    setTitle('');
+    setTitled(false);
+    setBrief('');
+    opener.current?.focus();
+  };
+
+  const start = (next: 'adapt' | 'scratch') => {
+    setMode(next);
+    setSourceId(next === 'adapt' ? selected?.id ?? works[0]?.id ?? '' : '');
+    // Adapting asks which form rather than assuming one; a work of your own
+    // starts as a story, as New work always has.
+    setType(next === 'scratch' ? 'story' : '');
+  };
+
+  const adapting = mode === 'adapt';
+  const ready = Boolean(shownTitle.trim() && type && (!adapting || source));
+
+  const create = async () => {
+    if (!ready || busy) return;
+    const name = shownTitle.trim();
+    setBusy(true);
+    try {
+      const made = await onCreate({
+        title: name,
+        type,
+        audience,
+        adaptedFromId: adapting ? source!.id : null,
+        adaptation: adapting ? brief.trim() : '',
+        brief: brief.trim(),
+      });
+      const said = adapting
+        ? `${name} is made${made.partsMade ? `, with a part for each of the ${made.partsMade} in ${source!.title}` : ''}. `
+          + 'What it is and a style for its pictures are being proposed; Collaborate on a part to write it.'
+        : brief.trim()
+          ? 'Writing what it is and proposing its parts. Both arrive below.'
+          : `${name} is made.`;
+      close();
+      onCreated(made.id, said);
+    } catch (e) {
+      onFailed(`Not created: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={opener}
+        type="button"
+        className="editorial-button editorial-button--secondary"
+        onClick={() => setOpen(true)}
+      >
+        New work
+      </button>
+
+      <dialog ref={box} className="editorial-newrecord" aria-label="New work" onClose={close} onCancel={close}>
+        {mode === 'choose' ? (
+          <div className="editorial-newrecord__choices">
+            <p className="editorial-newrecord__lead">New work</p>
+            {works.length > 0 && (
+              <button type="button" className="editorial-button editorial-newrecord__choice" onClick={() => start('adapt')}>
+                <span className="editorial-newrecord__choice-name">
+                  {selected ? `Adapt ${selected.title}` : 'Adapt a work'}
+                </span>
+                <span className="editorial-newrecord__choice-note">
+                  Tell it again in another form: a graphic novel, a screenplay, a podcast. It
+                  starts with a part for each of its parts, each written from the one it adapts.
+                </span>
+              </button>
+            )}
+            <button type="button" className="editorial-button editorial-newrecord__choice" onClick={() => start('scratch')}>
+              <span className="editorial-newrecord__choice-name">Start from scratch</span>
+              <span className="editorial-newrecord__choice-note">
+                A new work of your own, in any form, from this universe&apos;s canon.
+              </span>
+            </button>
+            <button type="button" className="editorial-link" onClick={close}>Never mind</button>
+          </div>
+        ) : (
+          <form
+            className="editorial-newrecord__form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
+          >
+            {adapting && (
+              <>
+                <label className="editorial-newrecord__label" htmlFor="newwork-source">Adapted from</label>
+                <select
+                  id="newwork-source"
+                  className="editorial-field__select"
+                  value={sourceId}
+                  onChange={(e) => setSourceId(e.target.value)}
+                >
+                  {works.map((w) => (
+                    <option key={w.id} value={w.id}>{`${w.title} (${formName(w.type).toLowerCase()})`}</option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            <label className="editorial-newrecord__label" htmlFor="newwork-form">
+              {adapting ? 'As what?' : 'What form?'}
+            </label>
+            <select
+              id="newwork-form"
+              className="editorial-field__select"
+              value={type}
+              autoFocus={adapting}
+              onChange={(e) => setType(e.target.value)}
+            >
+              {adapting && <option value="">Choose a form</option>}
+              {WORK_FORMATS.map((f) => <option key={f.key} value={f.key}>{f.one}</option>)}
+            </select>
+            {form && <p className="editorial-newrecord__note">{form.note}</p>}
+
+            <label className="editorial-newrecord__label" htmlFor="newwork-audience">For whom?</label>
+            <select
+              id="newwork-audience"
+              className="editorial-field__select"
+              value={audience}
+              onChange={(e) => setAudience(e.target.value)}
+            >
+              {AUDIENCES.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+            </select>
+
+            <label className="editorial-newrecord__label" htmlFor="newwork-title">What is it called?</label>
+            <input
+              id="newwork-title"
+              className="editorial-field__input"
+              value={shownTitle}
+              autoFocus={!adapting}
+              placeholder={adapting ? 'Chosen from what it adapts, or your own' : 'The Harrowed Veil'}
+              onChange={(e) => { setTitle(e.target.value); setTitled(true); }}
+            />
+
+            <label className="editorial-newrecord__label" htmlFor="newwork-brief">
+              {adapting ? 'Anything the adaptation should do? (optional)' : 'What should it be? (optional)'}
+            </label>
+            <textarea
+              id="newwork-brief"
+              className="editorial-field__input"
+              rows={3}
+              value={brief}
+              placeholder={adapting
+                ? "Keep the violence off the page; let Lyra's point of view carry the quiet chapters."
+                : "A five-chapter story of the convoy's crossing, told from Mara's side"}
+              onChange={(e) => setBrief(e.target.value)}
+            />
+            <p className="editorial-newrecord__note">
+              {adapting
+                ? 'Held to for every part it writes. What it is and a style for its pictures are proposed as soon as it is made.'
+                : 'Given a description, what it is and its parts are proposed as soon as it is made.'}
+            </p>
+
+            <div className="editorial-field__actions">
+              <button type="submit" className="editorial-button editorial-button--secondary" disabled={busy || !ready}>
+                {busy ? 'Creating…' : 'Create'}
+              </button>
+              <button type="button" className="editorial-link" onClick={() => setMode('choose')}>Back</button>
+            </div>
+          </form>
+        )}
+      </dialog>
+    </>
+  );
+}

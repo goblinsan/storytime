@@ -107,3 +107,36 @@ describe('revising a written part', () => {
     expect(buildWorkPrompt({ ...written, fields: ['content'] }).prompt).not.toMatch(/THE PART AS IT STANDS/);
   });
 });
+
+describe('writing in the work\'s form, for its audience', () => {
+  it('asks a graphic novel for a comic script, pitched at its audience', () => {
+    const { prompt } = buildWorkPrompt({ ...base, fields: ['content'], form: 'graphic_novel', audience: 'pg13' });
+    expect(prompt).toMatch(/THE FORM: a graphic novel, told in chapters/);
+    expect(prompt).toMatch(/numbered PAGES/);
+    expect(prompt).toMatch(/THE AUDIENCE: PG-13\. Violence can be intense but is never graphic/);
+    expect(prompt).toMatch(/Answer with the script itself/);
+  });
+
+  it('keeps a prose form asking for prose', () => {
+    const { prompt } = buildWorkPrompt({ ...base, fields: ['content'], form: 'novel' });
+    expect(prompt).toMatch(/Answer with the prose itself/);
+  });
+
+  it('hands an adapted part the whole of the part it adapts, and what was asked of the adaptation', () => {
+    const { prompt } = buildWorkPrompt({
+      ...base,
+      fields: ['content'],
+      form: 'graphic_novel',
+      source: { title: 'The Carrion Tether', type: 'story', description: '', content: 'Malakor wakes in the wreck.', parts: [] },
+      adaptationNote: 'Keep the gore off the page.',
+    });
+    expect(prompt).toMatch(/THIS IS AN ADAPTATION of "The Carrion Tether", a story/);
+    expect(prompt).toContain('THE PART THIS ADAPTS, in full:\nMalakor wakes in the wreck.');
+    expect(prompt).toContain('Keep the gore off the page.');
+  });
+
+  it('asks a work, never a part, for an image style', () => {
+    expect(buildWorkPrompt({ ...base, chain: [], fields: ['imageStyle'], form: 'graphic_novel' }).asked).toEqual(['imageStyle']);
+    expect(buildWorkPrompt({ ...base, fields: ['imageStyle'] }).asked).toEqual([]);
+  });
+});

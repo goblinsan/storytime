@@ -540,6 +540,10 @@ export interface WorkNode {
   partCount?: number;
   /** For a part: the act of its work's arc that it tells. */
   actId?: string | null;
+  /** Who it is for: 'pg13', or '' for none given. */
+  audience?: string;
+  /** The work, or the part, it adapts. */
+  adaptedFromId?: string | null;
 }
 
 /** One turn of a conversation with the agent about a record. */
@@ -604,6 +608,9 @@ export interface WorkInDepth {
     projectId: string;
     content: string;
     arcId?: string | null;
+    /** The style its pictures are drawn in while it is the universe's active work. */
+    imageStyle?: string;
+    imageStyleNegative?: string;
     metadata: Record<string, unknown>;
     sourceCanonReferences: Array<{ name: string; entityId: string; entityType: string }>;
   };
@@ -616,6 +623,10 @@ export interface WorkInDepth {
   acts: Array<{ id: string; actNumber: number; title: string }>;
   /** The act this part tells. */
   act: { id: string; actNumber: number; title: string } | null;
+  /** The work or part it adapts. */
+  adaptedFrom?: { id: string; title: string; type: string } | null;
+  /** What has been made from it. */
+  adaptations?: Array<{ id: string; title: string; type: string }>;
 }
 
 export interface Encyclopedia {
@@ -1797,10 +1808,28 @@ export const editorialApi = {
     return request('DELETE', `/derivatives/drafts/${encodeURIComponent(draftId)}`, { signal });
   },
 
-  /** A work that stands alone. Its parts are made from inside it. */
-  async createWork(projectId: string, title: string, signal?: AbortSignal): Promise<{ id: string }> {
-    return request<{ id: string }>('POST', '/derivatives', {
-      signal, body: { projectId, type: 'story', title },
+  /**
+   * A work that stands alone. Its parts are made from inside it -- or, for an
+   * adaptation, from the parts of the work it adapts, one for each.
+   */
+  async createWork(
+    projectId: string,
+    spec: string | {
+      title: string; type?: string; audience?: string; adaptedFromId?: string | null; adaptation?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<{ id: string; partsMade?: number }> {
+    const s = typeof spec === 'string' ? { title: spec } : spec;
+    return request<{ id: string; partsMade?: number }>('POST', '/derivatives', {
+      signal,
+      body: {
+        projectId,
+        type: s.type ?? 'story',
+        title: s.title,
+        audience: s.audience ?? '',
+        adaptedFromId: s.adaptedFromId ?? null,
+        metadata: s.adaptation?.trim() ? { adaptation: s.adaptation.trim() } : {},
+      },
     });
   },
 

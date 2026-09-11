@@ -16,27 +16,36 @@
  * meant to be, so this one arrives there instead of somewhere else.
  */
 import { extractJson } from './canonAgent.js';
+import { audienceOf, formOf } from './workForms.js';
 
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
-function fieldNotes(isPart) {
+function fieldNotes(isPart, type) {
+  const form = formOf(type);
   return {
     description: isPart
       ? 'what happens in this part, as a short paragraph: the beats in order, and '
         + 'where it leaves things for the part after it'
       : 'what this work is, in two or three sentences: whose story it is, what is at '
         + 'stake, and what shape it takes',
-    content: 'the prose of this part, complete and continuous, 1200 to 2000 words, '
-      + 'in the voice of the parts around it. If the previous part is given, begin '
-      + 'where it ends; if the next part is given, end where it begins. No headings, '
-      + 'no summary, no notes to the reader',
+    // What a part of this form IS: prose for a story, a comic script of pages
+    // and panels for a graphic novel, and so on (workForms.js).
+    content: form.content,
+    // The style is the whole work's, never a part's.
+    ...(isPart ? {} : {
+      imageStyle: `the style every picture made for this work is drawn in, as a prompt for an image model: medium, line and inking, color and light, mood and level of detail, suited to ${form.label} and to its audience. One paragraph of style alone -- no people, places or events`,
+      imageStyleNegative: 'what no picture for this work should look like, as a short comma-separated negative prompt for an image model',
+    }),
   };
 }
 
-function context({ work, chain, before, after, children, cast, refs, arcs, direction, brief, arc, act }) {
+function context({
+  work, chain, before, after, children, cast, refs, arcs, direction, brief, arc, act,
+  form, audience, source, adaptationNote,
+}) {
   return [
     ...(direction?.persistentGoal?.trim() ? [`WHAT THIS UNIVERSE IS FOR: ${direction.persistentGoal.trim()}`, ''] : []),
     ...(direction?.guardrails?.length ? [
@@ -44,6 +53,13 @@ function context({ work, chain, before, after, children, cast, refs, arcs, direc
       ...direction.guardrails.map((rule) => `  - ${rule}`),
       '',
     ] : []),
+    // What the work is and who it is for, before anything about what happens
+    // in it: a graphic novel for a PG-13 reader is written differently from
+    // the first line.
+    ...(form ? [`THE FORM: ${formOf(form).label}, told in ${formOf(form).parts}.`] : []),
+    ...(audienceOf(audience) ? [`THE AUDIENCE: ${audienceOf(audience).label}. ${audienceOf(audience).guide}`] : []),
+    ...(form || audienceOf(audience) ? [''] : []),
+    ...(said(adaptationNote) ? ['WHAT THE AUTHOR ASKED OF THIS ADAPTATION. Hold to it:', said(adaptationNote), ''] : []),
     ...(brief?.trim() ? ['WHAT THE AUTHOR ASKED FOR. Hold to it:', brief.trim(), ''] : []),
     ...(chain.length ? [
       'THIS IS A PART OF:',
@@ -96,12 +112,29 @@ function context({ work, chain, before, after, children, cast, refs, arcs, direc
       ...(act.beats?.length ? ['ITS BEATS, which this part carries:', ...act.beats.map((b) => `  - ${said(b)}`)] : []),
       '',
     ] : []),
+    // An adaptation is handed what it adapts: a part gets the whole of the
+    // part it is made from, so a page of the graphic novel follows the
+    // chapter rather than a summary of the story.
+    ...(source ? [
+      `THIS IS AN ADAPTATION of "${said(source.title)}", ${formOf(source.type).label}. Keep its events, its people and its turning points, in order; change only what the form and the audience require.`,
+      ...(said(source.description) ? [`WHAT IT IS: ${said(source.description)}`] : []),
+      ...(source.parts?.length ? [
+        'WHAT IT IS MADE OF, in order:',
+        ...source.parts.map((p) => `  ${p.partNumber ?? '-'}. ${said(p.title)}: ${said(p.description).slice(0, 300)}`),
+      ] : []),
+      ...(String(source.content ?? '').trim() ? [
+        `${chain.length ? 'THE PART THIS ADAPTS' : 'THE WORK THIS ADAPTS'}, in full:`,
+        String(source.content).trim().slice(0, 40000),
+      ] : []),
+      '',
+    ] : []),
   ];
 }
 
 export function buildWorkPrompt(input) {
   const { work, fields, previous, note, chain, revise } = input;
-  const notes = fieldNotes(chain.length > 0);
+  const notes = fieldNotes(chain.length > 0, input.form);
+  const { script } = formOf(input.form);
   const asked = fields.filter((f) => notes[f]);
   // Prose keeps its paragraphs, and all of it: revising a chapter from its
   // first four thousand characters, run together, would hand back a chapter
@@ -146,7 +179,7 @@ export function buildWorkPrompt(input) {
       ] : proseOnly ? [
         `WRITE ${notes.content}.`,
         '',
-        'Answer with the prose itself and nothing else: no JSON, no title, no preface,',
+        `Answer with the ${script ? 'script' : 'prose'} itself and nothing else: no JSON, no title, no preface,`,
         'no word count. Separate paragraphs with a blank line.',
       ] : [
         'Answer with JSON and nothing else. Escape line breaks inside strings as \\n.',

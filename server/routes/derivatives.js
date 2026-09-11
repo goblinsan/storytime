@@ -2,10 +2,13 @@ import { Router } from 'express';
 import { EDIT, keepDraft } from '../workDrafts.js';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
+import { AUDIENCES, WORK_TYPES } from '../workForms.js';
 
 const router = Router();
 
-const VALID_TYPES = ['campaign', 'story', 'screenplay', 'game_concept', 'storyboard'];
+// Every form the page offers; what each means to the agent is in workForms.js.
+const VALID_TYPES = WORK_TYPES;
+const knownAudience = (a) => a === '' || Object.prototype.hasOwnProperty.call(AUDIENCES, a);
 const VALID_STATUSES = ['draft', 'in_progress', 'completed', 'accepted', 'in_review', 'archived'];
 
 function safeJson(val, fallback) {
@@ -66,6 +69,7 @@ router.get('/surface/index', async (req, res) => {
            parent_id AS "parentId", part_number AS "partNumber",
            CASE WHEN coalesce(trim(content), '') = '' THEN 0
                 ELSE array_length(regexp_split_to_array(trim(content), '\\s+'), 1) END AS words,
+           audience, adapted_from_id AS "adaptedFromId",
            created_at AS "createdAt"
     FROM derivative_works WHERE project_id = ?
     ORDER BY part_number NULLS LAST, created_at
@@ -88,7 +92,9 @@ router.get('/surface/:id', async (req, res) => {
     SELECT id, project_id AS "projectId", title, type, status, description, content,
            metadata, source_canon_references AS "sourceCanonReferences",
            parent_id AS "parentId", part_number AS "partNumber", updated_at AS "updatedAt",
-           arc_id AS "arcId", act_id AS "actId"
+           arc_id AS "arcId", act_id AS "actId",
+           audience, adapted_from_id AS "adaptedFromId",
+           image_style AS "imageStyle", image_style_negative AS "imageStyleNegative"
     FROM derivative_works WHERE id = ?
   `, req.params.id);
   if (!w) return res.status(404).json({ error: 'Work not found' });
@@ -125,6 +131,15 @@ router.get('/surface/:id', async (req, res) => {
     ? await db.get('SELECT id, title FROM derivative_works WHERE id = ?', w.parentId)
     : null;
 
+  // What it adapts, and what has been made from it: a graphic novel of this
+  // story, or the page of it that adapts this chapter.
+  const adaptedFrom = w.adaptedFromId
+    ? await db.get('SELECT id, title, type FROM derivative_works WHERE id = ?', w.adaptedFromId) ?? null
+    : null;
+  const adaptations = await db.all(
+    'SELECT id, title, type FROM derivative_works WHERE adapted_from_id = ? ORDER BY created_at', w.id,
+  );
+
   const cast = await db.all(`
     SELECT wc.character_id AS id, c.name, wc.billing
     FROM work_characters wc JOIN characters c ON c.id = wc.character_id
@@ -153,6 +168,8 @@ router.get('/surface/:id', async (req, res) => {
     arc: arc ? { ...arc, inherited } : null,
     acts,
     act: act ?? null,
+    adaptedFrom,
+    adaptations,
   });
 });
 
@@ -203,7 +220,10 @@ router.patch('/surface/:id', async (req, res) => {
   const existing = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
   if (!existing) return res.status(404).json({ error: 'Work not found' });
 
-  const { title, description, content, status } = req.body ?? {};
+  const { title, description, content, status, imageStyle, imageStyleNegative, audience } = req.body ?? {};
+  if (audience != null && !knownAudience(audience)) {
+    return res.status(400).json({ error: `No audience called '${audience}'.` });
+  }
   // Why the old prose is being kept, when it is more than an edit: accepting a
   // composed chapter says so, and the list of drafts says it back.
   const because = typeof req.body?.draftReason === 'string' && req.body.draftReason.trim()
@@ -231,11 +251,19 @@ router.patch('/surface/:id', async (req, res) => {
       description = COALESCE(?, description),
       content     = COALESCE(?, content),
       status      = COALESCE(?, status),
+      image_style = COALESCE(?, image_style),
+      image_style_negative = COALESCE(?, image_style_negative),
+      audience    = COALESCE(?, audience),
       arc_id      = CASE WHEN ?::boolean THEN ? ELSE arc_id END,
       act_id      = CASE WHEN ?::boolean THEN ? ELSE act_id END,
       updated_at  = ?
     WHERE id = ?
   `, title ?? null, description ?? null, content ?? null, status ?? null,
+  // An empty style is a real value -- it is how one is cleared -- so only a
+  // style not sent at all leaves the column alone.
+  imageStyle == null ? null : String(imageStyle),
+  imageStyleNegative == null ? null : String(imageStyleNegative),
+  audience ?? null,
   linking('arcId'), linking('arcId') ? (req.body.arcId || null) : null,
   linking('actId'), linking('actId') ? (req.body.actId || null) : null,
   new Date().toISOString(), req.params.id);
@@ -310,6 +338,8 @@ router.post('/', async (req, res) => {
     content = '',
     sourceCanonReferences = [],
     metadata = {},
+    adaptedFromId = null,
+    audience = '',
   } = req.body;
 
   if (!projectId) {
@@ -322,38 +352,90 @@ router.post('/', async (req, res) => {
     });
   }
 
+  if (!knownAudience(audience)) {
+    return res.status(400).json({ error: `No audience called '${audience}'.` });
+  }
+
+  // An adaptation is made from a work in the same universe, and starts where
+  // that work stands: its arc, its cast, what it draws on, and a part for
+  // each of its parts, each linked to the part it adapts.
+  const source = adaptedFromId
+    ? await db.get(`
+        SELECT id, project_id AS "projectId", arc_id AS "arcId", source_canon_references AS refs
+        FROM derivative_works WHERE id = ?
+      `, adaptedFromId)
+    : null;
+  if (adaptedFromId && (!source || source.projectId !== projectId)) {
+    return res.status(400).json({ error: 'The work to adapt is not in this universe.' });
+  }
+  const refs = source && !(Array.isArray(sourceCanonReferences) && sourceCanonReferences.length)
+    ? safeJson(source.refs, [])
+    : sourceCanonReferences;
+
   const id = randomUUID();
   const now = new Date().toISOString();
+  let partsMade = 0;
 
-  await db.run(`
-    INSERT INTO derivative_works (
-      id, project_id, type, title, description, status, content,
-      source_canon_references, metadata, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)
-  `,
-    id,
-    projectId,
-    type,
-    title,
-    description,
-    VALID_STATUSES.includes(status) ? status : 'draft',
-    content,
-    JSON.stringify(sourceCanonReferences),
-    JSON.stringify(metadata),
-    now,
-    now,
-  );
+  await db.transaction(async (tx) => {
+    await tx.run(`
+      INSERT INTO derivative_works (
+        id, project_id, type, title, description, status, content,
+        source_canon_references, metadata, created_at, updated_at,
+        adapted_from_id, audience, arc_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)
+    `,
+      id,
+      projectId,
+      type,
+      title,
+      description,
+      VALID_STATUSES.includes(status) ? status : 'draft',
+      content,
+      JSON.stringify(refs),
+      JSON.stringify(metadata),
+      now,
+      now,
+      source?.id ?? null,
+      audience,
+      source?.arcId ?? null,
+    );
+    if (!source) return;
+
+    await tx.run(`
+      INSERT INTO work_characters (work_id, character_id, billing, importance)
+      SELECT ?, character_id, billing, importance FROM work_characters WHERE work_id = ?
+    `, id, source.id);
+
+    const parts = await tx.all(`
+      SELECT id, title, description, act_id AS "actId", source_canon_references AS refs
+      FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at
+    `, source.id);
+    for (const part of parts) {
+      partsMade += 1;
+      await tx.run(`
+        INSERT INTO derivative_works
+          (id, project_id, type, title, description, status, content, source_canon_references, metadata,
+           created_at, updated_at, parent_id, part_number, act_id, adapted_from_id, audience)
+        VALUES (?, ?, ?, ?, ?, 'draft', '', ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?)
+      `, randomUUID(), projectId, type, part.title, part.description ?? '',
+      JSON.stringify(safeJson(part.refs, [])),
+      JSON.stringify({ parentStoryId: id, chapterNumber: partsMade }),
+      now, now, id, partsMade, part.actId ?? null, part.id, audience);
+    }
+  });
 
   const created = await db.get(`
     SELECT id, project_id as "projectId", type, title, description,
            status, content, source_canon_references as "sourceCanonReferences",
            metadata, image_style as "imageStyle", image_style_negative as "imageStyleNegative",
+           audience, adapted_from_id as "adaptedFromId",
            created_at as "createdAt", updated_at as "updatedAt"
     FROM derivative_works WHERE id = ?
   `, id);
 
   res.status(201).json({
     ...created,
+    partsMade,
     sourceCanonReferences: safeJson(created.sourceCanonReferences, []),
     metadata: safeJson(created.metadata, {}),
   });

@@ -11,12 +11,13 @@ import Surface from '../components/Surface';
 import SurfaceMasthead from '../components/SurfaceMasthead';
 import BackToList from '../components/BackToList';
 import NewRecord from '../components/NewRecord';
+import NewWork from '../components/NewWork';
 import RecordTitle from '../components/RecordTitle';
 import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
-import { formatLabel, isReadable } from '../workFormats';
+import { audienceLabel, formName, formatLabel, isReadable } from '../workFormats';
 import { readerPath, universeSectionPath, type UniverseSection } from '../paths';
 
 /**
@@ -76,6 +77,23 @@ const PART_FIELDS: RecordSpec[] = [
     hint: 'The part itself. Collaborate composes it from what happens, following on from the part before.',
   },
 ];
+
+/**
+ * How a work's pictures are drawn. The style belongs to the work -- a graphic
+ * novel is inked, the story it adapts was painted -- and the universe draws in
+ * the style of its active work, so choosing a work for pictures is what makes
+ * the next portrait of a character come out in it.
+ */
+const PICTURE_FIELDS: RecordSpec[] = [
+  { key: 'imageStyle', label: 'Image style', rows: 4, hint: '' },
+  {
+    key: 'imageStyleNegative',
+    label: 'Kept out of the pictures',
+    rows: 2,
+    hint: 'What no picture should look like, as a short list: photographic, gore, text in the frame.',
+  },
+];
+const PICTURE_KEYS = new Set(PICTURE_FIELDS.map((f) => f.key));
 
 /**
  * Past a few hundred words a part is written, and Collaborate on its prose
@@ -204,6 +222,13 @@ export default function Works() {
     );
   }
 
+  // The work the open part belongs to: the story you are in is the one New
+  // work offers to adapt.
+  const byId = new Map(tree.map((w) => [w.id, w]));
+  let top = workId ? byId.get(workId) : undefined;
+  for (let i = 0; top?.parentId && i < 8; i += 1) top = byId.get(top.parentId) ?? undefined;
+  const topOfOpen = top ? { id: top.id, title: top.title, type: top.type } : null;
+
   const standalone = tree.filter((w) => w.depth === 0).length;
   const parts = tree.length - standalone;
 
@@ -213,24 +238,26 @@ export default function Works() {
         <SurfaceMasthead
           title={universe.data?.title ?? 'Works'}
           action={(
-            <NewRecord
-              label="New work"
-              prompt="What is it called?"
-              placeholder="The Harrowed Veil"
-              briefPrompt="What should it be?"
-              briefPlaceholder="A five-chapter story of the convoy's crossing, told from Mara's side"
-              onCreate={async (title) => (await editorialApi.createWork(universeId, title)).id}
-              onWrite={async (id, brief) => {
-                // Written AND shaped: what it is, and what it is made of. The
-                // parts arrive as a proposal to accept, not as rows already made.
-                await editorialApi.askForWorkCanon(universeId, id, ['description'], brief);
-                await editorialApi.askForWorkParts(universeId, id, brief);
+            <NewWork
+              works={tree.filter((w) => w.depth === 0).map(({ id, title, type }) => ({ id, title, type }))}
+              selected={topOfOpen}
+              onCreate={async (spec) => {
+                const made = await editorialApi.createWork(universeId, spec);
+                // An adaptation knows what it adapts, so what it is and a style
+                // for its pictures can be proposed at once. A work of your own
+                // needs a description first, and is shaped from it as before.
+                const asks = spec.adaptedFromId || spec.brief ? ['description', 'imageStyle', 'imageStyleNegative'] : [];
+                for (const field of asks) {
+                  await editorialApi.askForWorkCanon(universeId, made.id, [field], spec.brief || undefined);
+                }
+                if (!spec.adaptedFromId && spec.brief) await editorialApi.askForWorkParts(universeId, made.id, spec.brief);
+                return made;
               }}
-              onCreated={(id, written) => {
+              onCreated={(id, note) => {
                 index.retry();
                 requests.retry();
                 set({ open: id });
-                if (written) setSaid('Writing what it is and proposing its parts. Both arrive below.');
+                setSaid(note);
               }}
               onFailed={setSaid}
             />
@@ -285,7 +312,13 @@ export default function Works() {
             <BackToList label="The library" onBack={() => set({ open: '' })} />
             {open.data ? (
               <Detail
+                key={open.data.work.id}
                 universeId={universeId}
+                activeWorkId={universe.data?.activeWorkId ?? null}
+                onUseStyle={async (id) => {
+                  await editorialApi.setActiveWork(universeId, id);
+                  universe.retry();
+                }}
                 depth={open.data}
                 drafting={drafting}
                 filing={filing}
@@ -316,8 +349,12 @@ export default function Works() {
 function Detail({
   onDeleted,
   universeId, depth, drafting, filing, requests, history, onOpen, onAskCanon, onChanged, onSaid,
+  activeWorkId, onUseStyle,
 }: {
   universeId: string;
+  /** The work whose style the universe's pictures are drawn in. */
+  activeWorkId: string | null;
+  onUseStyle: (workId: string) => Promise<void>;
   depth: WorkInDepth;
   drafting: Set<string>;
   filing: boolean;
@@ -343,6 +380,9 @@ function Detail({
     }
   };
   const drafts = depth.drafts ?? [];
+  const styleInUse = activeWorkId === work.id;
+  const [confirmingPictures, setConfirmingPictures] = useState(false);
+  const [askingPictures, setAskingPictures] = useState(false);
   const isPart = Boolean(parent);
   const hasProse = Boolean(work.content?.trim());
 
@@ -353,15 +393,61 @@ function Detail({
     const base = isPart || hasProse
       ? [...(isPart ? PART_FIELDS : [...WORK_FIELDS, PART_FIELDS[1]])]
       : WORK_FIELDS;
-    return base.map((f) => (f.key === 'content' && work.words > WRITTEN
+    const shaped = base.map((f) => (f.key === 'content' && work.words > WRITTEN
       ? { ...f, hint: WRITTEN_HINT }
       : f));
-  }, [isPart, hasProse, work.words]);
+    if (isPart) return shaped;
+    const hasStyle = Boolean(work.imageStyle?.trim());
+    const styleHint = !hasStyle
+      ? 'The style its pictures are drawn in: medium, line, color, light and mood. Write it, or Collaborate for one suited to its form and audience.'
+      : styleInUse
+        ? 'In use: every picture asked for in this universe is drawn in this style. Draw the cast and places again to have them in it.'
+        : "Not in use: pictures are drawn in another work's style until you choose Use for pictures.";
+    return [...shaped, ...PICTURE_FIELDS.map((f) => (f.key === 'imageStyle' ? { ...f, hint: styleHint } : f))];
+  }, [isPart, hasProse, work.words, work.imageStyle, styleInUse]);
+  // Its cast and the places it draws on, drawn again in its style: one
+  // request each, arriving as proposals on Characters and Geography.
+  const placeIds = (work.sourceCanonReferences ?? [])
+    .filter((r) => r.entityType === 'location' && r.entityId).map((r) => r.entityId);
+  const subjects = cast.length + placeIds.length;
+  const drawAgain = async () => {
+    setAskingPictures(true);
+    let asked = 0;
+    try {
+      for (const c of cast) { await editorialApi.askForImages(universeId, c.id); asked += 1; }
+      for (const id of placeIds) { await editorialApi.askForPlacePicture(universeId, id); asked += 1; }
+      onSaid(`Asked for new pictures of ${plural(cast.length, 'person', 'people')} and ${plural(placeIds.length, 'place')} in this style. `
+        + 'They arrive as proposals on Characters and Geography, to keep or refuse.');
+    } catch (e) {
+      onSaid(`Asked for ${asked} of ${subjects}; the next failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setAskingPictures(false);
+      setConfirmingPictures(false);
+    }
+  };
+  const pictureActions = !work.imageStyle?.trim() ? null : !styleInUse ? (
+    <button type="button" className="editorial-link" onClick={() => void onUseStyle(work.id)}>Use for pictures</button>
+  ) : askingPictures ? (
+    <span className="editorial-field__drafting">Asking…</span>
+  ) : confirmingPictures ? (
+    <>
+      <button type="button" className="editorial-link" onClick={() => void drawAgain()}>
+        {`Ask for ${plural(subjects, 'picture set')}`}
+      </button>
+      <button type="button" className="editorial-link" onClick={() => setConfirmingPictures(false)}>Not now</button>
+    </>
+  ) : subjects ? (
+    <button type="button" className="editorial-link" onClick={() => setConfirmingPictures(true)}>
+      Draw the cast and places again
+    </button>
+  ) : null;
+
   const groups: RecordGroup[] = isPart
     ? PART_PARTS
-    : hasProse
-      ? [WORK_PARTS[0], { title: 'The prose', keys: ['content'], startClosed: true }]
-      : WORK_PARTS;
+    : [
+      ...(hasProse ? [WORK_PARTS[0], { title: 'The prose', keys: ['content'], startClosed: true }] : WORK_PARTS),
+      { title: 'Its pictures', keys: PICTURE_FIELDS.map((f) => f.key), actions: pictureActions },
+    ];
   const partWords = parts.reduce((n, p) => n + (p.words || 0), 0);
 
   const mine = (r: CanonRequest) => (r.payload as { workId?: string }).workId === work.id;
@@ -462,7 +548,7 @@ function Detail({
             label={filing ? 'Asking…' : drafting.size > 0 ? 'Drafting…' : 'Collaborate'}
             disabled={filing || drafting.size > 0}
             onAsk={(brief) => onAskCanon(fields
-              .filter((f) => !f.noAgent && !(f.key === 'content' && work.words > WRITTEN))
+              .filter((f) => !f.noAgent && !PICTURE_KEYS.has(f.key) && !(f.key === 'content' && work.words > WRITTEN))
               .map((f) => f.key).filter((k) => !drafting.has(k)), brief)}
           />
           {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
@@ -477,7 +563,7 @@ function Detail({
       </div>
 
       <p className="editorial-rail__note">
-        {[formatLabel(work.type), work.status ? inWords(work.status) : null,
+        {[formName(work.type), audienceLabel(work.audience), work.status ? inWords(work.status) : null,
           parts.length
             ? `${plural(partWords, 'word')} across ${plural(parts.length, 'part')}`
             : work.words ? plural(work.words, 'word') : null].filter(Boolean).join(' · ')}
@@ -491,6 +577,33 @@ function Detail({
           </>
         )}
       </p>
+
+      {/* What it adapts, and what has been made from it. */}
+      {(depth.adaptedFrom || (depth.adaptations?.length ?? 0) > 0) && (
+        <p className="editorial-rail__note">
+          {depth.adaptedFrom && (
+            <>
+              {'Adapted from '}
+              <button type="button" className="editorial-link" onClick={() => onOpen(depth.adaptedFrom!.id)}>
+                {depth.adaptedFrom.title}
+              </button>
+              {depth.adaptations?.length ? ' · ' : ''}
+            </>
+          )}
+          {depth.adaptations?.length ? (
+            <>
+              {'Adapted as '}
+              {depth.adaptations.map((a, i) => (
+                <span key={a.id}>
+                  {i ? ', ' : ''}
+                  <button type="button" className="editorial-link" onClick={() => onOpen(a.id)}>{a.title}</button>
+                  {` (${formName(a.type).toLowerCase()})`}
+                </span>
+              ))}
+            </>
+          ) : null}
+        </p>
+      )}
 
       {/* What it tells. A work is built from an arc; a part of one tells one of
           that arc's acts. Collaborate reads the arc -- and the act -- in full. */}
