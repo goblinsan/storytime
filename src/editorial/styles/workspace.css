@@ -4988,6 +4988,20 @@
   gap: var(--editorial-space-2, 0.5rem);
 }
 
+/* The label keeps to one line and the choice takes what is left: a select at
+   its full width ran out past the viewer's edge and pushed the label onto two
+   lines. */
+.editorial-app .editorial-viewer__work .editorial-form-label {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.editorial-app .editorial-viewer__work .editorial-field__select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
 /* Starting a record.
    A dialog rather than a strip in the list column: the control belongs to the
    surface, not to the list, and on a narrow screen a control inside the list
