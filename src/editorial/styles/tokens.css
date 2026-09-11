@@ -15,9 +15,10 @@ html[data-editorial-appearance='light'] {
 
 /* The reader's text size (Settings, Text size). On <html> rather than in
    `.editorial-app` so index.html can set it before the first paint; the type
-   tokens below multiply by it. Body text: 15, 17, 19 and 21px. */
-html { --editorial-text-scale: 1; }
-html[data-editorial-text='large'] { --editorial-text-scale: 1.125; }
+   tokens below multiply by it. Running text: Condensed 15px, Normal 17px (the
+   default, with nothing chosen), Larger 19px, Largest 21px. */
+html { --editorial-text-scale: calc(17 / 15); } /* exactly 17px running text */
+html[data-editorial-text='condensed'] { --editorial-text-scale: 1; }
 html[data-editorial-text='larger'] { --editorial-text-scale: 1.25; }
 html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
 
@@ -158,7 +159,8 @@ html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
   /* Strict zero letter spacing */
   --editorial-letter-spacing: 0;
 
-  /* The type scale, fixed, times the reader's text size.
+  /* The type scale, fixed, times the reader's text size. The sizes noted
+     beside each step are at a scale of 1, which is Condensed.
 
      Each step keeps its ratio to the others, which is what makes a hierarchy;
      --editorial-text-scale moves all of them together. It is set on <html>

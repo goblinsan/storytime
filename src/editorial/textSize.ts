@@ -7,8 +7,8 @@
 export const TEXT_SIZE_KEY = 'editorial.textSize';
 
 export const TEXT_SIZES = [
-  { id: 'normal', label: 'Normal', px: 15 },
-  { id: 'large', label: 'Large', px: 17 },
+  { id: 'condensed', label: 'Condensed', px: 15 },
+  { id: 'normal', label: 'Normal', px: 17 },
   { id: 'larger', label: 'Larger', px: 19 },
   { id: 'largest', label: 'Largest', px: 21 },
 ] as const;

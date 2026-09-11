@@ -149,7 +149,7 @@ export default function UniverseSettings() {
           ))}
         </div>
         <p className="editorial-activity-row__time">
-          {`Running text at ${TEXT_SIZES.find((s) => s.id === textSize)?.px ?? 15}px.`}
+          {`Running text at ${TEXT_SIZES.find((s) => s.id === textSize)?.px ?? 17}px.`}
         </p>
       </section>
 
