@@ -6,6 +6,7 @@ import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import { THEME_PRESETS, getTheme, themeStyle } from '../themes';
 import SurfaceMasthead from '../components/SurfaceMasthead';
+import { TEXT_SIZES, applyTextSize, readTextSize, type TextSize } from '../textSize';
 
 const PRESETS = [
   { id: 'neutral-codex', label: 'Neutral codex', note: 'Calm, bookish, warm neutral paper.' },
@@ -26,6 +27,7 @@ export default function UniverseSettings() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<Error | null>(null);
+  const [textSize, setTextSize] = useState<TextSize>(readTextSize);
 
   useEffect(() => {
     if (loaded.status === 'ready' && loaded.data.theme) setThemeId(loaded.data.theme.id);
@@ -123,6 +125,32 @@ export default function UniverseSettings() {
             before committing to it.
           </p>
         </div>
+      </section>
+
+      <section className="editorial-band editorial-settings-panel">
+        <div className="editorial-section-header">
+          <h2 className="editorial-section-title">Text size</h2>
+        </div>
+        <p className="editorial-briefing__summary">
+          How large the words are everywhere, headings and labels with them. It
+          is kept in this browser and holds in every universe.
+        </p>
+        <div className="editorial-cast-tiers__group" role="group" aria-label="Text size">
+          {TEXT_SIZES.map((size) => (
+            <button
+              key={size.id}
+              type="button"
+              className="editorial-button editorial-button--toggle"
+              aria-pressed={textSize === size.id}
+              onClick={() => { setTextSize(size.id); applyTextSize(size.id); }}
+            >
+              {size.label}
+            </button>
+          ))}
+        </div>
+        <p className="editorial-activity-row__time">
+          {`Running text at ${TEXT_SIZES.find((s) => s.id === textSize)?.px ?? 15}px.`}
+        </p>
       </section>
 
       <section className="editorial-band editorial-settings-panel">

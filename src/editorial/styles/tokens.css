@@ -13,6 +13,14 @@ html[data-editorial-appearance='light'] {
   background-color: #fbfaf7;
 }
 
+/* The reader's text size (Settings, Text size). On <html> rather than in
+   `.editorial-app` so index.html can set it before the first paint; the type
+   tokens below multiply by it. Body text: 15, 17, 19 and 21px. */
+html { --editorial-text-scale: 1; }
+html[data-editorial-text='large'] { --editorial-text-scale: 1.125; }
+html[data-editorial-text='larger'] { --editorial-text-scale: 1.25; }
+html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
+
 /**
  * Editorial Frontend Tokens & Base Reset
  *
@@ -150,37 +158,22 @@ html[data-editorial-appearance='light'] {
   /* Strict zero letter spacing */
   --editorial-letter-spacing: 0;
 
-  /* The type scale, fluid between a small window and a large one.
+  /* The type scale, fixed, times the reader's text size.
 
-     Each step still steps: the ratios between them are what make a hierarchy,
-     and they are preserved at both ends of the range. What changes is that a
-     1900px monitor gets 18px running text where a laptop gets 15px, which is
-     the difference between using a big screen and merely having one.
-
-     Every clamp is read as: never below the old fixed value, grow with the
-     window, stop at the ceiling. The middle term is deliberately gentle --
-     0.3vw is about 5px across the whole range -- because type that tracks the
-     viewport too closely reflows on every drag of a window edge.
-
-     The labels (xs, sm) do not grow. They annotate; they are not read at
-     length, and growing them costs the density that makes a list scannable.
-
-     `ch` is relative to the font size, so a measure written in ch scales with
-     these on its own: the same number of characters, set larger. */
-  /* The labels grow too, and that was a mistake to leave out.
-     Holding them fixed while the body grew did not preserve density, it broke
-     a relationship: at a wide window the record's subheadings came out SMALLER
-     than the prose they head, which reads as a fault rather than as a
-     hierarchy. They keep their ratio to the body instead -- the same 1.2x
-     across the range -- so a label still reads as a label at every size. */
-  --editorial-font-size-xs: clamp(0.75rem,   0.24vw + 0.69rem, 0.9rem);      /* 12 -> 14.4 */
-  --editorial-font-size-sm: clamp(0.84375rem, 0.27vw + 0.775rem, 1.0125rem); /* 13.5 -> 16.2 */
-  --editorial-font-size-base: clamp(0.9375rem, 0.30vw + 0.86rem, 1.125rem);  /* 15 -> 18 */
-  --editorial-font-size-md:   clamp(1.0625rem, 0.34vw + 0.98rem, 1.25rem);   /* 17 -> 20 */
-  --editorial-font-size-lg:   clamp(1.25rem,   0.40vw + 1.15rem, 1.5rem);    /* 20 -> 24 */
-  --editorial-font-size-xl:   clamp(1.5rem,    0.50vw + 1.38rem, 1.75rem);   /* 24 -> 28 */
-  --editorial-font-size-2xl:  clamp(1.875rem,  0.70vw + 1.70rem, 2.25rem);   /* 30 -> 36 */
-  --editorial-font-size-3xl:  clamp(2.25rem,   0.85vw + 2.04rem, 2.75rem);   /* 36 -> 44 */
+     Each step keeps its ratio to the others, which is what makes a hierarchy;
+     --editorial-text-scale moves all of them together. It is set on <html>
+     from Settings (Text size), so it is the reader's choice, the same in
+     every universe, rather than something the window width decides. `ch` is
+     relative to the font size, so a measure written in ch grows with it: the
+     same number of characters a line, set larger. */
+  --editorial-font-size-xs:   calc(0.75rem    * var(--editorial-text-scale)); /* 12 */
+  --editorial-font-size-sm:   calc(0.84375rem * var(--editorial-text-scale)); /* 13.5 */
+  --editorial-font-size-base: calc(0.9375rem  * var(--editorial-text-scale)); /* 15 */
+  --editorial-font-size-md:   calc(1.0625rem  * var(--editorial-text-scale)); /* 17 */
+  --editorial-font-size-lg:   calc(1.25rem    * var(--editorial-text-scale)); /* 20 */
+  --editorial-font-size-xl:   calc(1.5rem     * var(--editorial-text-scale)); /* 24 */
+  --editorial-font-size-2xl:  calc(1.875rem   * var(--editorial-text-scale)); /* 30 */
+  --editorial-font-size-3xl:  calc(2.25rem    * var(--editorial-text-scale)); /* 36 */
 
   /* Line heights */
   --editorial-line-height-tight: 1.25;

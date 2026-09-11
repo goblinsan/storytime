@@ -35,6 +35,9 @@
           var dark = stored === 'dark' || (stored !== 'light'
             && window.matchMedia('(prefers-color-scheme: dark)').matches);
           document.documentElement.dataset.editorialAppearance = dark ? 'dark' : 'light';
+          // The text size, from Settings: same key as src/editorial/textSize.ts.
+          var size = localStorage.getItem('editorial.textSize');
+          if (size) document.documentElement.dataset.editorialText = size;
         } catch (e) { /* private mode: the shell will set it on mount */ }
       })();
     </script>
