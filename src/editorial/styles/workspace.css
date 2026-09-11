@@ -4964,6 +4964,15 @@
   outline-offset: 2px;
 }
 
+/* An example is not an answer. With no rule of its own, a field's placeholder
+   took the browser's grey, which on the dark ground read as text already
+   typed: a brief left empty looked filled in. */
+.editorial-app .editorial-field__input::placeholder {
+  color: var(--editorial-text-muted, #57534e);
+  font-style: italic;
+  opacity: 1;
+}
+
 /* Starting a record.
    A dialog rather than a strip in the list column: the control belongs to the
    surface, not to the list, and on a narrow screen a control inside the list
