@@ -263,6 +263,17 @@ function Record({
   /** Fields with a request already out, so the same thing is not asked twice. */
   const claimed = new Set(requests.filter((r) => !r.payload?.proposed)
     .flatMap((r) => r.payload?.fields ?? []));
+  /**
+   * What the record is in the middle of, said once at the top.
+   *
+   * A conversation that makes a character files a request per field, and each
+   * takes its own turn of the agent: for a minute or two the record is a name
+   * and nothing else, with the work going on out of sight. The per-field
+   * "Drafting..." marks say it too, but only to somebody already looking at
+   * the field, and a record opened from the thread opens at the top.
+   */
+  const waiting = requests.filter((r) => r.payload?.proposed).length;
+  const writingNow = claimed.size;
   const standing = [text(person, 'role'), house, years && `active ${years}`]
     .filter(Boolean).join(' · ');
 
@@ -325,6 +336,40 @@ function Record({
               </div>
             </div>
             <p className="editorial-record__standing">{standing}</p>
+
+            {(writingNow > 0 || waiting > 0) && (
+              <p className="editorial-record__writing" role="status">
+                {[
+                  writingNow > 0 ? `${writingNow} ${writingNow === 1 ? 'field is' : 'fields are'} being written` : null,
+                  waiting > 0 ? `${waiting} ${waiting === 1 ? 'proposal is' : 'proposals are'} waiting below` : null,
+                ].filter(Boolean).join(' · ')}
+                {writingNow > 0 ? '. Each arrives here as a proposal to put in force or refuse.' : '.'}
+              </p>
+            )}
+
+            {/* Which cast this person is in. It decides what the tab shows, so
+                a character made from a conversation -- supporting, as every
+                new character is -- was nowhere to be seen on a tab that opens
+                on the principals. */}
+            <p className="editorial-record__tier">
+              <span className="editorial-form-label">In the cast as</span>
+              <span className="editorial-cast-tiers__group" role="group" aria-label="Which cast this person is in">
+                {TIERS.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className="editorial-button editorial-button--toggle"
+                    aria-pressed={tierOf(person) === t}
+                    onClick={async () => {
+                      await editorialApi.updateCharacter(String(person.id), { importance: t });
+                      onSaved();
+                    }}
+                  >
+                    {TIER_LABEL[t]}
+                  </button>
+                ))}
+              </span>
+            </p>
           </div>
 
           {ties.length > 0 && (
@@ -728,8 +773,12 @@ export default function Characters() {
       && (!inYear || inYear(r.person))), [roster, matches, inYear],
   );
   const counts = useMemo(() => tally(counted), [counted]);
+  // The person you have open stays in the list even when the tab is filtered
+  // to another tier: a link to a supporting character from a conversation
+  // opened a tab that listed the principals and nothing else.
   const listed = useMemo(
-    () => counted.filter((r) => tier === 'all' || r.tier === tier), [counted, tier],
+    () => counted.filter((r) => tier === 'all' || r.tier === tier || String(r.person.id) === chosenId),
+    [counted, tier, chosenId],
   );
   const shown = listed.map((r) => r.person);
   const activeWork = (works.data ?? []).find((w) => w.id === workId);

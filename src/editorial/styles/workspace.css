@@ -6122,3 +6122,24 @@
   text-transform: uppercase;
   color: var(--editorial-text-muted, #57534e);
 }
+
+/* What a record is in the middle of, said once at the top: a conversation
+   that makes a character files a request per field, and for a minute or two
+   the record is a name with the work going on out of sight. */
+.editorial-app .editorial-record__writing {
+  margin: var(--editorial-space-1, 0.25rem) 0 0;
+  max-width: var(--editorial-measure-prose, 57ch);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #57534e);
+}
+
+/* Which cast a person is in, on the record rather than only in the tab's
+   filter: the tab opens on the principals, so a supporting character had no
+   way to become one. */
+.editorial-app .editorial-record__tier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--editorial-space-2, 0.5rem);
+  margin: var(--editorial-space-2, 0.5rem) 0 0;
+}
