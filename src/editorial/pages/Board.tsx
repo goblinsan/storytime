@@ -6,7 +6,23 @@ import { editorialApi, type WorkPage, type WorkPanel } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { formName } from '../workFormats';
+import { themeStyle } from '../themes';
 import { universeSectionPath } from '../paths';
+
+/**
+ * The board sits outside the shell, so nothing above it has painted the
+ * universe's theme or answered light or dark. It reads the same key the shell
+ * writes and the same theme the universe is set to, or it opens as a white
+ * page in a dark room.
+ */
+const appearanceNow = (): 'light' | 'dark' => {
+  try {
+    const stored = window.localStorage.getItem('editorial.appearance');
+    if (stored === 'dark' || stored === 'light') return stored;
+  } catch { /* private window: fall through to what the system says */ }
+  return typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+};
 
 /**
  * A chapter as it is drawn: pages, and the panels on them.
@@ -24,6 +40,8 @@ import { universeSectionPath } from '../paths';
 export default function Board() {
   const { id: universeId = '', workId = '' } = useParams();
   const work = useAsync((signal) => editorialApi.getWork(workId, signal), [workId]);
+  const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
+  const appearance = appearanceNow();
   const board = useAsync((signal) => editorialApi.listWorkPages(workId, signal), [workId]);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -57,7 +75,11 @@ export default function Board() {
   }
 
   return (
-    <div className="editorial-app editorial-board">
+    <div
+      className="editorial-app editorial-board"
+      style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)}
+      data-appearance={appearance}
+    >
       <header className="editorial-board__head">
         <Link
           className="editorial-button editorial-button--icon"
