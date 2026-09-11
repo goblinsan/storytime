@@ -272,3 +272,41 @@ describe('a place is more than its maps', () => {
     expect(res.body.place.ecology).toContain('brine flies');
   });
 });
+
+describe('a map drawn plain, and filed under a work or none', () => {
+  let workId;
+
+  beforeEach(async () => {
+    workId = (await request(app).post('/api/derivatives').send({
+      projectId, type: 'graphic_novel', title: 'The Inked Edition',
+    })).body.id;
+    await db.run('UPDATE derivative_works SET image_style = ? WHERE id = ?', 'heavy ink, flat color', workId);
+    await db.run('UPDATE stories SET active_work_id = ? WHERE id = ?', workId, projectId);
+  });
+
+  it("draws in the active work's style by default", async () => {
+    const res = await request(app).get('/api/maps/prompt').query({ projectId, kind: 'map', locationId: town });
+    expect(res.status).toBe(200);
+    expect(res.body.positive).toContain('heavy ink, flat color');
+  });
+
+  it('leaves the style out when a plain map is asked for', async () => {
+    const res = await request(app).get('/api/maps/prompt').query({ projectId, kind: 'map', locationId: town, plain: '1' });
+    expect(res.status).toBe(200);
+    expect(res.body.positive).not.toContain('heavy ink, flat color');
+    // Still a map: the cartography is the part that was never the work's.
+    expect(res.body.positive).toContain('hand-drawn cartography');
+  });
+
+  it('refuses to file a kept map under a work from another universe', async () => {
+    const elsewhere = randomUUID();
+    await db.run(`INSERT INTO stories (id, title, author, description, content, type, created_at, updated_at)
+      VALUES (?, 'Elsewhere', '', '', '', 'universe', now(), now())`, elsewhere);
+    const foreign = (await request(app).post('/api/derivatives').send({
+      projectId: elsewhere, type: 'story', title: 'Not here',
+    })).body.id;
+    const res = await request(app).post(`/api/maps/place/${town}/keep`)
+      .send({ url: '/media-files/whatever.png', workId: foreign });
+    expect(res.status).toBe(400);
+  });
+});

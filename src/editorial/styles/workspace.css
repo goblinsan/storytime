@@ -4973,6 +4973,21 @@
   opacity: 1;
 }
 
+/* What a map is drawn in, and what it is filed under: two answers to one
+   question, on one line above the shelf. */
+.editorial-mapchoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--editorial-space-4, 1rem);
+  margin-bottom: var(--editorial-space-3, 0.75rem);
+}
+
+.editorial-mapchoice {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+
 /* Media: filtering by kind and by the work a picture was drawn for, and the
    viewer's control for saying which work that is. */
 .editorial-media-filters {

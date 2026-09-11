@@ -582,8 +582,11 @@ async function answerMapRequest(draft) {
       WHERE s.id = ?
     `, draft.projectId);
 
+    // A plain map is drawn as cartography and nothing else: no work's
+    // illustration style, and so no work to belong to.
+    const plain = Boolean(draft.payload?.plain);
     const built = buildMapPrompt({
-      place, children, style: work?.style ?? '', note: draft.payload.note,
+      place, children, style: plain ? '' : (work?.style ?? ''), note: draft.payload.note,
     });
     const positive = draft.payload.positive?.trim() || built.positive;
     const negative = draft.payload.negative?.trim() || built.negative;
@@ -600,7 +603,7 @@ async function answerMapRequest(draft) {
       // negative is used as written.
       negative: draft.payload.negative?.trim()
         ? negative
-        : [negative, work?.negative ?? ''].filter(Boolean).join(', '),
+        : [negative, plain ? '' : (work?.negative ?? '')].filter(Boolean).join(', '),
       options: { ...options, ...MAP_SIZE },
       seed: Math.floor(Math.random() * 1e15),
     });
@@ -609,7 +612,7 @@ async function answerMapRequest(draft) {
       UPDATE generated_drafts
       SET payload = ?, model_name = ?, updated_at = now()
       WHERE id = ? AND status = 'generated'
-    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: work?.workId ?? null } }), agentModel(), draft.id);
+    `, JSON.stringify({ ...draft.payload, proposed: { images, prompt: positive, workId: plain ? null : (work?.workId ?? null) } }), agentModel(), draft.id);
     console.log(`map agent: ${images.length} maps of ${place.name}`);
   } catch (error) {
     await giveUp(draft, 'map agent', error);

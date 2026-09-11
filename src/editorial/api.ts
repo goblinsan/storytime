@@ -1124,12 +1124,13 @@ export const editorialApi = {
    * uses, so what is shown is what would run.
    */
   async getDrawingPrompt(
-    projectId: string, kind: 'picture' | 'map', locationId: string | null, signal?: AbortSignal,
+    projectId: string, kind: 'picture' | 'map', locationId: string | null,
+    { plain = false, signal }: { plain?: boolean; signal?: AbortSignal } = {},
   ): Promise<{ positive: string; negative: string; subject: string }> {
     const where = locationId ? `&locationId=${encodeURIComponent(locationId)}` : '';
     return request(
       'GET',
-      `/maps/prompt?projectId=${encodeURIComponent(projectId)}&kind=${kind}${where}`,
+      `/maps/prompt?projectId=${encodeURIComponent(projectId)}&kind=${kind}${where}${plain ? '&plain=1' : ''}`,
       { signal },
     );
   },
@@ -1146,7 +1147,7 @@ export const editorialApi = {
     what: 'picture' | 'map',
     locationId: string | null,
     prompt: { positive: string; negative: string },
-    signal?: AbortSignal,
+    { plain = false, signal }: { plain?: boolean; signal?: AbortSignal } = {},
   ): Promise<CanonRequest> {
     return request<CanonRequest>('POST', '/generated-drafts', {
       signal,
@@ -1157,6 +1158,7 @@ export const editorialApi = {
           ...(locationId ? { locationId } : { universe: true }),
           positive: prompt.positive,
           negative: prompt.negative,
+          ...(plain ? { plain: true } : {}),
           at: Date.now(),
         },
       },
@@ -1923,7 +1925,7 @@ export const editorialApi = {
 
   async keepUniverseMap(
     projectId: string,
-    body: { url: string; purpose?: string; title?: string; primary?: boolean },
+    body: { url: string; purpose?: string; title?: string; primary?: boolean; workId?: string | null },
     signal?: AbortSignal,
   ): Promise<{ map: PlaceMap; stored: boolean; storage: string }> {
     return request('POST', `/maps/universe/${encodeURIComponent(projectId)}/keep`, { signal, body });
@@ -1943,14 +1945,15 @@ export const editorialApi = {
 
   /** Ask for a picture or a map of the universe rather than of a place. */
   async askForUniverseDrawing(
-    projectId: string, what: 'picture' | 'map', note?: string, signal?: AbortSignal,
+    projectId: string, what: 'picture' | 'map', note?: string,
+    { plain = false, signal }: { plain?: boolean; signal?: AbortSignal } = {},
   ): Promise<CanonRequest> {
     return request<CanonRequest>('POST', '/generated-drafts', {
       signal,
       body: {
         projectId,
         artifactType: what === 'map' ? MAP_REQUEST : PLACE_IMAGE_REQUEST,
-        payload: { universe: true, note, at: Date.now() },
+        payload: { universe: true, note, ...(plain ? { plain: true } : {}), at: Date.now() },
       },
     }) as Promise<CanonRequest>;
   },
@@ -1964,7 +1967,8 @@ export const editorialApi = {
 
   /** Ask for a map of somewhere. What comes back is candidates, never canon. */
   async askForMap(
-    projectId: string, locationId: string, note?: string, signal?: AbortSignal,
+    projectId: string, locationId: string, note?: string,
+    { plain = false, signal }: { plain?: boolean; signal?: AbortSignal } = {},
   ): Promise<CanonRequest> {
     return request<CanonRequest>('POST', '/generated-drafts', {
       signal,
@@ -1973,7 +1977,7 @@ export const editorialApi = {
         artifactType: MAP_REQUEST,
         // A seed, so asking twice draws twice rather than the fingerprint
         // refusing the second as already asked.
-        payload: { locationId, note, at: Date.now() },
+        payload: { locationId, note, ...(plain ? { plain: true } : {}), at: Date.now() },
       },
     }) as Promise<CanonRequest>;
   },
@@ -1994,7 +1998,7 @@ export const editorialApi = {
    */
   async keepMap(
     locationId: string,
-    body: { url: string; purpose?: string; title?: string; primary?: boolean },
+    body: { url: string; purpose?: string; title?: string; primary?: boolean; workId?: string | null },
     signal?: AbortSignal,
   ): Promise<{ map: PlaceMap; stored: boolean; storage: string }> {
     return request('POST', `/maps/place/${encodeURIComponent(locationId)}/keep`, { signal, body });

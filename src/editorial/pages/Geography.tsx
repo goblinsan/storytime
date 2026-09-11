@@ -414,18 +414,20 @@ function MapDetails({
  * What is sent is what is shown. Nothing is appended to it afterwards.
  */
 function PromptEditor({
-  universeId, kind, locationId, onAsked, onClose, onSaid,
+  universeId, kind, locationId, plain = false, onAsked, onClose, onSaid,
 }: {
   universeId: string;
   kind: 'picture' | 'map';
   locationId: string | null;
+  /** Plain cartography: none of the work's illustration style. */
+  plain?: boolean;
   onAsked: () => void;
   onClose: () => void;
   onSaid: (s: string) => void;
 }) {
   const built = useAsync(
-    (sig) => editorialApi.getDrawingPrompt(universeId, kind, locationId, sig),
-    [universeId, kind, locationId],
+    (sig) => editorialApi.getDrawingPrompt(universeId, kind, locationId, { plain, signal: sig }),
+    [universeId, kind, locationId, plain],
   );
   const [positive, setPositive] = useState<string | null>(null);
   const [negative, setNegative] = useState<string | null>(null);
@@ -455,7 +457,7 @@ function PromptEditor({
           await editorialApi.askWithPrompt(universeId, kind, locationId, {
             positive: shownPositive,
             negative: shownNegative,
-          });
+          }, { plain });
           onSaid('Asked, with the prompt as written.');
           onAsked();
           onClose();
@@ -846,8 +848,17 @@ function Hero({
 function MapShelf({
   maps, inside, subject, asking, waiting, candidates, promptOpen,
   onOpen, onAsk, onKeep, onChanged, onSaid, onUpload, onOpenPrompt,
+  activeWork, plain, onPlain, tag, onTag,
 }: {
   maps: PlaceMap[];
+  /** The work whose style the universe draws in, when it has one. */
+  activeWork: { id: string; title: string } | null;
+  /** Draw it as cartography and nothing else. */
+  plain: boolean;
+  onPlain: (next: boolean) => void;
+  /** What a kept map is filed under: that work, or nothing. */
+  tag: 'work' | 'none';
+  onTag: (next: 'work' | 'none') => void;
   /** What these are maps of, for the sentence shown when there are none. */
   subject: string;
   inside: number;
@@ -876,6 +887,36 @@ function MapShelf({
           </button>
         </div>
       </div>
+
+      {/* A map is a diagram, and a work's illustration style tints it at best
+          and argues with it at worst -- so the style it is drawn in and the
+          work it is filed under are both said here, before it is asked for. */}
+      {activeWork && (
+        <div className="editorial-mapchoices">
+          <label className="editorial-mapchoice">
+            <span className="editorial-form-label">Drawn in</span>
+            <select
+              className="editorial-field__select"
+              value={plain ? 'plain' : 'work'}
+              onChange={(e) => onPlain(e.target.value === 'plain')}
+            >
+              <option value="work">{`${activeWork.title} style`}</option>
+              <option value="plain">Standard cartography</option>
+            </select>
+          </label>
+          <label className="editorial-mapchoice">
+            <span className="editorial-form-label">Kept under</span>
+            <select
+              className="editorial-field__select"
+              value={tag}
+              onChange={(e) => onTag(e.target.value === 'work' ? 'work' : 'none')}
+            >
+              <option value="work">{activeWork.title}</option>
+              <option value="none">No work</option>
+            </select>
+          </label>
+        </div>
+      )}
 
       {promptOpen}
       <DropPicture onFile={onUpload} label="Upload a map" />
@@ -1571,6 +1612,19 @@ export default function Geography() {
   const [tool, setTool] = useState<'pin' | 'pan' | 'zoom'>('pin');
 
   const universe = useAsync((s) => editorialApi.getUniverse(universeId, s), [universeId]);
+  const works = useAsync((s) => editorialApi.listWorkTree(universeId, s), [universeId]);
+  // A map drawn in a graphic novel's inked style is a diagram arguing with an
+  // illustration, so the choice is offered rather than assumed; and choosing
+  // plain files it under no work by default.
+  const [plainMap, setPlainMap] = useState(false);
+  const [mapTag, setMapTag] = useState<'work' | 'none' | null>(null);
+  const activeWork = (() => {
+    const id = universe.data?.activeWorkId ?? null;
+    if (!id) return null;
+    const found = (works.data?.works ?? []).find((w) => w.id === id);
+    return found ? { id: found.id, title: found.title || 'Untitled' } : null;
+  })();
+  const tagChoice: 'work' | 'none' = mapTag ?? (plainMap ? 'none' : 'work');
   const index = useAsync((s) => editorialApi.listPlaces(universeId, s), [universeId]);
   const placeId = onUniverse ? null : (openPlaceId ?? index.data?.opens ?? null);
 
@@ -1715,10 +1769,14 @@ export default function Geography() {
 
   const keepMapCandidate = async (row: CanonRequest, url: string) => {
     if (!place.data) return;
+    // What it was drawn in is what it is filed under, unless that was said
+    // otherwise. A plain map was drawn in nobody's style and knows no work.
+    const drawnIn = (row.payload as { proposed?: { workId?: string | null } }).proposed?.workId ?? null;
+    const workId = tagChoice === 'none' ? null : drawnIn ?? activeWork?.id ?? null;
     try {
       const kept = onUniverse
-        ? await editorialApi.keepUniverseMap(universeId, { url })
-        : await editorialApi.keepMap(place.data.place.id, { url });
+        ? await editorialApi.keepUniverseMap(universeId, { url, workId })
+        : await editorialApi.keepMap(place.data.place.id, { url, workId });
       await editorialApi.resolveCanonRequest(row.id, 'accepted');
       openMap(kept.map.id);
       setSaid(kept.stored
@@ -1799,8 +1857,11 @@ export default function Geography() {
     setAsking(what);
     setSaid(null);
     try {
-      if (onUniverse) await editorialApi.askForUniverseDrawing(universeId, what);
-      else if (what === 'map') await editorialApi.askForMap(universeId, place.data.place.id);
+      if (onUniverse) {
+        await editorialApi.askForUniverseDrawing(universeId, what, undefined, { plain: what === 'map' && plainMap });
+      } else if (what === 'map') {
+        await editorialApi.askForMap(universeId, place.data.place.id, undefined, { plain: plainMap });
+      }
       else await editorialApi.askForPlacePicture(universeId, place.data.place.id);
       setSaid(what === 'map'
         ? `Drawing a plan of ${place.data.place.name}. Candidates appear below.`
@@ -1819,6 +1880,7 @@ export default function Geography() {
       universeId={universeId}
       kind={kind}
       locationId={subjectId}
+      plain={kind === 'map' && plainMap}
       onAsked={requests.retry}
       onClose={() => setEditingPrompt(null)}
       onSaid={setSaid}
@@ -2169,6 +2231,11 @@ export default function Geography() {
                   onOpenPrompt={() => setEditingPrompt(editingPrompt === 'map' ? null : 'map')}
                   onOpen={(mapId) => { openMap(mapId); setSaid(null); }}
                   onAsk={() => ask('map')}
+                  activeWork={activeWork}
+                  plain={plainMap}
+                  onPlain={setPlainMap}
+                  tag={tagChoice}
+                  onTag={setMapTag}
                   onKeep={keepMapCandidate}
                   onChanged={reload}
                   onSaid={setSaid}

@@ -25,6 +25,18 @@ import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { ACTIVE_WORK_FIRST } from '../pictureOrder.js';
+
+/**
+ * The work a kept map belongs to: one in this universe, or none. A map drawn
+ * as plain cartography belongs to no work, and a map drawn in a work's style
+ * can still be kept untagged -- what it was drawn in and what it is filed
+ * under are the author's to decide separately.
+ */
+async function workIn(projectId, workId) {
+  if (!workId) return { id: null };
+  const w = await db.get('SELECT id FROM derivative_works WHERE id = ? AND project_id = ?', workId, projectId);
+  return w ? { id: w.id } : { error: 'That work is not in this universe.' };
+}
 import { keepImage } from '../mediaStore.js';
 import { buildMapPrompt } from '../mapAgent.js';
 import { buildPlaceImagePrompt } from '../placeImageAgent.js';
@@ -69,7 +81,10 @@ const PLACE_SELECT = `
  * would run, not a reconstruction of it.
  */
 router.get('/prompt', async (req, res) => {
-  const { projectId, kind = 'picture', locationId } = req.query;
+  const { projectId, kind = 'picture', locationId, plain } = req.query;
+  // Plain: cartography with none of the work's illustration style, so what is
+  // shown here is what a plain map would really be asked for.
+  const styled = !(plain === '1' || plain === 'true');
   if (!projectId) return res.status(400).json({ error: 'projectId required' });
 
   const forUniverse = !locationId;
@@ -105,19 +120,19 @@ router.get('/prompt', async (req, res) => {
         'SELECT name FROM locations WHERE parent_id = ? ORDER BY name', place.id,
       ).catch(() => []);
     const { positive, negative } = buildMapPrompt({
-      place, children, style: work?.style ?? '',
+      place, children, style: styled ? (work?.style ?? '') : '',
     });
     return res.json({
       positive,
-      negative: [negative, work?.negative ?? ''].filter(Boolean).join(', '),
+      negative: [negative, styled ? (work?.negative ?? '') : ''].filter(Boolean).join(', '),
       subject: place.name,
     });
   }
 
-  const { positive, negative } = buildPlaceImagePrompt({ place, style: work?.style ?? '' });
+  const { positive, negative } = buildPlaceImagePrompt({ place, style: styled ? (work?.style ?? '') : '' });
   return res.json({
     positive,
-    negative: [negative, work?.negative ?? ''].filter(Boolean).join(', '),
+    negative: [negative, styled ? (work?.negative ?? '') : ''].filter(Boolean).join(', '),
     subject: place.name,
   });
 });
@@ -195,12 +210,14 @@ router.get('/universe/:projectId', async (req, res) => {
 
 /** Keep one candidate as a map of the universe. */
 router.post('/universe/:projectId/keep', async (req, res) => {
-  const { url, purpose = '', title = null, primary } = req.body ?? {};
+  const { url, purpose = '', title = null, primary, workId = null } = req.body ?? {};
   if (typeof url !== 'string' || !url.trim()) {
     return res.status(400).json({ error: 'url is required' });
   }
   const universe = await db.get('SELECT id, title FROM stories WHERE id = ?', req.params.projectId);
   if (!universe) return res.status(404).json({ error: 'Universe not found' });
+  const work = await workIn(universe.id, workId);
+  if (work.error) return res.status(400).json({ error: work.error });
 
   let kept;
   try {
@@ -223,9 +240,9 @@ router.post('/universe/:projectId/keep', async (req, res) => {
 
   const assetId = randomUUID();
   await db.run(`
-    INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id)
-    VALUES (?, ?, ?, 'map', ?, 'universe', ?)
-  `, assetId, universe.id, kept.url, title || `Map of ${universe.title}`, universe.id);
+    INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id, work_id)
+    VALUES (?, ?, ?, 'map', ?, 'universe', ?, ?)
+  `, assetId, universe.id, kept.url, title || `Map of ${universe.title}`, universe.id, work.id);
 
   const mapId = randomUUID();
   await db.run(`
@@ -345,7 +362,7 @@ router.get('/place/:locationId', async (req, res) => {
  * render machine's scratch folder staying as it was.
  */
 router.post('/place/:locationId/keep', async (req, res) => {
-  const { url, purpose = '', title = null, primary } = req.body ?? {};
+  const { url, purpose = '', title = null, primary, workId = null } = req.body ?? {};
   if (typeof url !== 'string' || !url.trim()) {
     return res.status(400).json({ error: 'url is required' });
   }
@@ -353,6 +370,8 @@ router.post('/place/:locationId/keep', async (req, res) => {
     'SELECT id, project_id AS "projectId", name FROM locations WHERE id = ?', req.params.locationId,
   );
   if (!place) return res.status(404).json({ error: 'Place not found' });
+  const work = await workIn(place.projectId, workId);
+  if (work.error) return res.status(400).json({ error: work.error });
 
   let kept;
   try {
@@ -373,9 +392,9 @@ router.post('/place/:locationId/keep', async (req, res) => {
 
   const assetId = randomUUID();
   await db.run(`
-    INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id)
-    VALUES (?, ?, ?, 'map', ?, 'location', ?)
-  `, assetId, place.projectId, kept.url, title || `Map of ${place.name}`, place.id);
+    INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id, work_id)
+    VALUES (?, ?, ?, 'map', ?, 'location', ?, ?)
+  `, assetId, place.projectId, kept.url, title || `Map of ${place.name}`, place.id, work.id);
 
   const mapId = randomUUID();
   await db.run(`
