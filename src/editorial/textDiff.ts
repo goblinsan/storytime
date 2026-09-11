@@ -70,12 +70,23 @@ export function diffWords(before: string, after: string): DiffWord[] {
   return out;
 }
 
-const wordsIn = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []);
+/**
+ * Words that say nothing about which paragraph this is. Counted, they made
+ * "More than he wanted it to." an edit of a paragraph about a ship's bow:
+ * the two shared "he", "it" and "to", as every paragraph does.
+ */
+const FILLER = new Set(('a an the and or but so if of to in on at by for with from as into onto '
+  + 'he she it they them him her his hers its their i me my you your we us our '
+  + 'is was were be been being am are had has have do did does would could should will can '
+  + 'not no that this there then than what which who whom when where why how all any some').split(' '));
+
+const wordsIn = (text: string) => new Set(
+  (text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []).filter((w) => !FILLER.has(w)),
+);
 
 /**
- * Alike enough to be an edit: sharing at least half the words of the shorter,
- * and at least two of them -- a two-word paragraph shares "not" with half the
- * chapter, and that is not an edit of anything.
+ * Alike enough to be an edit: sharing at least half the meaningful words of
+ * the shorter paragraph. A paragraph of nothing but filler is alike nothing.
  */
 export function alike(a: string, b: string): boolean {
   const x = wordsIn(a);
@@ -84,7 +95,7 @@ export function alike(a: string, b: string): boolean {
   if (!fewer) return false;
   let shared = 0;
   for (const w of x) if (y.has(w)) shared += 1;
-  return shared >= 2 && shared / fewer >= 0.5;
+  return shared / fewer >= 0.5;
 }
 
 export function diffProse(before: string, after: string): ProseDiff {

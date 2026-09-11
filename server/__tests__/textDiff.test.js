@@ -52,6 +52,12 @@ describe('what a revision changed', () => {
     expect(alike('Not Solenne.', 'He had not weighed the choice at all.')).toBe(false);
   });
 
+  // They shared "he", "it" and "to", as every paragraph does.
+  it('does not count filler words as likeness', () => {
+    expect(alike('More than he wanted it to.',
+      "The hunter's bow kept turning, and there was no version in which he found the broker's name.")).toBe(false);
+  });
+
   it('says nothing changed when nothing did', () => {
     const d = diffProse(before, before);
     expect([d.changed, d.added, d.removed]).toEqual([0, 0, 0]);
