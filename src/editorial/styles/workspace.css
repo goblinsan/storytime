@@ -5512,12 +5512,6 @@
   content: none;
 }
 
-/* The library's tree: a part sits under the work it belongs to, indented a
-   step for each level, so a chapter reads as a chapter OF something. */
-.editorial-app .editorial-button.editorial-placelist__row.editorial-worktree__row {
-  padding-inline-start: calc(var(--editorial-space-3, 0.75rem) + var(--depth, 0) * var(--editorial-space-5, 1.25rem));
-}
-
 
 /* A proposed list, drawn as the list it is: numbered where the order is the
    point, plain where it is not, and held to the reading measure like the

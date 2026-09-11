@@ -126,6 +126,10 @@ export default function Works() {
   const [params, setParams] = useSearchParams();
   const openId = params.get('open');
   const [said, setSaid] = useState<string | null>(null);
+  // Which works are open in the library. Shut by default, as every other tree
+  // on this site is: a story with five chapters is one line until you ask for
+  // its chapters.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [filing, setFiling] = useState(false);
 
   const universe = useAsync((s) => editorialApi.getUniverse(universeId, s), [universeId]);
@@ -229,6 +233,22 @@ export default function Works() {
   for (let i = 0; top?.parentId && i < 8; i += 1) top = byId.get(top.parentId) ?? undefined;
   const topOfOpen = top ? { id: top.id, title: top.title, type: top.type } : null;
 
+  // The work you have open is shown inside its story, so opening a chapter
+  // does not leave it hidden under a shut work.
+  const revealing = new Set<string>();
+  for (let up = (workId ? byId.get(workId)?.parentId : null) ?? null, i = 0; up && i < 8; i += 1) {
+    revealing.add(up);
+    up = byId.get(up)?.parentId ?? null;
+  }
+  const shown: typeof tree = [];
+  let hidingBelow: number | null = null;
+  for (const w of tree) {
+    if (hidingBelow !== null && w.depth > hidingBelow) continue;
+    hidingBelow = null;
+    shown.push(w);
+    if ((w.partCount ?? 0) > 0 && !(opened[w.id] ?? revealing.has(w.id))) hidingBelow = w.depth;
+  }
+
   const standalone = tree.filter((w) => w.depth === 0).length;
   const parts = tree.length - standalone;
 
@@ -281,28 +301,46 @@ export default function Works() {
                   Nothing composed yet. A work is made of parts, and each part of prose.
                 </p>
               ) : (
-                <ul className="editorial-placelist">
-                  {tree.map((w) => (
-                    <li key={w.id}>
-                      <button
-                        type="button"
-                        className="editorial-button editorial-placelist__row editorial-worktree__row"
-                        style={{ '--depth': w.depth } as React.CSSProperties}
-                        aria-pressed={w.id === workId}
-                        onClick={() => set({ open: w.id })}
-                      >
-                        <span className="editorial-placelist__name">{w.title || 'Untitled'}</span>
-                        <span className="editorial-placelist__meta">
-                          {w.depth === 0
-                            ? [formatLabel(w.type), w.partCount ? plural(w.partCount, 'part') : null]
-                              .filter(Boolean).join(' · ')
-                            : [w.partNumber ? `Part ${w.partNumber}` : null,
-                              w.words ? plural(w.words, 'word') : 'not written yet']
-                              .filter(Boolean).join(' · ')}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                <ul className="editorial-tree">
+                  {shown.map((w) => {
+                    const isOpen = opened[w.id] ?? revealing.has(w.id);
+                    const name = w.title || 'Untitled';
+                    return (
+                      <li key={w.id} className="editorial-tree__node">
+                        <div className="editorial-tree__row" style={{ paddingLeft: `${w.depth * 1.25}rem` }}>
+                          {(w.partCount ?? 0) > 0 ? (
+                            <button
+                              type="button"
+                              className="editorial-button editorial-button--ghost editorial-tree__disclose"
+                              aria-expanded={isOpen}
+                              aria-label={`${isOpen ? 'Hide' : 'Show'} the parts of ${name}`}
+                              onClick={() => setOpened((was) => ({ ...was, [w.id]: !isOpen }))}
+                            >
+                              <span className="editorial-house__mark" aria-hidden="true" data-open={isOpen || undefined} />
+                            </button>
+                          ) : (
+                            <span className="editorial-tree__gutter" aria-hidden="true" />
+                          )}
+                          <button
+                            type="button"
+                            className="editorial-button editorial-placelist__row editorial-tree__name"
+                            aria-pressed={w.id === workId}
+                            onClick={() => set({ open: w.id })}
+                          >
+                            <span className="editorial-placelist__name">{name}</span>
+                            <span className="editorial-placelist__meta">
+                              {w.depth === 0
+                                ? [formatLabel(w.type), w.partCount ? plural(w.partCount, 'part') : null]
+                                  .filter(Boolean).join(' · ')
+                                : [w.partNumber ? `Part ${w.partNumber}` : null,
+                                  w.words ? plural(w.words, 'word') : 'not written yet']
+                                  .filter(Boolean).join(' · ')}
+                            </span>
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </nav>
