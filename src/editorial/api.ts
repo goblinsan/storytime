@@ -84,6 +84,8 @@ export const ARC_CANON_REQUEST = 'arc_canon_request';
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
 const WORK_PANELS_REQUEST = 'work_panels_request';
+/** Where the pictures fall in a chapter of prose, and what each one shows. */
+export const WORK_PLATES_REQUEST = 'work_plates_request';
 export const PANEL_IMAGE_REQUEST = 'panel_image_request';
 export const DIRECTION_REQUEST = 'universe_direction_request';
 
@@ -669,6 +671,12 @@ export interface WorkPage {
   pageNumber: number;
   /** What the page as a whole is for, when it says so. */
   note: string;
+  /**
+   * For a plate in an illustrated work: how many paragraphs of the prose come
+   * before it. Null on a page that is not placed into prose -- every page of a
+   * graphic novel, and a plate nobody has placed yet.
+   */
+  afterParagraph?: number | null;
   panels: WorkPanel[];
 }
 
@@ -1921,11 +1929,15 @@ export const editorialApi = {
     );
   },
 
-  async addWorkPage(workId: string, note = '', signal?: AbortSignal): Promise<{ id: string; pageNumber: number }> {
-    return request('POST', `/derivatives/surface/${encodeURIComponent(workId)}/pages`, { signal, body: { note } });
+  async addWorkPage(
+    workId: string, note = '', afterParagraph?: number | null, signal?: AbortSignal,
+  ): Promise<{ id: string; pageNumber: number }> {
+    return request('POST', `/derivatives/surface/${encodeURIComponent(workId)}/pages`, {
+      signal, body: afterParagraph === undefined ? { note } : { note, afterParagraph },
+    });
   },
 
-  async updateWorkPage(pageId: string, patch: { note?: string; pageNumber?: number; design?: PageDesign }, signal?: AbortSignal) {
+  async updateWorkPage(pageId: string, patch: { note?: string; pageNumber?: number; design?: PageDesign; afterParagraph?: number | null }, signal?: AbortSignal) {
     return request('PATCH', `/derivatives/pages/${encodeURIComponent(pageId)}`, { signal, body: patch });
   },
 
@@ -1988,6 +2000,25 @@ export const editorialApi = {
     }) as Promise<CanonRequest>;
   },
 
+  /**
+   * Ask where the pictures fall in this part's prose.
+   *
+   * Asked of the whole part, not of a page: an illustrated novel is prose that
+   * stops for a plate, and where it stops is the question.
+   */
+  async askForWorkPlates(
+    projectId: string, workId: string, brief?: string, signal?: AbortSignal,
+  ): Promise<CanonRequest> {
+    return request<CanonRequest>('POST', '/generated-drafts', {
+      signal,
+      body: {
+        projectId,
+        artifactType: WORK_PLATES_REQUEST,
+        payload: { workId, brief, at: Date.now() },
+      },
+    }) as Promise<CanonRequest>;
+  },
+
   /** Ask for one panel on its own: the page around it is context. */
   async askForPanel(
     projectId: string, workId: string, pageId: string, panelId: string, brief?: string,
@@ -2046,7 +2077,8 @@ export const editorialApi = {
     const rows = await request<CanonRequest[]>(
       'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}`, { signal },
     );
-    return (rows ?? []).filter((row) => (row.artifactType === WORK_PANELS_REQUEST && row.status === 'generated')
+    return (rows ?? []).filter((row) => ((row.artifactType === WORK_PANELS_REQUEST
+        || row.artifactType === WORK_PLATES_REQUEST) && row.status === 'generated')
       || row.artifactType === PANEL_IMAGE_REQUEST);
   },
 

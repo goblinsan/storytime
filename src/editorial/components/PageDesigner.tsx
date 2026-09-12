@@ -4,11 +4,18 @@ import { clamp, designFor, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TE
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
-export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport }: {
+export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport,
+  plated = false, paragraphs = 0, onPlace,
+}: {
   page: WorkPage; pictures: (id: string) => MediaAsset[]; busy: boolean;
   onChanged: () => void; renderPanel: (id: string) => ReactNode;
   onImport: (id: string, files: File[]) => Promise<void>;
   onDirty: (dirty: boolean) => void; onAddPanel: () => void;
+  /** A plate in prose rather than a page of a comic: it has a place to be read at. */
+  plated?: boolean;
+  /** How many passages the prose runs to, which is as far as a plate can be placed. */
+  paragraphs?: number;
+  onPlace?: (afterParagraph: number | null) => void;
 }) {
   const [design, setDesign] = useState(() => designFor(page.design));
   const [saved, setSaved] = useState(() => JSON.stringify(designFor(page.design)));
@@ -20,6 +27,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   const [zoom, setZoom] = useState(100);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  // Typed, not committed: a placement is a write of its own, so it is sent
+  // when the field is left rather than on every keystroke.
+  const [place, setPlace] = useState(page.afterParagraph == null ? '' : String(page.afterParagraph));
+  useEffect(() => { setPlace(page.afterParagraph == null ? '' : String(page.afterParagraph)); }, [page.afterParagraph]);
   const canvas = useRef<HTMLDivElement>(null);
   const gesture = useRef<{
     startX: number; startY: number; id: string; resize: boolean; frame: PanelFrame; before: PageDesign;
@@ -192,6 +203,13 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     patch({ frames: { ...frames, [id]: withText(frames[id], textId,
       resize ? widenText(at, dx) : placeText(at, measured.limit, dx, dy)) } });
   };
+  const commitPlace = () => {
+    const typed = place.trim();
+    const at = typed === '' ? null : clamp(Math.round(Number(typed)), 0, paragraphs);
+    if (at !== null && !Number.isFinite(at)) { setPlace(page.afterParagraph == null ? '' : String(page.afterParagraph)); return; }
+    if (at === (page.afterParagraph ?? null)) return;
+    onPlace?.(at);
+  };
   const select = (id: string) => { setSelected(id); setTab('panel'); };
   return <section className={`page-designer${preview ? ' is-preview' : ''}`} aria-label={`Design page ${page.pageNumber}`}
     onPaste={(e) => {
@@ -242,6 +260,23 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               </button>)}</div>
               <button type="button" className="editorial-link" onClick={() => { if (page.panels.length) patch({ frames: {} }); else void preset('grid', 1); }}>{page.panels.length ? 'Reset frame positions' : 'Start with a single splash panel'}</button>
             </div>
+            {plated && <div className="page-designer__section"><h3>Where it falls</h3>
+              <p>The prose runs to {paragraphs} {paragraphs === 1 ? 'passage' : 'passages'}. A plate is read where you place it, and the reader stops on it.</p>
+              <label className="page-designer__field">After passage
+                <input type="number" className="editorial-field__input" min={0} max={paragraphs} step={1}
+                  value={place} placeholder="not placed"
+                  onChange={(e) => setPlace(e.target.value)}
+                  onBlur={commitPlace}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitPlace(); } }} />
+              </label>
+              <p className="page-designer__quiet">{page.afterParagraph == null
+                ? 'Not placed. It is read at the end of the chapter until it is.'
+                : page.afterParagraph === 0
+                  ? 'It opens the chapter, before the first passage.'
+                  : page.afterParagraph >= paragraphs
+                    ? 'It closes the chapter, after the last passage.'
+                    : `Between passage ${page.afterParagraph} and passage ${page.afterParagraph + 1}.`}</p>
+            </div>}
             <div className="page-designer__section"><h3>Paper & spacing</h3>
               <label className="page-designer__field">Page format<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'] })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
               <label className="page-designer__field">Paper<select className="editorial-field__input" value={design.paper} onChange={(e) => patch({ paper: e.target.value as PageDesign['paper'] })}><option value="ivory">Warm ivory</option><option value="white">Clean white</option><option value="black">Black ink</option></select></label>

@@ -19,6 +19,36 @@ const FOLLOWS = ' If the previous part is given, pick up where it ends; if the n
 export const WORK_FORMS = {
   story: { label: 'a story', parts: 'chapters', script: false, content: PROSE },
   novel: { label: 'a novel', parts: 'chapters', script: false, content: PROSE },
+  /**
+   * Prose that stops for pictures.
+   *
+   * Not a graphic novel with paragraphs and not a novel with a cover: the
+   * chapter is read as prose, and every so often a plate takes a whole page
+   * and the reading pauses on it. So the prose is written whole -- a plate is
+   * not a substitute for a scene -- and `plated` says the pictures are placed
+   * into it rather than being the form itself.
+   */
+  illustrated_novel: {
+    label: 'an illustrated novel',
+    parts: 'chapters',
+    script: false,
+    plated: true,
+    content: 'the prose of this chapter, complete and continuous, 1200 to 2000 words, in the '
+      + 'voice of the parts around it. It is illustrated: full-page plates fall between '
+      + 'passages, a page or two at a time, so write the prose whole and leave the moments '
+      + 'worth seeing standing clearly enough to be drawn -- do not describe a picture and '
+      + 'then draw it too. No headings, no summary, no notes to the reader.' + FOLLOWS,
+  },
+  childrens_book: {
+    label: "a children's picture book",
+    parts: 'spreads',
+    script: false,
+    plated: true,
+    content: 'the words of this spread of a picture book: 20 to 60 words, meant to be read '
+      + 'aloud, in short sentences a young child can follow. The picture carries what is seen, '
+      + 'so the words carry what is felt and what happens next. No headings, no narration of '
+      + 'what the picture already shows.' + FOLLOWS,
+  },
   graphic_novel: {
     label: 'a graphic novel',
     parts: 'chapters',
@@ -104,3 +134,6 @@ export const WORK_TYPES = Object.keys(WORK_FORMS);
 export const formOf = (type) => WORK_FORMS[type] ?? WORK_FORMS.story;
 
 export const audienceOf = (key) => AUDIENCES[key] ?? null;
+
+/** Prose with illustration plates placed into it, rather than drawn throughout. */
+export const isPlated = (type) => Boolean(WORK_FORMS[type]?.plated);

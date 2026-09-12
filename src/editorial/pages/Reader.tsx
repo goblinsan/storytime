@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faBars, faLink, faTextHeight, faXmark } from '@fortawesome/free-solid-svg-icons';
-import { editorialApi } from '../api';
+import { editorialApi, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import { passageAnchor, readingMinutes, toParagraphs } from '../readerText';
-import { isReadable } from '../workFormats';
+import { isPlated, isReadable } from '../workFormats';
+import PageCanvas from '../components/PageCanvas';
+import { designFor } from '../pageDesign';
 import { readerPath, universeSectionPath } from '../paths';
 import { readingOrder } from '../workTree';
 
@@ -82,6 +84,37 @@ export default function Reader() {
   const paragraphs = useMemo(
     () => toParagraphs(work.data?.content ?? ''), [work.data],
   );
+
+  /**
+   * An illustrated work stops for its plates.
+   *
+   * The prose is one column and the plates are pages inside it, each placed
+   * after a passage by number -- so the reader counts paragraphs the same way
+   * the studio does, and a plate falls exactly where it was put. Nothing is
+   * fetched for a work that has no plates to fetch.
+   */
+  const plated = isPlated(work.data?.type);
+  const plates = useAsync(
+    (signal) => (plated ? editorialApi.listWorkPages(workId, signal) : Promise.resolve({ pages: [] })),
+    [workId, plated],
+  );
+  const pictures = useAsync(
+    (signal) => (plated ? editorialApi.listMedia(universeId, signal) : Promise.resolve([])),
+    [universeId, plated],
+  );
+  const drawnFor = useCallback(
+    (panelId: string) => (pictures.data ?? []).filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId),
+    [pictures.data],
+  );
+  const plate = (page: WorkPage) => (
+    <figure className="editorial-reader__plate" key={page.id}>
+      <PageCanvas page={page} design={designFor(page.design)} pictures={drawnFor} preview />
+      {page.note && <figcaption className="editorial-reader__plate-note">{page.note}</figcaption>}
+    </figure>
+  );
+  /** The plates read after a given count of passages; 0 is before the first. */
+  const platesAfter = (count: number) => (plates.data?.pages ?? [])
+    .filter((p) => p.afterParagraph === count).map(plate);
 
   // Every branch renders inside the token root: tokens.css declares the
   // --editorial-* tokens on .editorial-app, and the reader sits outside the
@@ -213,11 +246,14 @@ export default function Reader() {
               <p className="editorial-reader__chapter-subtitle">{work.data.description}</p>
             )}
 
+            {platesAfter(0)}
+
             {paragraphs.length === 0 ? (
               <p>This work has no prose yet.</p>
             ) : (
               paragraphs.map((p) => (
-                <p key={p.index} id={passageAnchor(p.index)}>
+                <Fragment key={p.index}>
+                <p id={passageAnchor(p.index)}>
                   {p.text}
                   {' '}
                   <button
@@ -233,8 +269,16 @@ export default function Reader() {
                     <span className="editorial-copied-feedback" role="status">Link copied</span>
                   )}
                 </p>
+                {platesAfter(p.index + 1)}
+                </Fragment>
               ))
             )}
+
+            {/* Placed past the end of the prose, or not placed at all: still
+                read, at the end, rather than silently left out. */}
+            {(plates.data?.pages ?? [])
+              .filter((p) => p.afterParagraph == null || p.afterParagraph > paragraphs.length)
+              .map(plate)}
 
             {/* The way on from the last line. Without it, the end of Chapter 1
                 was the end of the story as far as the page could tell. */}

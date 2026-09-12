@@ -760,3 +760,9 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* A plate inside the reading: a printed page the column stops on. Its own
+   paper, because a plate is printed rather than themed -- the reader's
+   parchment or dark is about the type, not about the picture. */
+.editorial-reader__plate { margin: var(--editorial-space-7, 2rem) auto; max-width: min(100%, 26rem); }
+.editorial-reader__plate-note { margin-top: var(--editorial-space-2); font-size: 0.8em; font-style: italic; opacity: 0.75; text-align: center; }

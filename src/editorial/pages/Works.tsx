@@ -17,7 +17,7 @@ import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
-import { audienceLabel, contentName, formName, formatLabel, isPaneled, isReadable } from '../workFormats';
+import { audienceLabel, contentName, formName, formatLabel, hasPages, isPaneled, isReadable } from '../workFormats';
 import { boardPath, readerPath, universeSectionPath, type UniverseSection } from '../paths';
 
 /**
@@ -602,13 +602,14 @@ function Detail({
             </Link>
           )}
           {/* A drawn form is read as pages and panels rather than as a column
-              of text: the board is where its panels are. */}
-          {isPaneled(work.type) && (
+              of text: the board is where its panels are. An illustrated one is
+              read as prose, and the same studio is where its plates are made. */}
+          {hasPages(work.type) && (
             <Link
               className="editorial-link"
               to={boardPath(universeId, isPart || !parts.length ? work.id : parts[0].id)}
             >
-              See the pages
+              {isPaneled(work.type) ? 'See the pages' : 'Compose the illustrations'}
             </Link>
           )}
         </div>

@@ -312,24 +312,45 @@ router.get('/surface/:id/pages', async (req, res) => {
   return res.json({ pages: await readPages(db, work.id) });
 });
 
+/**
+ * Where a plate falls in the prose it interrupts, as a count of the paragraphs
+ * before it. Absent leaves it unplaced, which is what every page of a drawn
+ * form is; null takes a placement away again.
+ */
+function anchorIn(body, key = 'afterParagraph') {
+  if (!Object.prototype.hasOwnProperty.call(body ?? {}, key)) return { missing: true };
+  const said = body[key];
+  if (said === null || said === '') return { value: null };
+  if (!Number.isInteger(said) || said < 0 || said > 10000) {
+    return { error: 'afterParagraph must be a whole number of paragraphs, or null.' };
+  }
+  return { value: said };
+}
+
 /** A new page, after the last one. */
 router.post('/surface/:id/pages', async (req, res) => {
   const work = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
   if (!work) return res.status(404).json({ error: 'Work not found' });
+  const anchor = anchorIn(req.body);
+  if (anchor.error) return res.status(400).json({ error: anchor.error });
   const last = await db.get('SELECT max(page_number) AS n FROM work_pages WHERE work_id = ?', work.id);
   const id = randomUUID();
   const now = new Date().toISOString();
+  const pageNumber = (Number(last?.n) || 0) + 1;
   await db.run(`
-    INSERT INTO work_pages (id, work_id, page_number, note, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `, id, work.id, (Number(last?.n) || 0) + 1, String(req.body?.note ?? '').trim(), now, now);
-  return res.status(201).json({ id, pageNumber: (Number(last?.n) || 0) + 1 });
+    INSERT INTO work_pages (id, work_id, page_number, note, after_paragraph, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `, id, work.id, pageNumber, String(req.body?.note ?? '').trim(),
+  anchor.missing ? null : anchor.value, now, now);
+  return res.status(201).json({ id, pageNumber });
 });
 
 router.patch('/pages/:pageId', async (req, res) => {
   const page = await db.get('SELECT id FROM work_pages WHERE id = ?', req.params.pageId);
   if (!page) return res.status(404).json({ error: 'Page not found' });
   const { note, pageNumber, design } = req.body ?? {};
+  const anchor = anchorIn(req.body);
+  if (anchor.error) return res.status(400).json({ error: anchor.error });
   if (design !== undefined) {
     const error = validatePageDesign(design);
     if (error) return res.status(400).json({ error });
@@ -344,10 +365,14 @@ router.patch('/pages/:pageId', async (req, res) => {
       note = COALESCE(?, note),
       page_number = COALESCE(?, page_number),
       design = COALESCE(?::jsonb, design),
+      -- Not COALESCE: null is a placement being taken away, not an absent field.
+      after_paragraph = CASE WHEN ? THEN ? ELSE after_paragraph END,
       updated_at = ?
     WHERE id = ?
   `, note ?? null, Number.isInteger(pageNumber) ? pageNumber : null,
-  design === undefined ? null : JSON.stringify(design), new Date().toISOString(), page.id);
+  design === undefined ? null : JSON.stringify(design),
+  !anchor.missing, anchor.missing ? null : anchor.value,
+  new Date().toISOString(), page.id);
   return res.json({ ok: true });
 });
 

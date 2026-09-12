@@ -6184,6 +6184,12 @@
   border-radius: var(--editorial-radius-sm, 4px);
 }
 
+/* Where the pictures fall, above the plates themselves: the question is asked
+   of the whole chapter, so it is not on any one plate. */
+.page-studio__plates { border-bottom: 1px solid var(--editorial-border-subtle); padding: var(--editorial-space-3) var(--editorial-space-5); }
+.page-studio__plates-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--editorial-space-3); }
+.editorial-app .page-studio__plates-head p { margin: 0; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+
 /* The graphic studio: chapter rail, paper canvas, and a contextual inspector. */
 .editorial-app.editorial-board { min-height: 100vh; background: var(--editorial-canvas); color: var(--editorial-text-body); }
 .editorial-board > .editorial-board__head { padding: var(--editorial-space-4) var(--editorial-space-6); margin: 0; background: var(--editorial-surface); }

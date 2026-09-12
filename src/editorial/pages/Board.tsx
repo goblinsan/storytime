@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPlus } from '@fortawesome/free-solid-svg-icons';
-import { editorialApi, type CanonRequest, type MediaAsset, type WorkPage, type WorkPanel } from '../api';
+import { editorialApi, WORK_PLATES_REQUEST, type CanonRequest, type MediaAsset, type WorkPage, type WorkPanel } from '../api';
 import Collaborate from '../components/Collaborate';
 import PageDesigner from '../components/PageDesigner';
 import PageCanvas from '../components/PageCanvas';
@@ -11,8 +11,9 @@ import { validatePanelFile } from '../panelImport';
 import { designFor } from '../pageDesign';
 import Proposal from '../components/Proposal';
 import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
+import { toParagraphs } from '../readerText';
 import { ErrorState, LoadingState } from '../components/StateViews';
-import { formName } from '../workFormats';
+import { formName, isPlated } from '../workFormats';
 import { themeStyle } from '../themes';
 import { universeSectionPath } from '../paths';
 
@@ -71,6 +72,19 @@ export default function Board() {
   const pages = board.data?.pages ?? [];
   const activePage = pages.find((p) => p.id === activeId) ?? pages[0];
   const panels = pages.reduce((n, p) => n + p.panels.length, 0);
+  /**
+   * An illustrated form is prose that stops for a plate, so the studio speaks
+   * of plates and illustrations rather than pages and panels, and every plate
+   * is placed into the passage count of the prose beside it.
+   */
+  const plated = isPlated(work.data?.type);
+  const paragraphs = plated ? toParagraphs(work.data?.content ?? '').length : 0;
+  const leaf = plated ? 'plate' : 'page';
+  const mark = plated ? 'illustration' : 'panel';
+  // What has been asked of the part as a whole: where its plates fall.
+  const forWork = (asked.data ?? [])
+    .filter((r) => r.artifactType === WORK_PLATES_REQUEST
+      && (r.payload as { workId?: string }).workId === workId);
   // A page's own asks; a panel's are read off the same list by its id.
   const forPage = (pageId: string) => (asked.data ?? [])
     .filter((r) => (r.payload as { pageId?: string; panelId?: string }).pageId === pageId
@@ -132,38 +146,99 @@ export default function Board() {
         >
           <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
         </Link>
-        <div><span className="page-designer__eyebrow">Graphic studio</span><div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div></div>
+        <div><span className="page-designer__eyebrow">{plated ? 'Illustration studio' : 'Graphic studio'}</span><div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div></div>
         <div className="editorial-board__meta">
-          {[formName(work.data?.type), `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`,
-            `${panels} ${panels === 1 ? 'panel' : 'panels'}`].filter(Boolean).join(' · ')}
+          {[formName(work.data?.type), `${pages.length} ${pages.length === 1 ? leaf : `${leaf}s`}`,
+            `${panels} ${panels === 1 ? mark : `${mark}s`}`,
+            plated ? `${paragraphs} ${paragraphs === 1 ? 'passage' : 'passages'} of prose` : null,
+          ].filter(Boolean).join(' · ')}
         </div>
         <button
           type="button"
           className="editorial-button editorial-button--secondary"
           disabled={busy}
           onClick={() => { if (leaveDesign()) void run(async () => {
-            const added = await editorialApi.addWorkPage(workId); setActiveId(added.id);
-          }, 'A page added at the end.'); }}
+            // A new plate falls at the end of the prose until it is placed.
+            const added = await editorialApi.addWorkPage(workId, '', plated ? paragraphs : undefined);
+            setActiveId(added.id);
+          }, `A ${leaf} added at the end.`); }}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-          {' New page'}
+          {plated ? ' New plate' : ' New page'}
         </button>
       </header>
 
       {said && <p className="editorial-board__said" role="status">{said}</p>}
 
+      {/* Where the reading stops for a picture. Asked of the whole part, and
+          answered as placements, so it sits above the plates rather than on
+          any one of them. */}
+      {plated && <section className="page-studio__plates" aria-label="Where the pictures fall">
+        <div className="page-studio__plates-head">
+          <p>{paragraphs
+            ? `${paragraphs} ${paragraphs === 1 ? 'passage' : 'passages'} of prose · ${pages.length
+              ? `${pages.length} ${pages.length === 1 ? 'plate' : 'plates'} placed in ${pages.length === 1 ? 'it' : 'them'}`
+              : 'no plates yet'}`
+            : 'No prose in this chapter yet. Write it, and the pictures can be placed into it.'}</p>
+          {forWork.some((r) => !r.payload?.proposed)
+            ? <span className="editorial-field__drafting">Reading the chapter…</span>
+            : <Collaborate
+              label="Where do the pictures go?"
+              disabled={busy || paragraphs === 0}
+              about={{ kind: 'work', id: workId, fields: ['plates'] }}
+              onAsk={async (brief) => {
+                await editorialApi.askForWorkPlates(universeId, workId, brief || undefined);
+                setSaid('Asked where this chapter stops for a picture. The plates arrive here to accept or refuse.');
+                asked.retry();
+              }}
+            />}
+        </div>
+        {forWork.filter((r) => r.payload?.proposed).map((row) => <Proposal
+          key={row.id}
+          request={row}
+          labelFor={() => 'Plates'}
+          acceptLabel="Place these plates"
+          acceptedMessage="The plates are placed. Compose and draw each one below."
+          render={(proposed) => <ol className="editorial-board__proposed">
+            {((proposed as unknown as { plates?: ProposedPlate[] }).plates ?? []).map((plate, i) => (
+              <li key={`${row.id}-${i}`} className="editorial-board__proposed-panel">
+                <span className="editorial-board__framing">
+                  {plate.afterParagraph === 0 ? 'Before the first passage' : `After passage ${plate.afterParagraph}`}
+                </span>
+                {plate.note && <p className="editorial-board__page-note">{plate.note}</p>}
+                {(plate.panels ?? []).map((p, at) => <p key={`${row.id}-${i}-${at}`} className="editorial-board__drawn">
+                  {p.framing ? `${p.framing}. ` : ''}{p.description}
+                </p>)}
+              </li>
+            ))}
+          </ol>}
+          onAccept={async (proposed) => {
+            // In the order they were proposed, each becoming a real plate with
+            // its own illustrations, the way accepted panels become panels.
+            for (const plate of (proposed as unknown as { plates?: ProposedPlate[] }).plates ?? []) {
+              const page = await editorialApi.addWorkPage(workId, plate.note ?? '', plate.afterParagraph);
+              for (const panel of plate.panels ?? []) await editorialApi.addWorkPanel(page.id, panel);
+            }
+          }}
+          onChanged={() => { board.retry(); asked.retry(); }}
+          onSaid={setSaid}
+        />)}
+      </section>}
+
       <div className="page-studio">
-        <nav className="page-studio__rail" aria-label="Chapter pages">
-          <div className="page-studio__rail-heading">Pages <span>{pages.length}</span></div>
+        <nav className="page-studio__rail" aria-label={plated ? 'Chapter plates' : 'Chapter pages'}>
+          <div className="page-studio__rail-heading">{plated ? 'Plates' : 'Pages'} <span>{pages.length}</span></div>
           {pages.map((page) => <button type="button" key={page.id}
             className={`editorial-button editorial-button--ghost page-studio__thumbnail${activePage?.id === page.id ? ' is-selected' : ''}`}
-            aria-label={`Go to page ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
+            aria-label={`Go to ${leaf} ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
             onClick={() => { if (page.id !== activePage?.id && leaveDesign()) { setActiveId(page.id); setEditing(null); } }}>
             <PageCanvas page={page} design={designFor(page.design)} pictures={drawnFor} miniature preview />
-            <span>Page {String(page.pageNumber).padStart(2, '0')}<small>{page.panels.length} panels</small></span>
+            <span>{plated ? 'Plate' : 'Page'} {String(page.pageNumber).padStart(2, '0')}<small>{plated
+              ? page.afterParagraph == null ? 'unplaced' : `after ${page.afterParagraph}`
+              : `${page.panels.length} panels`}</small></span>
           </button>)}
           <button type="button" className="editorial-button editorial-button--secondary" disabled={busy}
-            onClick={() => { if (leaveDesign()) void run(async () => { const added = await editorialApi.addWorkPage(workId); setActiveId(added.id); }, 'New page added.'); }}>+ Add page</button>
+            onClick={() => { if (leaveDesign()) void run(async () => { const added = await editorialApi.addWorkPage(workId, '', plated ? paragraphs : undefined); setActiveId(added.id); }, `New ${leaf} added.`); }}>{plated ? '+ Add plate' : '+ Add page'}</button>
         </nav>
         <main className="page-studio__main">
           <div className="page-studio__view-tabs">
@@ -173,6 +248,13 @@ export default function Board() {
           </div>
           {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
             page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
+            plated={plated} paragraphs={paragraphs}
+            onPlace={(at) => void run(
+              () => editorialApi.updateWorkPage(activePage.id, { afterParagraph: at }),
+              at === null ? 'The plate is no longer placed in the prose.'
+                : at === 0 ? 'The plate opens the chapter.'
+                  : `The plate falls after passage ${at}.`,
+            )}
             onChanged={board.retry}
             onAddPanel={() => void run(() => editorialApi.addWorkPanel(activePage.id), 'A panel added. The page has reflowed to fit.')}
             renderPanel={(id) => {
@@ -192,6 +274,13 @@ export default function Board() {
       </div>
     </div>
   );
+}
+
+/** A plate as the agent proposes it: where it falls, and what is on it. */
+interface ProposedPlate {
+  afterParagraph: number;
+  note?: string;
+  panels?: Partial<WorkPanel>[];
 }
 
 function Page({

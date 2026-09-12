@@ -10,6 +10,14 @@ export const WORK_FORMATS = [
   { key: 'story', label: 'Stories', one: 'Story', note: 'Prose, in chapters.' },
   { key: 'novel', label: 'Novels', one: 'Novel', note: 'Long prose, in chapters.' },
   {
+    key: 'illustrated_novel', label: 'Illustrated novels', one: 'Illustrated novel',
+    note: 'Prose in chapters, stopping for full-page plates: a few pages of reading, then a page or two of pictures.',
+  },
+  {
+    key: 'childrens_book', label: "Children's books", one: "Children's book",
+    note: 'A picture book in spreads: a picture, and a few lines to read aloud beside it.',
+  },
+  {
     key: 'graphic_novel', label: 'Graphic novels', one: 'Graphic novel',
     note: 'A comic script, chapter by chapter: pages, panels, captions, dialogue and sound effects.',
   },
@@ -77,6 +85,22 @@ const PANELED = new Set(['graphic_novel', 'storyboard', 'promo_video']);
 
 export const isPaneled = (type?: string): boolean => PANELED.has(type ?? '');
 
-const READABLE = new Set(['story', 'novel', 'graphic_novel', 'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
+/**
+ * The forms that are prose with pictures placed into it.
+ *
+ * A plated form is read as prose -- the reader gives it a column of text --
+ * and its pages are plates that fall between passages rather than the form
+ * itself. It has pages like a paneled form, and is composed in the same
+ * studio, but it is never read as a board.
+ */
+const PLATED = new Set(['illustrated_novel', 'childrens_book']);
+
+export const isPlated = (type?: string): boolean => PLATED.has(type ?? '');
+
+/** Has pages to compose, whichever of the two reasons it has them for. */
+export const hasPages = (type?: string): boolean => isPaneled(type) || isPlated(type);
+
+const READABLE = new Set(['story', 'novel', 'illustrated_novel', 'childrens_book', 'graphic_novel',
+  'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
 
 export const isReadable = (type?: string): boolean => READABLE.has(type ?? '');

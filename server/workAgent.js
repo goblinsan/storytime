@@ -16,11 +16,12 @@
  * meant to be, so this one arrives there instead of somewhere else.
  */
 import { extractJson } from './canonAgent.js';
-import { audienceOf, formOf } from './workForms.js';
+import { audienceOf, formOf, isPlated } from './workForms.js';
 
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
 export const WORK_PANELS_REQUEST = 'work_panels_request';
+export const WORK_PLATES_REQUEST = 'work_plates_request';
 export const PANEL_IMAGE_REQUEST = 'panel_image_request';
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -361,6 +362,94 @@ function buildOnePanelPrompt(input) {
     ].join('\n'),
   };
 }
+
+/**
+ * Where the pictures fall in a chapter of prose, and what they show.
+ *
+ * A plated form is not drawn panel by panel: the chapter is read, and every so
+ * often it stops for a plate. So this is asked once for the whole chapter, and
+ * the answer is a placement as much as a picture -- which passage each plate
+ * follows, and what is worth a whole page there.
+ *
+ * The prose is handed over paragraph by paragraph, numbered, because the
+ * number IS the placement: a plate after paragraph 12 falls between the
+ * twelfth passage and the thirteenth, and the reader counts the same way.
+ */
+export function buildWorkPlatesPrompt(input) {
+  const { paragraphs = [], plates = [], note, previous, form } = input;
+  const book = form === 'childrens_book';
+  const many = book ? 'one plate for this spread' : 'three to five plates for this chapter';
+  return {
+    prompt: [
+      'You are deciding where the pictures fall in a chapter of prose, and what each one shows.',
+      'Every plate you propose becomes a real page of pictures once it is accepted.',
+      '',
+      ...context(input),
+      ...(paragraphs.length ? [
+        'THE PROSE, one passage to a line, numbered. A plate placed after 12 falls between',
+        'passage 12 and passage 13:',
+        ...paragraphs.map((text, i) => `  ${i + 1}. ${said(text).slice(0, 320)}`),
+        '',
+      ] : ['THIS PART HAS NO PROSE YET. Say so by proposing nothing.', '']),
+      ...(plates.length ? [
+        'IT ALREADY HAS THESE PLATES. Propose what is missing, not these again:',
+        ...plates.map((p) => `  - after passage ${p.afterParagraph ?? '(unplaced)'}: ${said(p.note) || said(p.panels?.[0]?.description).slice(0, 160)}`),
+        '',
+      ] : []),
+      ...(previous?.plates?.length && note?.trim() ? [
+        'YOU ALREADY PROPOSED THESE, AND THEY WERE SENT BACK:',
+        ...previous.plates.map((p, i) => `  ${i + 1}. after ${p.afterParagraph}: ${said(p.panels?.[0]?.description).slice(0, 200)}`),
+        '',
+        `WHAT THEY SAID: ${note.trim()}`,
+        '',
+        'Answer that. Change what they objected to; keep what they did not.',
+        '',
+      ] : note?.trim() ? [`WHAT THEY ASKED FOR: ${note.trim()}`, ''] : []),
+      `Propose ${many}, spread through it rather than bunched together, and never one`,
+      'immediately after another unless the two are one moment seen twice. A plate takes a whole',
+      'page, so it goes where the reading can stop: at the turn of a scene, or on the image the',
+      'passage before it has just earned. It carries one or two pictures.',
+      '',
+      'What is drawn is a sentence or two, and is drawable: no thoughts, no back story, nothing a',
+      'reader cannot see. Do not redraw what the prose has just described in full -- draw the',
+      'moment it leaves standing. The framing is what the eye is given: Establishing, Wide,',
+      'Medium, Close, Extreme close, Overhead or Insert. A caption is a line lifted from the',
+      'prose, or nothing at all.',
+      '',
+      'Answer with JSON and nothing else:',
+      '{ "plates": [ { "afterParagraph": 12, "note": "what this plate is for, in a few words",',
+      '  "panels": [ { "framing": "Wide", "description": "what is drawn", "caption": "" } ] } ] }',
+    ].join('\n'),
+  };
+}
+
+/** A plate is a placement and its pictures; anything without either is dropped. */
+export function checkWorkPlatesAnswer(proposed, paragraphs = 0) {
+  const plates = Array.isArray(proposed?.plates) ? proposed.plates : [];
+  const kept = plates.map((plate) => {
+    const at = Number(plate?.afterParagraph);
+    return {
+      // Held inside the prose it is placed in: a plate after a passage that
+      // does not exist is a plate nobody can find.
+      afterParagraph: Number.isInteger(at) && at >= 0 ? Math.min(at, paragraphs) : null,
+      note: said(plate?.note),
+      panels: (Array.isArray(plate?.panels) ? plate.panels : [])
+        .map((p) => ({
+          framing: said(p?.framing),
+          description: said(p?.description),
+          caption: said(p?.caption),
+          // A plate is looked at, not read: it has no dialogue and no sound.
+          dialogue: [],
+          sfx: [],
+        }))
+        .filter((p) => p.description),
+    };
+  }).filter((plate) => plate.afterParagraph !== null && plate.panels.length);
+  return kept.length ? { plates: kept } : null;
+}
+
+/** Whether this form's pictures are placed into prose rather than drawn throughout. */
+export const platedForm = (type) => isPlated(type);
 
 export function checkWorkPanelsAnswer(proposed) {
   const panels = Array.isArray(proposed?.panels) ? proposed.panels : [];

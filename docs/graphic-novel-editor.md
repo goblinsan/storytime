@@ -60,3 +60,24 @@ as PNG for use in another panel or application (requires clipboard support on a
 secure connection). Imports use the configured media volume and are linked to the
 panel and chapter. They become the displayed artwork; previous images stay in the
 media library. Upload failures leave existing artwork intact.
+
+## Illustrated works
+
+An illustrated novel and a children's picture book are prose, not comics: the
+chapter is read as a column of text, and every so often it stops for a **plate**
+that takes a whole page. The same studio composes them — **Compose the
+illustrations** on the work — and calls them plates rather than pages.
+
+A plate is placed by counting passages. **Where it falls** in the plate
+inspector takes the number of prose passages before it: 0 opens the chapter,
+6 falls between the sixth passage and the seventh. A plate with no placement is
+read at the end of the chapter until it has one. The reader splits the prose the
+same way the studio counts it (`server/workPages.js` `proseParagraphs` and
+`src/editorial/readerText.ts` `toParagraphs`, held together by a test), so a
+plate lands exactly where it was put.
+
+**Where do the pictures go?** asks the agent to read the whole chapter and
+propose plates: which passage each one follows and what it shows. Accepting
+creates a plate per proposal, with its illustrations, which are then composed
+and drawn exactly like panels. Migration `045_page_anchor.sql` adds
+`work_pages.after_paragraph`; a page of a graphic novel leaves it null.

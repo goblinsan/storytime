@@ -160,6 +160,35 @@ describe('the pages of a chapter, and the panels on them', () => {
     expect((await pagesOf(chapterId))[0].design).toEqual(sized);
   });
 
+  it('places a plate in the prose, moves it, and unplaces it again', async () => {
+    const book = (await request(app).post('/api/derivatives').send({
+      projectId: universeId, type: 'illustrated_novel', title: 'An illustrated chapter', content: 'One.\n\nTwo.\n\nThree.',
+    })).body;
+    const placed = await request(app).post(`/api/derivatives/surface/${book.id}/pages`)
+      .send({ note: 'The drift', afterParagraph: 2 });
+    expect(placed.status).toBe(201);
+    const read = async () => (await request(app).get(`/api/derivatives/surface/${book.id}/pages`)).body.pages;
+    expect((await read())[0]).toMatchObject({ note: 'The drift', afterParagraph: 2 });
+
+    // A page nobody placed is not placed: prose is not the only thing with pages.
+    const loose = await request(app).post(`/api/derivatives/surface/${book.id}/pages`).send({ note: 'Unplaced' });
+    expect(loose.status).toBe(201);
+    expect((await read()).find((p) => p.id === loose.body.id).afterParagraph).toBeNull();
+
+    expect((await request(app).patch(`/api/derivatives/pages/${placed.body.id}`).send({ afterParagraph: 0 })).status).toBe(200);
+    expect((await read())[0].afterParagraph).toBe(0);
+    // Null takes the placement away; a patch that says nothing of it leaves it.
+    expect((await request(app).patch(`/api/derivatives/pages/${placed.body.id}`).send({ note: 'Still here' })).status).toBe(200);
+    expect((await read())[0]).toMatchObject({ note: 'Still here', afterParagraph: 0 });
+    expect((await request(app).patch(`/api/derivatives/pages/${placed.body.id}`).send({ afterParagraph: null })).status).toBe(200);
+    expect((await read())[0].afterParagraph).toBeNull();
+
+    for (const bad of [-1, 1.5, '2', 20001]) {
+      expect((await request(app).post(`/api/derivatives/surface/${book.id}/pages`).send({ afterParagraph: bad })).status, String(bad)).toBe(400);
+      expect((await request(app).patch(`/api/derivatives/pages/${placed.body.id}`).send({ afterParagraph: bad })).status, String(bad)).toBe(400);
+    }
+  });
+
   it('has no pages for a chapter written as prose', async () => {
     const work = await request(app).post('/api/derivatives').send({
       projectId: universeId, type: 'story', title: 'A story',

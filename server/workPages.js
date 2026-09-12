@@ -132,14 +132,26 @@ export function parseScript(text) {
 }
 
 /**
+ * Prose split into paragraphs, exactly as the reader splits it.
+ *
+ * A plate is placed by counting the paragraphs before it, so the count here
+ * and the count in the reader have to be the same count: split differently and
+ * every plate in the chapter lands one passage out. The reader's own split is
+ * src/editorial/readerText.ts, and a test holds the two together.
+ */
+export function proseParagraphs(content) {
+  return String(content ?? '').split(/\n{2,}/).map((chunk) => chunk.trim()).filter(Boolean);
+}
+
+/**
  * The pages of a part, adopting them from its script the first time they are
  * asked for. Nothing is adopted once a page exists: from then on the records
  * are the work, and the script column is what they were made from.
  */
 export async function readPages(db, workId) {
   const pages = await db.all(`
-    SELECT id, page_number AS "pageNumber", note, design FROM work_pages
-    WHERE work_id = ? ORDER BY page_number, created_at
+    SELECT id, page_number AS "pageNumber", note, design, after_paragraph AS "afterParagraph"
+    FROM work_pages WHERE work_id = ? ORDER BY page_number, created_at
   `, workId);
   if (pages.length) return withPanels(db, pages);
 
@@ -159,8 +171,8 @@ export async function readPages(db, workId) {
   // Read again rather than returning what was written: the rows are the
   // answer whoever wrote them.
   const adopted = await db.all(`
-    SELECT id, page_number AS "pageNumber", note, design FROM work_pages
-    WHERE work_id = ? ORDER BY page_number, created_at
+    SELECT id, page_number AS "pageNumber", note, design, after_paragraph AS "afterParagraph"
+    FROM work_pages WHERE work_id = ? ORDER BY page_number, created_at
   `, workId);
   return withPanels(db, adopted);
 }

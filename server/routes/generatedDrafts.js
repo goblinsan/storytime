@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import db from '../db.js';
-import { readPages } from '../workPages.js';
+import { proseParagraphs, readPages } from '../workPages.js';
 import { panelImageContext, resolvePanelImageSettings, validatePanelImageSettings } from '../panelImageAgent.js';
 import { env } from '../env.js';
 import {
@@ -32,9 +32,10 @@ import {
 } from '../arcAgent.js';
 import { parseList } from '../arcActs.js';
 import {
-  WORK_CANON_REQUEST, WORK_PARTS_REQUEST, WORK_PANELS_REQUEST, PANEL_IMAGE_REQUEST,
+  WORK_CANON_REQUEST, WORK_PARTS_REQUEST, WORK_PANELS_REQUEST, WORK_PLATES_REQUEST,
+  PANEL_IMAGE_REQUEST,
   buildWorkPrompt, readWorkAnswer, buildWorkPartsPrompt, checkWorkPartsAnswer,
-  buildWorkPanelsPrompt, checkWorkPanelsAnswer,
+  buildWorkPanelsPrompt, checkWorkPanelsAnswer, buildWorkPlatesPrompt, checkWorkPlatesAnswer,
 } from '../workAgent.js';
 import {
   TECHNOLOGY_CANON_REQUEST, TECHNOLOGY_IMAGE_REQUEST, TECHNOLOGY_IMAGE_SIZE,
@@ -1826,6 +1827,45 @@ async function answerWorkPanelsRequest(draft) {
 }
 
 /**
+ * Where the pictures fall in a chapter of prose.
+ *
+ * Asked once for the whole part rather than a page at a time, because that is
+ * the question: an illustrated novel is prose that stops for a plate, and
+ * deciding where it stops needs the whole chapter in view.
+ */
+async function answerWorkPlatesRequest(draft) {
+  if (draft.artifactType !== WORK_PLATES_REQUEST || !agentEnabled()) return;
+  const workId = draft.payload?.workId;
+  if (!workId) return;
+  if (!mayAnswer(await autonomyOf(draft.projectId))) {
+    console.log(`plate agent: ${draft.id} filed and waiting (autonomy is manual)`);
+    return;
+  }
+  try {
+    const ctx = await workContext(draft, workId);
+    const paragraphs = proseParagraphs(ctx.work?.content);
+    if (!paragraphs.length) throw new Error('this part has no prose to place pictures in yet');
+    const { prompt } = buildWorkPlatesPrompt({
+      ...ctx,
+      paragraphs,
+      plates: await readPages(db, workId),
+      brief: draft.payload?.brief,
+      previous: draft.payload?.previous,
+      note: draft.payload?.note,
+    });
+    const proposed = checkWorkPlatesAnswer(extractJson(await runAgent(prompt)), paragraphs.length);
+    if (!proposed) throw new Error('the answer placed no plates');
+    await db.run(`
+      UPDATE generated_drafts SET payload = ?, model_name = ?, updated_at = now()
+      WHERE id = ? AND status = 'generated'
+    `, JSON.stringify({ ...draft.payload, proposed }), agentModel(), draft.id);
+    console.log(`plate agent: ${proposed.plates.length} plates for ${ctx.work.title}`);
+  } catch (error) {
+    await giveUp(draft, 'plate agent', error);
+  }
+}
+
+/**
  * Draw one panel.
  *
  * The panel is the brief: what is in the frame, how it is framed, what is
@@ -1893,6 +1933,7 @@ function announce(draft) {
   void answerWorkRequest(draft);
   void answerWorkPartsRequest(draft);
   void answerWorkPanelsRequest(draft);
+  void answerWorkPlatesRequest(draft);
   void answerPanelImageRequest(draft);
   const url = env('CANON_REQUEST_WEBHOOK');
   if (!url) return;
