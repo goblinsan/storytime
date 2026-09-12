@@ -77,6 +77,7 @@ export const ARC_CANON_REQUEST = 'arc_canon_request';
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
 const WORK_PANELS_REQUEST = 'work_panels_request';
+export const PANEL_IMAGE_REQUEST = 'panel_image_request';
 export const DIRECTION_REQUEST = 'universe_direction_request';
 
 export interface CanonRequest {
@@ -1957,12 +1958,55 @@ export const editorialApi = {
     }) as Promise<CanonRequest>;
   },
 
+  /** Ask for one panel on its own: the page around it is context. */
+  async askForPanel(
+    projectId: string, workId: string, pageId: string, panelId: string, brief?: string,
+    signal?: AbortSignal,
+  ): Promise<CanonRequest> {
+    return request<CanonRequest>('POST', '/generated-drafts', {
+      signal,
+      body: {
+        projectId,
+        artifactType: WORK_PANELS_REQUEST,
+        payload: { workId, pageId, panelId, brief, at: Date.now() },
+      },
+    }) as Promise<CanonRequest>;
+  },
+
+  /** Draw one panel, from what the panel says is in the frame. */
+  async askForPanelPicture(
+    projectId: string, panelId: string, note?: string, signal?: AbortSignal,
+  ): Promise<CanonRequest> {
+    return request<CanonRequest>('POST', '/generated-drafts', {
+      signal,
+      body: {
+        projectId,
+        artifactType: PANEL_IMAGE_REQUEST,
+        payload: { panelId, note, at: Date.now() },
+      },
+    }) as Promise<CanonRequest>;
+  },
+
+  /** Keep one drawing as the picture of that panel. */
+  async keepPanelPicture(
+    projectId: string, panelId: string, url: string, title = '', signal?: AbortSignal,
+  ): Promise<KeptImage> {
+    return request<KeptImage>('POST', '/media', {
+      signal,
+      body: {
+        projectId, url, kind: 'panel', title, adopt: true,
+        subject: { type: 'panel', id: panelId },
+      },
+    });
+  },
+
   /** What has been asked of a part's pages, answered or not. */
   async listPanelRequests(projectId: string, signal?: AbortSignal): Promise<CanonRequest[]> {
     const rows = await request<CanonRequest[]>(
       'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}&status=generated`, { signal },
     );
-    return (rows ?? []).filter((row) => row.artifactType === WORK_PANELS_REQUEST);
+    return (rows ?? []).filter((row) => row.artifactType === WORK_PANELS_REQUEST
+      || row.artifactType === PANEL_IMAGE_REQUEST);
   },
 
   /** Ask what a work is made of. Nothing is created by asking. */

@@ -21,6 +21,7 @@ import { audienceOf, formOf } from './workForms.js';
 export const WORK_CANON_REQUEST = 'work_canon_request';
 export const WORK_PARTS_REQUEST = 'work_parts_request';
 export const WORK_PANELS_REQUEST = 'work_panels_request';
+export const PANEL_IMAGE_REQUEST = 'panel_image_request';
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
@@ -273,7 +274,10 @@ export function buildWorkPartsPrompt(input) {
  * storyboard, where the page is a scene and a panel is a shot.
  */
 export function buildWorkPanelsPrompt(input) {
-  const { page, panels = [], note, previous, form } = input;
+  const { page, panels = [], note, previous, form, panel } = input;
+  // One frame, asked for on its own: the page around it is context, not the
+  // thing being written. An artist redrawing panel 3 is not redrawing page 3.
+  if (panel) return buildOnePanelPrompt(input);
   const shot = formOf(form).parts === 'sequences' || form === 'storyboard' || form === 'promo_video';
   const word = shot ? 'shots' : 'panels';
   return {
@@ -309,6 +313,48 @@ export function buildWorkPanelsPrompt(input) {
       'no back story, nothing a reader cannot see. A caption is narration and is used sparingly.',
       '',
       'Answer with JSON and nothing else:',
+      '{ "panels": [ { "framing": "Close", "description": "what is drawn",',
+      '  "caption": "narration, or leave it out", "dialogue": [ { "speaker": "NAME", "line": "..." } ],',
+      '  "sfx": ["THKT"] } ] }',
+    ].join('\n'),
+  };
+}
+
+/** One panel of a page, with the rest of the page as the company it keeps. */
+function buildOnePanelPrompt(input) {
+  const { page, panels = [], panel, note, previous, form } = input;
+  const shot = form === 'storyboard' || form === 'promo_video';
+  const word = shot ? 'shot' : 'panel';
+  return {
+    prompt: [
+      `You are writing one ${word} of a page: what is drawn in this single frame.`,
+      '',
+      ...context(input),
+      `THIS IS PAGE ${page?.pageNumber ?? 1}${said(page?.note) ? `: ${said(page.note)}` : ''}.`,
+      ...(panels.length ? [
+        `THE WHOLE PAGE, in order. ${word.replace(/^./, (c) => c.toUpperCase())} ${panel.panelNumber} is the one to write; the rest is what it sits between:`,
+        ...panels.map((p) => `  ${p.panelNumber}.${p.panelNumber === panel.panelNumber ? ' >>' : ''} ${said(p.framing) ? `[${said(p.framing)}] ` : ''}${said(p.description) || '(nothing drawn yet)'}`),
+        '',
+      ] : []),
+      ...(said(panel.description) ? [
+        `${word.toUpperCase()} ${panel.panelNumber} AS IT STANDS:`,
+        `  ${said(panel.framing) ? `[${said(panel.framing)}] ` : ''}${said(panel.description)}`,
+        ...(said(panel.caption) ? [`  CAPTION: ${said(panel.caption)}`] : []),
+        ...(panel.dialogue ?? []).map((d) => `  ${said(d.speaker)}: ${said(d.line)}`),
+        ...(panel.sfx?.length ? [`  SFX: ${panel.sfx.map(said).join(', ')}`] : []),
+        '',
+      ] : []),
+      ...(previous?.panels?.length && note?.trim() ? [
+        'YOU ALREADY PROPOSED THIS, AND IT WAS SENT BACK:',
+        `  ${said(previous.panels[0]?.description).slice(0, 300)}`,
+        '',
+        `WHAT THEY SAID: ${note.trim()}`,
+        '',
+      ] : note?.trim() ? [`WHAT THEY ASKED FOR: ${note.trim()}`, ''] : []),
+      'It follows the frame before it and hands to the frame after it. What is drawn is',
+      'drawable: no thoughts, no back story, nothing a reader cannot see.',
+      '',
+      'Answer with JSON and nothing else, one panel in the list:',
       '{ "panels": [ { "framing": "Close", "description": "what is drawn",',
       '  "caption": "narration, or leave it out", "dialogue": [ { "speaker": "NAME", "line": "..." } ],',
       '  "sfx": ["THKT"] } ] }',

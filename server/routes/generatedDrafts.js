@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import db from '../db.js';
 import { readPages } from '../workPages.js';
+import { PANEL_SIZE, buildPanelImagePrompt } from '../panelImageAgent.js';
 import { env } from '../env.js';
 import {
   CANON_REQUEST, agentEnabled, agentModel, buildPrompt, checkAnswer, extractJson, runAgent,
@@ -31,7 +32,7 @@ import {
 } from '../arcAgent.js';
 import { parseList } from '../arcActs.js';
 import {
-  WORK_CANON_REQUEST, WORK_PARTS_REQUEST, WORK_PANELS_REQUEST,
+  WORK_CANON_REQUEST, WORK_PARTS_REQUEST, WORK_PANELS_REQUEST, PANEL_IMAGE_REQUEST,
   buildWorkPrompt, readWorkAnswer, buildWorkPartsPrompt, checkWorkPartsAnswer,
   buildWorkPanelsPrompt, checkWorkPanelsAnswer,
 } from '../workAgent.js';
@@ -1804,6 +1805,10 @@ async function answerWorkPanelsRequest(draft) {
       ...ctx,
       page,
       panels: page.panels,
+      // One frame, when one was asked for: the rest of the page is context.
+      panel: draft.payload?.panelId
+        ? page.panels.find((p) => p.id === draft.payload.panelId) ?? null
+        : null,
       brief: draft.payload?.brief,
       previous: draft.payload?.previous,
       note: draft.payload?.note,
@@ -1817,6 +1822,82 @@ async function answerWorkPanelsRequest(draft) {
     console.log(`panel agent: ${proposed.panels.length} panels for page ${page.pageNumber} of ${ctx.work.title}`);
   } catch (error) {
     await giveUp(draft, 'panel agent', error);
+  }
+}
+
+/**
+ * Draw one panel.
+ *
+ * The panel is the brief: what is in the frame, how it is framed, what is
+ * happening. Drawn in the style of the work the panel belongs to rather than
+ * whatever the universe is being read through -- a page of the graphic novel
+ * is drawn as the graphic novel even while somebody is reading the story.
+ */
+async function answerPanelImageRequest(draft) {
+  if (draft.artifactType !== PANEL_IMAGE_REQUEST || !agentEnabled()) return;
+  const panelId = draft.payload?.panelId;
+  if (!panelId) return;
+  if (!mayAnswer(await autonomyOf(draft.projectId))) {
+    console.log(`panel image agent: ${draft.id} filed and waiting (autonomy is manual)`);
+    return;
+  }
+  try {
+    const panel = await db.get(`
+      SELECT p.id, p.panel_number AS "panelNumber", p.framing, p.description,
+             g.id AS "pageId", g.page_number AS "pageNumber", g.note, g.work_id AS "workId"
+      FROM work_panels p JOIN work_pages g ON g.id = p.page_id
+      WHERE p.id = ?
+    `, panelId);
+    if (!panel) throw new Error('there is no such panel');
+
+    const source = draft.payload.sourceId
+      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
+      : await db.get(
+        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
+        draft.projectId,
+      );
+    if (!source) throw new Error('no image source is configured for this universe');
+    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+
+    // The style of the work this panel is in -- its own, or the work its part
+    // belongs to -- rather than whatever the universe is being read through.
+    const work = await db.get(`
+      SELECT coalesce(top.id, w.id) AS "workId",
+             coalesce(nullif(w.image_style, ''), top.image_style, '') AS style,
+             coalesce(nullif(w.image_style_negative, ''), top.image_style_negative, '') AS negative
+      FROM derivative_works w
+      LEFT JOIN derivative_works top ON top.id = w.parent_id
+      WHERE w.id = ?
+    `, panel.workId);
+
+    const { positive, negative } = buildPanelImagePrompt({
+      panel,
+      page: { pageNumber: panel.pageNumber, note: panel.note },
+      style: work?.style ?? '',
+      note: draft.payload.note,
+    });
+    const options = typeof source.options === 'string' ? JSON.parse(source.options) : (source.options ?? {});
+
+    console.log(`panel image agent: drawing panel ${panel.panelNumber} of page ${panel.pageNumber}`);
+    const images = await generateWithComfy({
+      endpoint: source.endpoint,
+      model: source.model,
+      positive,
+      negative: [negative, work?.negative ?? ''].filter(Boolean).join(', '),
+      options: { ...options, ...PANEL_SIZE },
+      seed: Math.floor(Math.random() * 1e15),
+    });
+
+    await db.run(`
+      UPDATE generated_drafts SET payload = ?, model_name = ?, updated_at = now()
+      WHERE id = ? AND status = 'generated'
+    `, JSON.stringify({
+      ...draft.payload,
+      proposed: { images, prompt: positive, workId: work?.workId ?? null },
+    }), agentModel(), draft.id);
+    console.log(`panel image agent: ${images.length} drawings for panel ${panel.panelNumber}`);
+  } catch (error) {
+    await giveUp(draft, 'panel image agent', error);
   }
 }
 
@@ -1842,6 +1923,7 @@ function announce(draft) {
   void answerWorkRequest(draft);
   void answerWorkPartsRequest(draft);
   void answerWorkPanelsRequest(draft);
+  void answerPanelImageRequest(draft);
   const url = env('CANON_REQUEST_WEBHOOK');
   if (!url) return;
   const body = JSON.stringify({ event: 'draft.created', draft });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPlus } from '@fortawesome/free-solid-svg-icons';
-import { editorialApi, type CanonRequest, type WorkPage, type WorkPanel } from '../api';
+import { editorialApi, type CanonRequest, type MediaAsset, type WorkPage, type WorkPanel } from '../api';
 import Collaborate from '../components/Collaborate';
 import Proposal from '../components/Proposal';
 import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
@@ -44,6 +44,7 @@ export default function Board() {
   const work = useAsync((signal) => editorialApi.getWork(workId, signal), [workId]);
   const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
   const asked = useAsync((signal) => editorialApi.listPanelRequests(universeId, signal), [universeId]);
+  const media = useAsync((signal) => editorialApi.listMedia(universeId, signal), [universeId]);
   const appearance = appearanceNow();
   // While a page is being broken into panels, keep looking: the answer is
   // written by something else and the board has no other way to know.
@@ -59,8 +60,14 @@ export default function Board() {
 
   const pages = board.data?.pages ?? [];
   const panels = pages.reduce((n, p) => n + p.panels.length, 0);
+  // A page's own asks; a panel's are read off the same list by its id.
   const forPage = (pageId: string) => (asked.data ?? [])
-    .filter((r) => (r.payload as { pageId?: string }).pageId === pageId);
+    .filter((r) => (r.payload as { pageId?: string; panelId?: string }).pageId === pageId
+      && !(r.payload as { panelId?: string }).panelId);
+  const forPanel = (panelId: string) => (asked.data ?? [])
+    .filter((r) => (r.payload as { panelId?: string }).panelId === panelId);
+  const drawnFor = (panelId: string) => (media.data ?? [])
+    .filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId);
 
   const run = async (what: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -136,8 +143,10 @@ export default function Board() {
               universeId={universeId}
               workId={workId}
               asked={forPage(page.id)}
+              askedFor={forPanel}
+              drawnFor={drawnFor}
               onAsked={asked.retry}
-              onChanged={() => { board.retry(); asked.retry(); }}
+              onChanged={() => { board.retry(); asked.retry(); media.retry(); }}
               onSaid={setSaid}
             />
           ))}
@@ -148,7 +157,8 @@ export default function Board() {
 }
 
 function Page({
-  page, busy, editing, onEdit, onRun, universeId, workId, asked, onAsked, onChanged, onSaid,
+  page, busy, editing, onEdit, onRun, universeId, workId, asked, askedFor, drawnFor,
+  onAsked, onChanged, onSaid,
 }: {
   page: WorkPage;
   busy: boolean;
@@ -159,6 +169,10 @@ function Page({
   workId: string;
   /** What has been asked of this page: being drawn, or proposed and waiting. */
   asked: CanonRequest[];
+  /** What has been asked of one panel: its own writing, and its own drawing. */
+  askedFor: (panelId: string) => CanonRequest[];
+  /** The pictures kept for one panel. */
+  drawnFor: (panelId: string) => MediaAsset[];
   onAsked: () => void;
   onChanged: () => void;
   onSaid: (s: string) => void;
@@ -254,6 +268,14 @@ function Page({
             open={editing === panel.id}
             onEdit={() => onEdit(editing === panel.id ? null : panel.id)}
             onRun={onRun}
+            universeId={universeId}
+            workId={workId}
+            pageId={page.id}
+            asked={askedFor(panel.id)}
+            pictures={drawnFor(panel.id)}
+            onAsked={onAsked}
+            onChanged={onChanged}
+            onSaid={onSaid}
           />
         ))}
         {page.panels.length === 0 && (
@@ -265,15 +287,31 @@ function Page({
 }
 
 function Panel({
-  panel, busy, open, onEdit, onRun,
+  panel, busy, open, onEdit, onRun, universeId, workId, pageId, asked, pictures,
+  onAsked, onChanged, onSaid,
 }: {
   panel: WorkPanel;
   busy: boolean;
   open: boolean;
   onEdit: () => void;
   onRun: (what: () => Promise<unknown>, done: string) => Promise<void>;
+  universeId: string;
+  workId: string;
+  pageId: string;
+  /** What has been asked of this panel alone. */
+  asked: CanonRequest[];
+  /** What has been kept as a picture of it. */
+  pictures: MediaAsset[];
+  onAsked: () => void;
+  onChanged: () => void;
+  onSaid: (s: string) => void;
 }) {
   const [draft, setDraft] = useState(panel);
+  const [keeping, setKeeping] = useState(false);
+  const writing = asked.some((r) => r.artifactType !== 'panel_image_request' && !r.payload?.proposed);
+  const drawing = asked.some((r) => r.artifactType === 'panel_image_request' && !r.payload?.proposed);
+  const written = asked.filter((r) => r.artifactType !== 'panel_image_request' && r.payload?.proposed);
+  const drawn = asked.filter((r) => r.artifactType === 'panel_image_request' && r.payload?.proposed);
 
   const save = () => onRun(async () => {
     await editorialApi.updateWorkPanel(panel.id, {
@@ -295,6 +333,141 @@ function Panel({
           {open ? 'Done' : 'Edit'}
         </button>
       </div>
+
+      {/* A panel is the unit the work is made in, so it is the unit that can
+          be asked about and drawn: what is in this frame is a better brief for
+          a picture than a chapter or a character sheet. */}
+      <div className="editorial-board__panel-asks">
+        {writing ? (
+          <span className="editorial-field__drafting">Writing…</span>
+        ) : (
+          <Collaborate
+            about={{ kind: 'work', id: workId, fields: ['panel'] }}
+            onFiled={onAsked}
+            onAsk={async (brief) => {
+              await editorialApi.askForPanel(universeId, workId, pageId, panel.id, brief || undefined);
+              onSaid(`Asked about panel ${panel.panelNumber}. It arrives here to accept or refuse.`);
+              onAsked();
+            }}
+          />
+        )}
+        {drawing ? (
+          <span className="editorial-field__drafting">Drawing…</span>
+        ) : (
+          <button
+            type="button"
+            className="editorial-link"
+            disabled={busy || !panel.description.trim()}
+            onClick={async () => {
+              await editorialApi.askForPanelPicture(universeId, panel.id);
+              onSaid(`Drawing panel ${panel.panelNumber}. Candidates appear here to keep or refuse.`);
+              onAsked();
+            }}
+          >
+            Draw it
+          </button>
+        )}
+      </div>
+
+      {pictures.length > 0 && (
+        <img
+          className="editorial-board__art"
+          src={pictures[0].url}
+          alt={`Panel ${panel.panelNumber}: ${panel.description.slice(0, 120)}`}
+          loading="lazy"
+        />
+      )}
+
+      {written.map((row) => (
+        <Proposal
+          key={row.id}
+          request={row}
+          labelFor={() => `Panel ${panel.panelNumber}`}
+          acceptLabel="Put it in the panel"
+          acceptedMessage={`Panel ${panel.panelNumber} changed.`}
+          render={(proposed) => {
+            const one = ((proposed as unknown as { panels?: WorkPanel[] }).panels ?? [])[0];
+            if (!one) return <p className="editorial-board__drawn">Nothing proposed.</p>;
+            return (
+              <div className="editorial-board__proposed-panel">
+                {one.framing && <span className="editorial-board__framing">{one.framing}</span>}
+                <p className="editorial-board__drawn">{one.description}</p>
+                {one.caption && <p className="editorial-board__caption">{one.caption}</p>}
+                {(one.dialogue ?? []).map((d, at) => (
+                  <p key={`${row.id}-${at}`} className="editorial-board__proposed-line">
+                    <span className="editorial-board__proposed-speaker">{d.speaker}</span>
+                    {` ${d.line}`}
+                  </p>
+                ))}
+                {(one.sfx ?? []).length > 0 && <p className="editorial-board__sfx">{(one.sfx ?? []).join(' · ')}</p>}
+              </div>
+            );
+          }}
+          onAccept={async (proposed) => {
+            // Onto this panel, not beside it: one frame was asked for.
+            const one = ((proposed as unknown as { panels?: WorkPanel[] }).panels ?? [])[0];
+            if (one) await editorialApi.updateWorkPanel(panel.id, one);
+          }}
+          onChanged={onChanged}
+          onSaid={onSaid}
+        />
+      ))}
+
+      {drawn.map((row) => (
+        <div className="editorial-board__candidates" key={row.id}>
+          {((row.payload as { proposed?: { images?: string[] } }).proposed?.images ?? []).map((url, i) => (
+            <figure className="editorial-board__candidate" key={url}>
+              <img src={url} alt={`Panel ${panel.panelNumber}, drawn (${i + 1})`} loading="lazy" />
+              <figcaption>
+                <button
+                  type="button"
+                  className="editorial-button editorial-button--secondary"
+                  disabled={keeping}
+                  onClick={async () => {
+                    setKeeping(true);
+                    // The bytes first, then the request: two failures, said
+                    // apart, as every other kept picture says them.
+                    let kept;
+                    try {
+                      kept = await editorialApi.keepPanelPicture(universeId, panel.id, url);
+                    } catch (e) {
+                      onSaid(`Not kept: ${e instanceof Error ? e.message : String(e)}`);
+                      setKeeping(false);
+                      return;
+                    }
+                    try {
+                      await editorialApi.resolveCanonRequest(row.id, 'accepted');
+                    } catch (e) {
+                      onSaid(`Kept, but the request is still open: ${e instanceof Error ? e.message : String(e)}`);
+                      setKeeping(false);
+                      onChanged();
+                      return;
+                    }
+                    onSaid(kept.stored
+                      ? `Panel ${panel.panelNumber} drawn.`
+                      : 'Kept, but not copied to storage: it still lives only on the machine that drew it.');
+                    setKeeping(false);
+                    onChanged();
+                  }}
+                >
+                  Keep this one
+                </button>
+              </figcaption>
+            </figure>
+          ))}
+          <button
+            type="button"
+            className="editorial-link editorial-link--discard"
+            disabled={keeping}
+            onClick={async () => {
+              await editorialApi.resolveCanonRequest(row.id, 'rejected');
+              onChanged();
+            }}
+          >
+            Keep none of these
+          </button>
+        </div>
+      ))}
 
       {open ? (
         <div className="editorial-board__edit">

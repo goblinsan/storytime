@@ -60,6 +60,9 @@ const SUBJECT_SURFACE: Record<string, { section: UniverseSection; param: string;
   creature: { section: 'bestiary', param: 'open', label: 'the Bestiary' },
   event: { section: 'timeline', param: 'open', label: 'the Timeline' },
   technology: { section: 'technologies', param: 'open', label: 'Technologies' },
+  // A panel lives on the board of the part it is drawn for, which the picture
+  // itself cannot name -- so it says where panels live and stops there.
+  panel: { section: 'works', param: 'open', label: 'Works' },
 };
 
 function subjectLink(universeId: string, a: MediaAsset): { to: string; label: string } | null {
