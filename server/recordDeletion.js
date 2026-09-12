@@ -454,6 +454,18 @@ export async function remove(kind, id, { pictures = false, tidy = false } = {}) 
         WHERE project_id = ? AND status = 'generated' AND payload->>'${spec.asked}' = ?
       `, projectId, id)).changes ?? 0;
     }
+    // A panel's requests name the panel and nothing above it, so deleting the
+    // chapter they are drawn for left them open, unanswerable, waiting on a
+    // page that had gone with it.
+    if (kind === 'work') {
+      asksRefused += (await q.run(`
+        UPDATE generated_drafts SET status = 'rejected', updated_at = now()
+        WHERE project_id = ? AND status = 'generated'
+          AND payload->>'panelId' IN (
+            SELECT p.id FROM work_panels p JOIN work_pages g ON g.id = p.page_id WHERE g.work_id = ?
+          )
+      `, projectId, id)).changes ?? 0;
+    }
 
     await q.run(`DELETE FROM ${spec.table} WHERE id = ?`, id);
 

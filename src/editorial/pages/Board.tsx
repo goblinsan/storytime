@@ -308,6 +308,11 @@ function Panel({
 }) {
   const [draft, setDraft] = useState(panel);
   const [keeping, setKeeping] = useState(false);
+  // Sending a drawing back is the whole of working with one: keep or discard
+  // is a conversation in which you may only say yes or no, and what you
+  // usually want to say is "closer, but from outside".
+  const [redrawing, setRedrawing] = useState<string | null>(null);
+  const [note, setNote] = useState('');
   const writing = asked.some((r) => r.artifactType !== 'panel_image_request' && !r.payload?.proposed);
   const drawing = asked.some((r) => r.artifactType === 'panel_image_request' && !r.payload?.proposed);
   const written = asked.filter((r) => r.artifactType !== 'panel_image_request' && r.payload?.proposed);
@@ -455,17 +460,77 @@ function Panel({
               </figcaption>
             </figure>
           ))}
-          <button
-            type="button"
-            className="editorial-link editorial-link--discard"
-            disabled={keeping}
-            onClick={async () => {
-              await editorialApi.resolveCanonRequest(row.id, 'rejected');
-              onChanged();
-            }}
-          >
-            Keep none of these
-          </button>
+          {redrawing === row.id ? (
+            <form
+              className="editorial-drawn__revise"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!note.trim()) return;
+                setKeeping(true);
+                try {
+                  // The same request, asked again: the next attempt is handed
+                  // what it drew and what was wrong with it, so it answers
+                  // rather than guessing a second time.
+                  await editorialApi.reviseDrawing(row, note.trim());
+                  onSaid(`Drawing panel ${panel.panelNumber} again, told what to change.`);
+                  setRedrawing(null);
+                  setNote('');
+                  onAsked();
+                } catch (err) {
+                  onSaid(`Not asked: ${err instanceof Error ? err.message : String(err)}`);
+                } finally { setKeeping(false); }
+              }}
+            >
+              <label className="editorial-drawn__label" htmlFor={`redraw-${row.id}`}>
+                What to change. The style comes from the work; this is about the frame.
+              </label>
+              <textarea
+                id={`redraw-${row.id}`}
+                className="editorial-field__input"
+                rows={2}
+                autoFocus
+                value={note}
+                placeholder="Further out, and put him in the frame -- this reads as a ship portrait."
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setRedrawing(null); }}
+              />
+              <div className="editorial-field__actions">
+                <button
+                  type="button"
+                  className="editorial-button editorial-button--secondary"
+                  disabled={keeping || !note.trim()}
+                  onClick={(e) => (e.currentTarget.form as HTMLFormElement)?.requestSubmit()}
+                >
+                  {keeping ? 'Asking…' : 'Draw it again'}
+                </button>
+                <button type="button" className="editorial-link" onClick={() => setRedrawing(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="editorial-drawn__actions">
+              <button
+                type="button"
+                className="editorial-link"
+                disabled={keeping}
+                onClick={() => { setRedrawing(row.id); setNote(''); }}
+              >
+                Ask for a revision
+              </button>
+              <button
+                type="button"
+                className="editorial-link editorial-link--discard"
+                disabled={keeping}
+                onClick={async () => {
+                  await editorialApi.resolveCanonRequest(row.id, 'rejected');
+                  onChanged();
+                }}
+              >
+                Keep none of these
+              </button>
+            </p>
+          )}
         </div>
       ))}
 

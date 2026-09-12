@@ -145,6 +145,28 @@ describe('what cannot be deleted', () => {
 });
 
 describe('what was asked about a record that is deleted', () => {
+  // A panel's requests name the panel and nothing above it, so deleting the
+  // chapter they are drawn for left them open, waiting on a page that had
+  // gone with it.
+  it("refuses a chapter's panel drawings when the chapter goes", async () => {
+    const work = (await request(app).post('/api/derivatives')
+      .send({ projectId: P, type: 'graphic_novel', title: 'Drawn and deleted' })).body;
+    const part = (await request(app).post(`/api/derivatives/surface/${work.id}/parts`)
+      .send({ title: 'Chapter 1' })).body;
+    const page = (await request(app).post(`/api/derivatives/surface/${part.id}/pages`)
+      .send({ note: 'A page' })).body;
+    const panel = (await request(app).post(`/api/derivatives/pages/${page.id}/panels`)
+      .send({ description: 'A gutted frigate drifts.' })).body;
+    const drawing = (await request(app).post('/api/generated-drafts').send({
+      projectId: P, artifactType: 'panel_image_request', payload: { panelId: panel.id },
+    })).body;
+
+    expect((await request(app).delete(`/api/records/work/${part.id}`)).status).toBe(200);
+
+    const rows = (await request(app).get('/api/generated-drafts').query({ projectId: P })).body;
+    expect(rows.find((d) => d.id === drawing.id).status).toBe('rejected');
+  });
+
   it('refuses its open requests rather than leaving them to gather', async () => {
     const who = (await request(app).post('/api/characters')
       .send({ projectId: P, name: 'Asked About Then Deleted' })).body;
