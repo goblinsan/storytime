@@ -3881,6 +3881,23 @@
   flex-direction: column;
 }
 
+/* A row with something to do to it beside it: the row takes the room, and the
+   control keeps its own width at the end rather than wrapping under the name. */
+.editorial-placelist__item {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-3, 0.75rem);
+}
+
+.editorial-placelist__item > .editorial-placelist__row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.editorial-placelist__item > :not(.editorial-placelist__row) {
+  flex: 0 0 auto;
+}
+
 /* The name holds one line and the details give way, not the other way round.
    In a 21rem pane "The Ghost Hulk" was breaking across three lines so that
    "1 picture · 1 map · Ghost hulk · 6 inside" could stay on one, which puts

@@ -84,6 +84,25 @@ describe('adapting a work into another form', () => {
     }
   });
 
+  it('lets what the adaptation holds to be rewritten, leaving the rest of its metadata alone', async () => {
+    const made = (await request(app).post('/api/derivatives').send({
+      projectId: universeId, type: 'illustrated_novel', title: 'Reworked', adaptedFromId: storyId,
+      metadata: { adaptation: 'Tell it from Lyra.', keepMe: 'still here' },
+    })).body;
+    expect((await surface(made.id)).work.metadata).toEqual({ adaptation: 'Tell it from Lyra.', keepMe: 'still here' });
+
+    // A work reworked into another story is written to its new brief, not the
+    // one it was made with.
+    const res = await request(app).patch(`/api/derivatives/surface/${made.id}`)
+      .send({ adaptation: '  Tell it from Taruc.  ' });
+    expect(res.status).toBe(200);
+    expect((await surface(made.id)).work.metadata).toEqual({ adaptation: 'Tell it from Taruc.', keepMe: 'still here' });
+
+    // A patch that says nothing of it leaves it where it was.
+    await request(app).patch(`/api/derivatives/surface/${made.id}`).send({ description: 'Whose story it is.' });
+    expect((await surface(made.id)).work.metadata.adaptation).toBe('Tell it from Taruc.');
+  });
+
   it('keeps an image style and an audience edited on the page', async () => {
     const id = (await request(app).post('/api/derivatives').send({ projectId: universeId, type: 'podcast', title: 'Signal' })).body.id;
     const res = await request(app).patch(`/api/derivatives/surface/${id}`).send({

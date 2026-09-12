@@ -283,6 +283,11 @@ router.patch('/surface/:id', async (req, res) => {
       audience    = COALESCE(?, audience),
       arc_id      = CASE WHEN ?::boolean THEN ? ELSE arc_id END,
       act_id      = CASE WHEN ?::boolean THEN ? ELSE act_id END,
+      -- What the author asked of the adaptation: a key inside metadata, so
+      -- writing it leaves the rest of what metadata carries where it was.
+      metadata    = CASE WHEN ?::boolean
+                      THEN jsonb_set(COALESCE(metadata, '{}'::jsonb), '{adaptation}', to_jsonb(?::text))
+                      ELSE metadata END,
       updated_at  = ?
     WHERE id = ?
   `, title ?? null, description ?? null, content ?? null, status ?? null,
@@ -293,6 +298,7 @@ router.patch('/surface/:id', async (req, res) => {
   audience ?? null,
   linking('arcId'), linking('arcId') ? (req.body.arcId || null) : null,
   linking('actId'), linking('actId') ? (req.body.actId || null) : null,
+  typeof req.body?.adaptation === 'string', typeof req.body?.adaptation === 'string' ? req.body.adaptation.trim() : null,
   new Date().toISOString(), req.params.id);
 
   return res.json({ ok: true });

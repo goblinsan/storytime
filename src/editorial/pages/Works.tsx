@@ -64,6 +64,22 @@ const WORK_FIELDS: RecordSpec[] = [
   },
 ];
 
+/**
+ * What the author asked of an adaptation, held to by every part it writes.
+ *
+ * It was written once, in the New work dialog, and then kept where nothing
+ * could show it or change it -- so a work reworked into a different story went
+ * on being written to the brief of the story it used to be. The author's words,
+ * never the agent's: it is the instruction, not something to be proposed.
+ */
+const ADAPTATION_FIELD: RecordSpec = {
+  key: 'adaptation',
+  label: 'What it holds to',
+  rows: 5,
+  noAgent: true,
+  hint: 'Said to the agent for every part it writes: whose story this is now, what it keeps, and what it changes.',
+};
+
 const PART_FIELDS: RecordSpec[] = [
   {
     key: 'description',
@@ -439,14 +455,16 @@ function Detail({
       ...(work.words > WRITTEN ? { hint: WRITTEN_HINT } : {}),
     }));
     if (isPart) return shaped;
+    const adapted = Boolean(work.adaptedFromId) || Boolean(work.metadata?.adaptation);
     const hasStyle = Boolean(work.imageStyle?.trim());
     const styleHint = !hasStyle
       ? 'The style its pictures are drawn in: medium, line, color, light and mood. Write it, or Collaborate for one suited to its form and audience.'
       : styleInUse
         ? 'In use: every picture asked for in this universe is drawn in this style. Draw the cast and places again to have them in it.'
         : "Not in use: pictures are drawn in another work's style until you choose Use for pictures.";
-    return [...shaped, ...PICTURE_FIELDS.map((f) => (f.key === 'imageStyle' ? { ...f, hint: styleHint } : f))];
-  }, [isPart, hasProse, work.words, work.imageStyle, styleInUse, proseName]);
+    return [...shaped, ...(adapted ? [ADAPTATION_FIELD] : []),
+      ...PICTURE_FIELDS.map((f) => (f.key === 'imageStyle' ? { ...f, hint: styleHint } : f))];
+  }, [isPart, hasProse, work.words, work.imageStyle, work.adaptedFromId, work.metadata, styleInUse, proseName]);
   // Its cast and the places it draws on, drawn again in its style: one
   // request each, arriving as proposals on Characters and Geography.
   const placeIds = (work.sourceCanonReferences ?? [])
@@ -487,7 +505,11 @@ function Detail({
   const groups: RecordGroup[] = isPart
     ? PART_PARTS.map((g) => (g.keys.includes('content') ? { ...g, title: proseName } : g))
     : [
-      ...(hasProse ? [WORK_PARTS[0], { title: proseName, keys: ['content'], startClosed: true }] : WORK_PARTS),
+      // The adaptation's brief belongs with what the work is, because it is
+      // the other half of the same answer: what this is, and what it was made from.
+      ...(hasProse ? [WORK_PARTS[0], { title: proseName, keys: ['content'], startClosed: true }] : WORK_PARTS)
+        .map((g) => (fields.some((f) => f.key === 'adaptation') && g.keys.includes('description')
+          ? { ...g, keys: [...g.keys, 'adaptation'] } : g)),
       { title: 'Its pictures', keys: PICTURE_FIELDS.map((f) => f.key), actions: pictureActions },
     ];
   const partWords = parts.reduce((n, p) => n + (p.words || 0), 0);
@@ -710,7 +732,9 @@ function Detail({
         name="work"
         specs={fields}
         groups={groups}
-        valueOf={(k) => String((work as unknown as Record<string, unknown>)[k] ?? '')}
+        valueOf={(k) => String(k === 'adaptation'
+          ? work.metadata?.adaptation ?? ''
+          : (work as unknown as Record<string, unknown>)[k] ?? '')}
         drafting={drafting}
         onCollaborate={onAskCanon}
         onSave={save}
@@ -822,7 +846,7 @@ function Detail({
         {parts.length > 0 && (
           <ul className="editorial-placelist">
             {parts.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className="editorial-placelist__item">
                 <button
                   type="button"
                   className="editorial-button editorial-placelist__row"
@@ -835,6 +859,18 @@ function Detail({
                       p.words ? plural(p.words, 'word') : 'not written yet'].filter(Boolean).join(' · ')}
                   </span>
                 </button>
+                {/* On the row, where the parts are. The only other Delete was
+                    beside the part's own title, invisible until that title was
+                    hovered, so a work could be taken apart only by somebody who
+                    already knew the control was there. */}
+                <DeleteCanon
+                  kind="work"
+                  id={p.id}
+                  what="part"
+                  name={p.title || 'Untitled'}
+                  onDeleted={onChanged}
+                  onSaid={onSaid}
+                />
               </li>
             ))}
           </ul>
