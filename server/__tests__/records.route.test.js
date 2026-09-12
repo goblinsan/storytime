@@ -148,6 +148,54 @@ describe('what was asked about a record that is deleted', () => {
   // A panel's requests name the panel and nothing above it, so deleting the
   // chapter they are drawn for left them open, waiting on a page that had
   // gone with it.
+  // A picture kept against a panel outlived the panel: catalogued against a
+  // subject that no longer existed, nameless in Media, hanging off nothing.
+  it("does not leave a panel's picture behind when its chapter goes", async () => {
+    const work = (await request(app).post('/api/derivatives')
+      .send({ projectId: P, type: 'graphic_novel', title: 'Drawn and kept' })).body;
+    const part = (await request(app).post(`/api/derivatives/surface/${work.id}/parts`)
+      .send({ title: 'Chapter 1' })).body;
+    const page = (await request(app).post(`/api/derivatives/surface/${part.id}/pages`)
+      .send({ note: 'A page' })).body;
+    const panel = (await request(app).post(`/api/derivatives/pages/${page.id}/panels`)
+      .send({ description: 'A gutted frigate drifts.' })).body;
+    const picture = (await request(app).post('/api/media').send({
+      projectId: P, url: '/media-files/kept-panel.png', kind: 'panel',
+      subject: { type: 'panel', id: panel.id },
+    })).body;
+
+    // The dialog is told there is a picture to decide about.
+    const said = (await request(app).get(`/api/records/work/${part.id}/consequences`)).body;
+    expect(said.pictures).toBe(1);
+
+    expect((await request(app).delete(`/api/records/work/${part.id}`)).status).toBe(200);
+
+    const left = (await request(app).get('/api/media').query({ projectId: P })).body
+      .find((a) => a.id === picture.id);
+    expect(left, 'left alone, it stays in Media').toBeTruthy();
+    expect(left.subject, 'but pointing at a panel that is gone is worse than pointing at nothing').toBeNull();
+  });
+
+  it("takes a panel's picture with the chapter when that is asked for", async () => {
+    const work = (await request(app).post('/api/derivatives')
+      .send({ projectId: P, type: 'graphic_novel', title: 'Drawn and dropped' })).body;
+    const part = (await request(app).post(`/api/derivatives/surface/${work.id}/parts`)
+      .send({ title: 'Chapter 1' })).body;
+    const page = (await request(app).post(`/api/derivatives/surface/${part.id}/pages`)
+      .send({ note: 'A page' })).body;
+    const panel = (await request(app).post(`/api/derivatives/pages/${page.id}/panels`)
+      .send({ description: 'An airlock cycles open.' })).body;
+    const picture = (await request(app).post('/api/media').send({
+      projectId: P, url: '/media-files/dropped-panel.png', kind: 'panel',
+      subject: { type: 'panel', id: panel.id },
+    })).body;
+
+    expect((await request(app).delete(`/api/records/work/${part.id}?pictures=1`)).status).toBe(200);
+
+    const rows = (await request(app).get('/api/media').query({ projectId: P })).body;
+    expect(rows.find((a) => a.id === picture.id)).toBeUndefined();
+  });
+
   it("refuses a chapter's panel drawings when the chapter goes", async () => {
     const work = (await request(app).post('/api/derivatives')
       .send({ projectId: P, type: 'graphic_novel', title: 'Drawn and deleted' })).body;

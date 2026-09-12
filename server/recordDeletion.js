@@ -33,6 +33,8 @@ import { WORK_CANON_REQUEST } from './workAgent.js';
  * the surface that lists what is waiting, under a bare id, offering to accept
  * a proposal into a record that no longer exists.
  */
+const PANELS_OF = `(SELECT p.id FROM work_panels p JOIN work_pages g ON g.id = p.page_id WHERE g.work_id = ?)`;
+
 const RECORDS = {
   character: { table: 'characters', name: 'name', pictures: ['character'], them: 'them', asked: 'characterId' },
   place: { table: 'locations', name: 'name', pictures: ['location'], asked: 'locationId' },
@@ -341,6 +343,8 @@ export async function consequences(kind, id) {
     case 'work': {
       const parts = await number(q, 'SELECT count(*) AS n FROM derivative_works WHERE parent_id = ?', id);
       say(parts, parts === 1 ? 'Its part becomes a work of its own.' : `Its ${parts} parts become works of their own.`);
+      const pages = await number(q, 'SELECT count(*) AS n FROM work_pages WHERE work_id = ?', id);
+      say(pages, pages === 1 ? 'Its page, and the panels on it, go with it.' : `Its ${pages} pages, and the panels on them, go with it.`);
       const drafts = await number(q, 'SELECT count(*) AS n FROM work_drafts WHERE work_id = ?', id);
       say(drafts, drafts === 1 ? 'Its earlier draft goes with it.' : `Its ${drafts} earlier drafts go with it.`);
       const read = await number(q, 'SELECT count(*) AS n FROM stories WHERE active_work_id = ?', id);
@@ -358,8 +362,16 @@ export async function consequences(kind, id) {
 
   // Pictures and mentions are choices in the dialog rather than effects: what
   // happens to them depends on what somebody picks.
-  const pictures = spec.pictures ? await number(q,
-    'SELECT count(*) AS n FROM media_assets WHERE subject_id = ? AND subject_type = ANY(?::text[])', id, spec.pictures) : 0;
+  // A work has no pictures of its own: what it has are the pictures kept
+  // against the panels of its pages, which went on living after the panels
+  // did not -- catalogued against a subject that no longer existed.
+  const pictures = kind === 'work'
+    ? await number(q, `
+        SELECT count(*) AS n FROM media_assets
+        WHERE subject_type = 'panel' AND subject_id IN ${PANELS_OF}
+      `, id)
+    : spec.pictures ? await number(q,
+      'SELECT count(*) AS n FROM media_assets WHERE subject_id = ? AND subject_type = ANY(?::text[])', id, spec.pictures) : 0;
   const mentions = await mentionsOf(q, kind, row);
   say(mentions.prose, `It is named in the prose of ${count(mentions.prose, 'work')}; prose is yours to edit, and is left alone.`);
   say(mentions.protected, `${count(mentions.protected, 'protected record')} mention${s(mentions.protected)} it and ${mentions.protected === 1 ? 'is' : 'are'} left alone.`);
@@ -435,7 +447,16 @@ export async function remove(kind, id, { pictures = false, tidy = false } = {}) 
     }
 
     let picturesDeleted = 0;
-    if (spec.pictures && pictures) {
+    if (kind === 'work') {
+      picturesDeleted = (await q.run(
+        pictures
+          ? `DELETE FROM media_assets WHERE subject_type = 'panel' AND subject_id IN ${PANELS_OF}`
+          : `UPDATE media_assets SET subject_id = NULL, subject_type = NULL
+             WHERE subject_type = 'panel' AND subject_id IN ${PANELS_OF}`,
+        id,
+      )).changes ?? 0;
+      if (!pictures) picturesDeleted = 0;
+    } else if (spec.pictures && pictures) {
       picturesDeleted = (await q.run(
         'DELETE FROM media_assets WHERE subject_id = ? AND subject_type = ANY(?::text[])', id, spec.pictures,
       )).changes;
