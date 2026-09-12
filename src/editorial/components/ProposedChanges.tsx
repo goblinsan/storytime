@@ -32,8 +32,14 @@ export function ProposedChanges({ universeId }: { universeId: string }) {
   if (requests.status === 'loading' || rows.length === 0) return null;
 
   const byId = new Map((cast.data ?? []).map((c: CanonRow) => [String(c.id), c]));
-  const drafted = rows.filter((r) => r.payload?.proposed);
-  const waiting = rows.filter((r) => !r.payload?.proposed);
+  // A proposal whose record has been deleted cannot be accepted into
+  // anything: the write would land nowhere and the row offered it anyway,
+  // under a bare id, because there was no name left to show.
+  const gone = (row: CanonRequest) => Boolean(row.payload?.characterId)
+    && cast.status === 'ready' && !byId.has(String(row.payload.characterId));
+  const drafted = rows.filter((r) => r.payload?.proposed && !gone(r));
+  const waiting = rows.filter((r) => !r.payload?.proposed && !gone(r));
+  const orphaned = rows.filter(gone);
 
   const nameOf = (row: CanonRequest) =>
     String(byId.get(String(row.payload?.characterId))?.name ?? row.payload?.characterId ?? 'someone');
@@ -101,6 +107,27 @@ export function ProposedChanges({ universeId }: { universeId: string }) {
           </div>
         </article>
       ))}
+
+      {orphaned.length > 0 && (
+        <p className="editorial-record__prose editorial-proposal__waiting">
+          {`${orphaned.length} ${orphaned.length === 1 ? 'proposal was' : 'proposals were'} written for `}
+          {`${orphaned.length === 1 ? 'a record' : 'records'} since deleted, and can go nowhere. `}
+          <button
+            type="button"
+            className="editorial-link"
+            disabled={busy === 'orphans'}
+            onClick={async () => {
+              setBusy('orphans');
+              try {
+                for (const row of orphaned) await editorialApi.resolveCanonRequest(row.id, 'rejected');
+                requests.retry();
+              } finally { setBusy(null); }
+            }}
+          >
+            {busy === 'orphans' ? 'Clearing…' : 'Clear them'}
+          </button>
+        </p>
+      )}
 
       {waiting.length > 0 && (
         <p className="editorial-record__prose editorial-proposal__waiting">

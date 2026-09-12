@@ -143,3 +143,22 @@ describe('what cannot be deleted', () => {
     expect((await del('character', 'no-such-character')).status).toBe(404);
   });
 });
+
+describe('what was asked about a record that is deleted', () => {
+  it('refuses its open requests rather than leaving them to gather', async () => {
+    const who = (await request(app).post('/api/characters')
+      .send({ projectId: P, name: 'Asked About Then Deleted' })).body;
+    const asked = (await request(app).post('/api/generated-drafts').send({
+      projectId: P,
+      artifactType: 'character_canon_request',
+      payload: { characterId: who.id, fields: ['description'] },
+    })).body;
+
+    const gone = await request(app).delete(`/api/records/character/${who.id}`);
+    expect(gone.status).toBe(200);
+
+    const rows = (await request(app).get('/api/generated-drafts').query({ projectId: P })).body;
+    const row = rows.find((d) => d.id === asked.id);
+    expect(row.status, 'a request about a deleted record cannot be answered').toBe('rejected');
+  });
+});

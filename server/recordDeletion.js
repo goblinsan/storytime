@@ -26,16 +26,23 @@ import { TECHNOLOGY_CANON_REQUEST } from './technologyAgent.js';
 import { ARC_CANON_REQUEST } from './arcAgent.js';
 import { WORK_CANON_REQUEST } from './workAgent.js';
 
+/**
+ * `asked` is the key a request for this kind carries in its payload. A record
+ * that goes leaves its open requests behind otherwise: they cannot be answered
+ * -- the record they name is not there to be written -- and they gathered on
+ * the surface that lists what is waiting, under a bare id, offering to accept
+ * a proposal into a record that no longer exists.
+ */
 const RECORDS = {
-  character: { table: 'characters', name: 'name', pictures: ['character'], them: 'them' },
-  place: { table: 'locations', name: 'name', pictures: ['location'] },
-  event: { table: 'timeline_events', name: 'title', pictures: ['event'] },
-  society: { table: 'factions', name: 'name', pictures: ['faction_crest'] },
-  creature: { table: 'bestiary', name: 'name', pictures: ['creature'] },
-  technology: { table: 'technologies', name: 'name', pictures: ['technology'] },
-  arc: { table: 'story_arcs', name: 'title' },
-  act: { table: 'arc_acts', name: 'title', unguarded: true },
-  work: { table: 'derivative_works', name: 'title', unguarded: true },
+  character: { table: 'characters', name: 'name', pictures: ['character'], them: 'them', asked: 'characterId' },
+  place: { table: 'locations', name: 'name', pictures: ['location'], asked: 'locationId' },
+  event: { table: 'timeline_events', name: 'title', pictures: ['event'], asked: 'eventId' },
+  society: { table: 'factions', name: 'name', pictures: ['faction_crest'], asked: 'factionId' },
+  creature: { table: 'bestiary', name: 'name', pictures: ['creature'], asked: 'creatureId' },
+  technology: { table: 'technologies', name: 'name', pictures: ['technology'], asked: 'technologyId' },
+  arc: { table: 'story_arcs', name: 'title', asked: 'arcId' },
+  act: { table: 'arc_acts', name: 'title', unguarded: true, asked: 'actId' },
+  work: { table: 'derivative_works', name: 'title', unguarded: true, asked: 'workId' },
   picture: { table: 'media_assets', name: 'title', unguarded: true },
 };
 
@@ -438,13 +445,23 @@ export async function remove(kind, id, { pictures = false, tidy = false } = {}) 
         id, spec.pictures,
       );
     }
+    // What was asked about it, refused rather than left waiting: nothing can
+    // answer a request about a record that is gone.
+    let asksRefused = 0;
+    if (spec.asked) {
+      asksRefused = (await q.run(`
+        UPDATE generated_drafts SET status = 'rejected', updated_at = now()
+        WHERE project_id = ? AND status = 'generated' AND payload->>'${spec.asked}' = ?
+      `, projectId, id)).changes ?? 0;
+    }
+
     await q.run(`DELETE FROM ${spec.table} WHERE id = ?`, id);
 
     if (kind === 'act') {
       await q.run('UPDATE arc_acts SET act_number = act_number - 1 WHERE arc_id = ? AND act_number > ?',
         row.arcId, row.actNumber);
     }
-    return { status: 200, name: row.name, picturesDeleted };
+    return { status: 200, name: row.name, picturesDeleted, asksRefused };
   });
 
   // Asked only once the delete has happened: a request to write a thing out
