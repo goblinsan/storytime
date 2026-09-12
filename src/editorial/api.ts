@@ -1007,6 +1007,22 @@ export const editorialApi = {
     ) as Promise<CanonRow>;
   },
 
+  /**
+   * Say who a work bills, and in what order. The whole cast in one write: a
+   * running order is a whole, and merging would leave somebody taken out of
+   * the work still billed in it.
+   */
+  async setWorkCast(
+    workId: string,
+    cast: Array<{ characterId: string; billing: number; importance?: string | null }>,
+    signal?: AbortSignal,
+  ): Promise<WorkCastMember[]> {
+    return (await request<WorkCastMember[]>(
+      'PUT', `/derivatives/${encodeURIComponent(workId)}/cast`,
+      { signal, body: { cast, source: 'authored' } },
+    )) ?? [];
+  },
+
   /** The cast of one work, in billing order. */
   async listWorkCast(workId: string, signal?: AbortSignal): Promise<WorkCastMember[]> {
     return (await request<WorkCastMember[]>(

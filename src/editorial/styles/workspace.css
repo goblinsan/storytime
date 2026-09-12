@@ -6143,3 +6143,10 @@
   gap: var(--editorial-space-2, 0.5rem);
   margin: var(--editorial-space-2, 0.5rem) 0 0;
 }
+
+/* Where a person stands in the work being read through: billed in it, and
+   where in the running order. Separate from how the universe records them. */
+.editorial-record__billing {
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #57534e);
+}

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   editorialApi, type CanonRow, type DerivativeWork, type Lineage, type LineageMember,
-  type MediaAsset,
+  type MediaAsset, type WorkCastMember,
 } from '../api';
 import type { CanonRequest } from '../api';
 import { CollaborateButton, IllustrateButton, RecordFields } from '../components/RecordFields';
@@ -250,7 +250,7 @@ function Portrait({ assets, of }: { assets: MediaAsset[]; of: string }) {
 /** The record: everything known about one person, in one place. */
 function Record({
   person, ties, plates, term, house, nameRef, onChoose, onSaved,
-  universeId, requests, onAsked, onDeleted, onSaid,
+  universeId, requests, onAsked, onDeleted, onSaid, work, billed, onBilled,
 }: {
   person: CanonRow; ties: Tie[]; plates: MediaAsset[]; term: string;
   house: string; nameRef?: React.Ref<HTMLHeadingElement>; onChoose: (id: string) => void;
@@ -258,6 +258,11 @@ function Record({
   universeId: string; requests: CanonRequest[]; onAsked: () => void;
   onDeleted: () => void;
   onSaid: (s: string) => void;
+  /** The work being read through, when one is selected. */
+  work: { id: string; title: string } | null;
+  /** Who that work bills, in order. */
+  billed: WorkCastMember[];
+  onBilled: () => void;
 }) {
   const years = lifespan(person);
   /** Fields with a request already out, so the same thing is not asked twice. */
@@ -347,12 +352,57 @@ function Record({
               </p>
             )}
 
-            {/* Which cast this person is in. It decides what the tab shows, so
-                a character made from a conversation -- supporting, as every
-                new character is -- was nowhere to be seen on a tab that opens
-                on the principals. */}
+            {/* Two different questions, and conflating them is what made
+                "principal" useless: how this person is recorded in the
+                universe, and whether the work you are reading through bills
+                them. A graphic novel's lead can be a minor figure elsewhere. */}
+            {work && (
+              <p className="editorial-record__tier">
+                <span className="editorial-form-label">{`In ${work.title}`}</span>
+                {billed.some((m) => String(m.characterId) === String(person.id)) ? (
+                  <>
+                    <span className="editorial-record__billing">
+                      {`billed ${billed.findIndex((m) => String(m.characterId) === String(person.id)) + 1} of ${billed.length}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="editorial-link editorial-link--discard"
+                      onClick={async () => {
+                        const kept = billed.filter((m) => String(m.characterId) !== String(person.id));
+                        await editorialApi.setWorkCast(work.id, kept.map((m, i) => ({
+                          characterId: String(m.characterId), billing: i + 1, importance: m.workImportance,
+                        })));
+                        onSaid(`${text(person, 'name')} is no longer billed in ${work.title}.`);
+                        onBilled();
+                      }}
+                    >
+                      Take out of the cast
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="editorial-link"
+                    onClick={async () => {
+                      const kept = billed.map((m, i) => ({
+                        characterId: String(m.characterId), billing: i + 1, importance: m.workImportance,
+                      }));
+                      await editorialApi.setWorkCast(work.id, [
+                        ...kept,
+                        { characterId: String(person.id), billing: kept.length + 1, importance: null },
+                      ]);
+                      onSaid(`${text(person, 'name')} is billed in ${work.title}.`);
+                      onBilled();
+                    }}
+                  >
+                    Bill this person in it
+                  </button>
+                )}
+              </p>
+            )}
+
             <p className="editorial-record__tier">
-              <span className="editorial-form-label">In the cast as</span>
+              <span className="editorial-form-label">In the universe</span>
               <span className="editorial-cast-tiers__group" role="group" aria-label="Which cast this person is in">
                 {TIERS.map((t) => (
                   <button
@@ -1561,6 +1611,9 @@ export default function Characters() {
                   house={houseOf.get(String(chosen.id))?.name ?? ''}
                   nameRef={recordRef}
                   onChoose={choose}
+                  work={activeWork ? { id: activeWork.id, title: activeWork.title } : null}
+                  billed={billing.data ?? []}
+                  onBilled={() => { billing.retry(); cast.retry(); }}
                   onSaved={refreshRecord}
                   onDeleted={() => { cast.retry(); update({ who: null }); }}
                   onSaid={setSaid}
