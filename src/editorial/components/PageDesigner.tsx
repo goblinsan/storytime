@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
-import { clamp, designFor, framesFor, layoutFrames, LAYOUTS, PAGE_FORMATS, type PageDesign, type PanelFrame } from '../pageDesign';
+import { clamp, designFor, framesFor, layoutFrames, LAYOUTS, PAGE_FORMATS, type PageDesign, type PanelFrame, type TextPlacement } from '../pageDesign';
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
@@ -21,7 +21,14 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const canvas = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ startX: number; startY: number; id: string; resize: boolean; frame: PanelFrame; before: PageDesign; width: number; height: number } | null>(null);
+  const gesture = useRef<{
+    startX: number; startY: number; id: string; resize: boolean; frame: PanelFrame; before: PageDesign;
+    /** The pixels one whole turn of the gesture is measured against: the canvas
+     *  for a frame, the panel itself for a word inside it. */
+    width: number; height: number;
+    /** Set when a caption, balloon or sound is being dragged rather than a frame. */
+    textId?: string; at?: TextPlacement; limit?: { width: number; height: number }; el?: HTMLElement;
+  } | null>(null);
   const dirty = JSON.stringify(design) !== saved;
   const frames = framesFor(page.panels, design);
   const panel = page.panels.find((p) => p.id === selected);
@@ -77,19 +84,71 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     const rect = canvas.current.getBoundingClientRect();
     gesture.current = { startX: e.clientX, startY: e.clientY, id, resize, frame: frames[id], before: design, width: rect.width, height: rect.height };
   };
+  /**
+   * Where a word sits and how much room it takes, both as a share of its panel.
+   *
+   * Read from the page rather than from the design, because a word that has
+   * never been dragged has no stored place: it is wherever the automatic
+   * lettering put it, and a first drag has to start from there or the box
+   * jumps to the corner before it moves.
+   */
+  const boxIn = (el: HTMLElement, id: string, textId: string) => {
+    const frameEl = el.closest('.page-canvas__frame');
+    if (!frameEl) return null;
+    const panelRect = frameEl.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    if (!panelRect.width || !panelRect.height) return null;
+    return {
+      panel: panelRect,
+      at: frames[id].text?.[textId]
+        ?? { x: (box.left - panelRect.left) / panelRect.width * 100, y: (box.top - panelRect.top) / panelRect.height * 100 },
+      limit: { width: box.width / panelRect.width * 100, height: box.height / panelRect.height * 100 },
+    };
+  };
+  /** The frame with one word moved, leaving every other word where it was. */
+  const withText = (f: PanelFrame, textId: string, at: TextPlacement): PanelFrame =>
+    ({ ...f, text: { ...f.text, [textId]: at } });
+  const placeText = (at: TextPlacement, limit: { width: number; height: number }, dx: number, dy: number) => ({
+    x: clamp(at.x + dx, 0, Math.max(0, 100 - limit.width)),
+    y: clamp(at.y + dy, 0, Math.max(0, 100 - limit.height)),
+  });
+  const startText = (e: PointerEvent<HTMLElement>, id: string, textId: string) => {
+    if (saving || busy || e.button !== 0) return;
+    const measured = boxIn(e.currentTarget, id, textId);
+    if (!measured) return;
+    // Stopped here, or the panel underneath takes the same drag and the frame
+    // moves along with the word.
+    e.preventDefault(); e.stopPropagation();
+    e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId);
+    setSelected(id); setTab('panel');
+    gesture.current = { startX: e.clientX, startY: e.clientY, id, resize: false, frame: frames[id], before: design,
+      width: measured.panel.width, height: measured.panel.height, textId, at: measured.at, limit: measured.limit,
+      el: e.currentTarget };
+  };
   const move = (e: PointerEvent) => {
     const g = gesture.current;
     if (!g) return;
     const dx = Math.round((e.clientX - g.startX) / g.width * 200) / 2;
     const dy = Math.round((e.clientY - g.startY) / g.height * 200) / 2;
     const f = g.frame;
-    const next = g.resize ? { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }
-      : { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) };
+    const next = g.textId ? withText(f, g.textId, placeText(g.at!, g.limit!, dx, dy))
+      : g.resize ? { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }
+        : { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) };
     setDesign({ ...g.before, frames: { ...framesFor(page.panels, g.before), [g.id]: next } });
   };
   const finish = (cancel = false) => {
     const g = gesture.current;
     if (!g) return;
+    // A word is measured as it stood when the drag began, and a box that leaves
+    // the automatic column can come to rest a little taller or wider than that.
+    // So it is held inside its panel once more against the size it actually is.
+    if (!cancel && g.textId && g.el) {
+      const measured = boxIn(g.el, g.id, g.textId);
+      const held = measured && placeText(measured.at, measured.limit, 0, 0);
+      if (measured && held && (held.x !== measured.at.x || held.y !== measured.at.y)) {
+        setDesign((d) => ({ ...d, frames: { ...framesFor(page.panels, d), [g.id]: withText(framesFor(page.panels, d)[g.id], g.textId!, held) } }));
+      }
+    }
     if (cancel) setDesign(g.before);
     else if (JSON.stringify(design) !== JSON.stringify(g.before)) {
       setPast((items) => [...items.slice(-49), g.before]); setFuture([]);
@@ -106,6 +165,18 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     patch({ frames: { ...frames, [id]: resize
       ? { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }
       : { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) } } });
+  };
+  const keyMoveText = (e: KeyboardEvent<HTMLElement>, id: string, textId: string) => {
+    if (saving || busy || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    const measured = boxIn(e.currentTarget, id, textId);
+    if (!measured) return;
+    // Without this the panel under the word takes the same key and both move.
+    e.preventDefault(); e.stopPropagation();
+    setSelected(id); setTab('panel');
+    const step = e.shiftKey ? 5 : 0.5;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    patch({ frames: { ...frames, [id]: withText(frames[id], textId, placeText(measured.at, measured.limit, dx, dy)) } });
   };
   const select = (id: string) => { setSelected(id); setTab('panel'); };
   return <section className={`page-designer${preview ? ' is-preview' : ''}`} aria-label={`Design page ${page.pageNumber}`}
@@ -126,8 +197,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
         <select aria-label="Page zoom" className="editorial-field__input page-designer__zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))}>
           <option value={75}>75%</option><option value={100}>Fit</option><option value={125}>125%</option><option value={150}>150%</option>
         </select>
-        <button type="button" className="editorial-button editorial-button--secondary" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? 'Back to editing' : 'Preview'}</button>
-        <button type="button" className="editorial-button editorial-button--primary" disabled={!dirty || saving || busy} onClick={() => void save()}>{saving ? 'Saving…' : 'Save layout'}</button>
+        <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? 'Back to editing' : 'Preview'}</button>
+        <button type="button" className="editorial-button" disabled={!dirty || saving || busy} onClick={() => void save()}>{saving ? 'Saving…' : 'Save layout'}</button>
       </div>
     </div>
     <div className="page-designer__body">
@@ -135,9 +206,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
         <div className="page-designer__canvas-wrap" style={{ width: zoom === 100 ? `min(100%, max(280px, calc((100dvh - 320px) * ${PAGE_FORMATS[design.format].ratio})))` : `${zoom * 5.6}px`, maxWidth: zoom <= 100 ? '100%' : undefined }}>
           <PageCanvas page={page} design={design} pictures={pictures} selected={selected} preview={preview}
             onImport={(id, files) => { select(id); if (!busy) void onImport(id, files); }}
-            onSelect={select} onPointerDown={start} onKeyDown={keyMove} canvasRef={canvas} />
+            onSelect={select} onPointerDown={start} onKeyDown={keyMove}
+            onTextPointerDown={startText} onTextKeyDown={keyMoveText} canvasRef={canvas} />
         </div>
-        <p className="page-designer__hint">{preview ? 'Reading preview · Your page, without the editing guides.' : 'Select a panel · Drag to move · Drop or paste an image to add artwork'}</p>
+        <p className="page-designer__hint">{preview ? 'Reading preview · Your page, without the editing guides.' : 'Select a panel · Drag to move · Drag a caption or balloon to place it · Drop or paste an image to add artwork'}</p>
         <p className="page-designer__save-state" role="status">{message || (dirty ? 'Unsaved layout changes' : 'Layout up to date')}</p>
       </div>
       {!preview && <aside className="page-designer__inspector" aria-label="Design controls">
@@ -149,7 +221,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
           {tab === 'page' ? <>
             <div className="page-designer__section"><h2>Set the rhythm.</h2><p>A layout is a starting point. Shape every frame to fit the story.</p>
               <div className="page-designer__presets">{LAYOUTS.map((item) => <button type="button" key={item.id}
-                className={`page-designer__preset${design.preset === item.id ? ' is-selected' : ''}`}
+                className={`editorial-button editorial-button--secondary page-designer__preset${design.preset === item.id ? ' is-selected' : ''}`}
                 aria-pressed={design.preset === item.id} title={item.detail} onClick={() => void preset(item.id, item.count)}>
                 <span className="page-designer__diagram" aria-hidden="true">{layoutFrames(item.count, item.id).map((f, i) => <i key={i} style={{ left: `${f.x}%`, top: `${f.y}%`, width: `${f.width}%`, height: `${f.height}%` }} />)}</span>
                 <strong>{item.name}</strong><small>{page.panels.length ? 'Fits your panels' : `${item.count} panels`}</small>
@@ -166,11 +238,13 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             </div>
             <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>
           </> : panel && frame ? <>
-            <div className="page-designer__section"><h3>Frame composition</h3><p>Arrow keys move a selected frame. Hold Shift for larger steps.</p>
+            <div className="page-designer__section"><h3>Frame composition</h3><p>Arrow keys move a selected frame, and a caption or balloon once it has the focus. Hold Shift for larger steps.</p>
               <div className="page-designer__coordinates">{(['x', 'y', 'width', 'height'] as const).map((key) => <label key={key} className="page-designer__field">{({ x: 'Left', y: 'Top', width: 'Width', height: 'Height' })[key]} %<input type="number" className="editorial-field__input" min={key === 'width' || key === 'height' ? 2 : 0} max={100} step={0.5} value={Math.round(frame[key] * 10) / 10} onChange={(e) => {
                 const n = e.target.valueAsNumber; if (!Number.isFinite(n)) return;
                 setFrame({ [key]: clamp(n, key === 'width' || key === 'height' ? 2 : 0, key === 'x' ? 100 - frame.width : key === 'y' ? 100 - frame.height : 100) });
               }} /></label>)}</div>
+              {Object.keys(frame.text ?? {}).length > 0 && <button type="button" className="editorial-link"
+                onClick={() => setFrame({ text: undefined })}>Return the words to their default places</button>}
               {pictures(panel.id).length > 0 && <><Range label="Artwork horizontal position" value={frame.imageX} max={100} step={1} unit="%" onChange={(imageX) => setFrame({ imageX })} /><Range label="Artwork vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} /></>}
             </div>
             <div className="page-designer__section"><h3>Story & artwork</h3><ul className="page-designer__panel-detail">{renderPanel(panel.id)}</ul></div>

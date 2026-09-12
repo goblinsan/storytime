@@ -189,7 +189,7 @@ function PromptEditor({ initial, revision, onClose, onGenerate }: {
         <p className="panel-prompt__note">This creates a new image from text. The previous image is not sent as an image-to-image reference. Keep its seed to compare prompt changes, or clear it for a new composition.</p>
       </fieldset>
       {error && <p role="alert">{error}</p>}
-      <footer><button type="button" className="editorial-link" disabled={busy} onClick={() => setDraft(initial.settings)}>Reset edits</button><button type="submit" className="editorial-button editorial-button--primary" disabled={busy || !draft.positive.trim()}>{busy ? 'Sending…' : 'Generate with this prompt'}</button></footer>
+      <footer><button type="button" className="editorial-link" disabled={busy} onClick={() => setDraft(initial.settings)}>Reset edits</button><button type="submit" className="editorial-button" disabled={busy || !draft.positive.trim()}>{busy ? 'Sending…' : 'Generate with this prompt'}</button></footer>
     </form>
   </dialog>;
 }

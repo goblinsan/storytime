@@ -1,10 +1,10 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react';
 import type { MediaAsset, WorkPage } from '../api';
 import { transferredFiles } from '../panelImport';
-import { framesFor, PAGE_FORMATS, type PageDesign } from '../pageDesign';
+import { framesFor, letteringOf, LETTERING_NAMES, PAGE_FORMATS, type PageDesign } from '../pageDesign';
 
 export default function PageCanvas({ page, design, pictures, selected, preview = false, miniature = false,
-  onSelect, onPointerDown, onKeyDown, canvasRef, onImport,
+  onSelect, onPointerDown, onKeyDown, onTextPointerDown, onTextKeyDown, canvasRef, onImport,
 }: {
   page: WorkPage; design: PageDesign; pictures: (id: string) => MediaAsset[];
   selected?: string | null; preview?: boolean; miniature?: boolean;
@@ -12,6 +12,9 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
   onSelect?: (id: string) => void;
   onPointerDown?: (e: PointerEvent<HTMLElement>, id: string, resize: boolean) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>, id: string) => void;
+  /** Given, the words can be dragged out of the automatic lettering. */
+  onTextPointerDown?: (e: PointerEvent<HTMLElement>, panelId: string, textId: string) => void;
+  onTextKeyDown?: (e: KeyboardEvent<HTMLElement>, panelId: string, textId: string) => void;
   canvasRef?: Ref<HTMLDivElement>;
 }) {
   const frames = framesFor(page.panels, design);
@@ -22,10 +25,12 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
       {page.panels.map((panel) => {
         const frame = frames[panel.id];
         const art = pictures(panel.id)[0];
+        const movable = Boolean(onTextPointerDown) && !preview && !miniature;
         return <div key={panel.id} className={`page-canvas__slot${selected === panel.id && !preview ? ' is-selected' : ''}`}
           style={{ left: `${frame.x}%`, top: `${frame.y}%`, width: `${frame.width}%`, height: `${frame.height}%`,
             padding: `${design.gutter * ratio / 2}% ${design.gutter / 2}%` }}>
-          <div className="page-canvas__frame" role={onSelect && !preview ? 'button' : undefined}
+          <div className={`page-canvas__frame${selected === panel.id && !preview ? ' is-selected' : ''}`}
+            role={onSelect && !preview ? 'button' : undefined}
             tabIndex={onSelect && !preview ? 0 : undefined}
             aria-label={`Panel ${panel.panelNumber}${panel.framing ? `: ${panel.framing}` : ''}`}
             aria-pressed={onSelect && !preview ? selected === panel.id : undefined}
@@ -45,16 +50,29 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
                 {!miniature && <><strong>{panel.framing || 'An unwritten moment'}</strong>
                   {frame.height >= 24 && <p>{panel.description || 'Select this panel to write the scene and create its artwork.'}</p>}</>}
               </div>}
-            {design.showText && !miniature && <div className="page-canvas__lettering">
-              {panel.caption && <p className="page-canvas__caption">{panel.caption}</p>}
-              {panel.dialogue.map((line, i) => <p className="page-canvas__balloon" key={i}>
-                {line.speaker && <b>{line.speaker}</b>}{line.line}
-              </p>)}
-              {panel.sfx.length > 0 && <p className="page-canvas__sound">{panel.sfx.join(' ')}</p>}
+            {design.showText && !miniature && <div className={`page-canvas__lettering${movable ? ' page-canvas__lettering--movable' : ''}`}>
+              {letteringOf(panel).map((piece) => {
+                const at = frame.text?.[piece.id];
+                return <p key={piece.id}
+                  // A piece that has been dragged is placed; the rest stay in
+                  // the automatic flow, so a page nobody has lettered by hand
+                  // reads exactly as it always did.
+                  className={`page-canvas__${piece.kind}${at ? ' is-placed' : ''}`}
+                  style={at ? { left: `${at.x}%`, top: `${at.y}%` } : undefined}
+                  role={movable ? 'button' : undefined}
+                  tabIndex={movable ? 0 : undefined}
+                  // The words are in the label as well as in the box: making
+                  // them a handle must not take them out of what is read out.
+                  aria-label={movable ? `Move the ${LETTERING_NAMES[piece.kind]}: ${piece.words}` : undefined}
+                  onPointerDown={(e) => onTextPointerDown?.(e, panel.id, piece.id)}
+                  onKeyDown={(e) => onTextKeyDown?.(e, panel.id, piece.id)}>
+                  {piece.speaker && <b>{piece.speaker}</b>}{piece.words}
+                </p>;
+              })}
             </div>}
             {!preview && !miniature && <span className="page-canvas__number">{panel.panelNumber}</span>}
           </div>
-          {!preview && selected === panel.id && <button className="page-canvas__resize" type="button"
+          {!preview && selected === panel.id && <button className="editorial-button page-canvas__resize" type="button"
             aria-label={`Resize panel ${panel.panelNumber}`} title="Drag to resize; use the frame controls for precise sizing"
             onPointerDown={(e) => onPointerDown?.(e, panel.id, true)} onKeyDown={(e) => onKeyDown?.(e, panel.id)} />}
         </div>;

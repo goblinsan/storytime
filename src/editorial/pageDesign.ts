@@ -1,8 +1,49 @@
 import type { WorkPanel } from './api';
 
+/** Where one caption, balloon or sound effect sits, as a share of its panel. */
+export interface TextPlacement { x: number; y: number }
+
 export interface PanelFrame {
   x: number; y: number; width: number; height: number; imageX: number; imageY: number;
+  /**
+   * The words this panel's author has moved by hand, by their piece id.
+   *
+   * Absent means "wherever the automatic lettering puts it", which is what
+   * every panel starts as and what most of them stay. A piece appears here the
+   * moment it is dragged, and leaves again when the words are reset.
+   */
+  text?: Record<string, TextPlacement>;
 }
+
+/** One piece of lettering: a caption, a line of dialogue, or a sound. */
+export interface LetteringPiece {
+  id: string;
+  kind: 'caption' | 'balloon' | 'sound';
+  speaker?: string;
+  words: string;
+}
+
+/**
+ * A panel's words in reading order, each with an id that survives a reload.
+ *
+ * Dialogue is keyed by its place in the line-up rather than by its text, so
+ * rewriting a line keeps where it sits, and re-ordering two lines swaps their
+ * places along with their words.
+ */
+export function letteringOf(panel: Pick<WorkPanel, 'caption' | 'dialogue' | 'sfx'>): LetteringPiece[] {
+  const pieces: LetteringPiece[] = [];
+  if (panel.caption) pieces.push({ id: 'caption', kind: 'caption', words: panel.caption });
+  panel.dialogue.forEach((line, i) => {
+    pieces.push({ id: `line-${i}`, kind: 'balloon', speaker: line.speaker, words: line.line });
+  });
+  if (panel.sfx.length) pieces.push({ id: 'sfx', kind: 'sound', words: panel.sfx.join(' ') });
+  return pieces;
+}
+
+/** What a piece is called when a control has to name it. */
+export const LETTERING_NAMES: Record<LetteringPiece['kind'], string> = {
+  caption: 'caption', balloon: 'balloon', sound: 'sound effect',
+};
 export interface PageDesign {
   preset: 'grid' | 'cinematic' | 'hero' | 'focus';
   format: 'comic' | 'manga' | 'square' | 'landscape';

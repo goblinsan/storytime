@@ -16,6 +16,14 @@ export function validatePageDesign(design) {
       || !number(frame.width, 2, 100) || !number(frame.height, 2, 100)
       || frame.x + frame.width > 100.001 || frame.y + frame.height > 100.001
       || !number(frame.imageX, 0, 100) || !number(frame.imageY, 0, 100)) return 'A panel frame is outside the page.';
+    // Lettering moved by hand. Absent is the ordinary case: the words are
+    // wherever the automatic column puts them.
+    if (frame.text !== undefined) {
+      if (!object(frame.text) || Object.keys(frame.text).length > 64) return 'Invalid lettering.';
+      for (const at of Object.values(frame.text)) {
+        if (!object(at) || !number(at.x, 0, 100) || !number(at.y, 0, 100)) return 'A caption or balloon is outside its panel.';
+      }
+    }
   }
   return null;
 }

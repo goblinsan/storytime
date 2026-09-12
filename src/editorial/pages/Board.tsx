@@ -156,7 +156,7 @@ export default function Board() {
         <nav className="page-studio__rail" aria-label="Chapter pages">
           <div className="page-studio__rail-heading">Pages <span>{pages.length}</span></div>
           {pages.map((page) => <button type="button" key={page.id}
-            className={`page-studio__thumbnail${activePage?.id === page.id ? ' is-selected' : ''}`}
+            className={`editorial-button editorial-button--ghost page-studio__thumbnail${activePage?.id === page.id ? ' is-selected' : ''}`}
             aria-label={`Go to page ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
             onClick={() => { if (page.id !== activePage?.id && leaveDesign()) { setActiveId(page.id); setEditing(null); } }}>
             <PageCanvas page={page} design={designFor(page.design)} pictures={drawnFor} miniature preview />
@@ -187,7 +187,7 @@ export default function Board() {
               onRun={run} universeId={universeId} workId={workId} asked={forPage(activePage.id)}
               askedFor={forPanel} drawnFor={drawnFor} onAsked={asked.retry}
               onChanged={() => { board.retry(); asked.retry(); media.retry(); }} onSaid={setSaid}
-            /></ol> : <div className="page-studio__empty"><span className="page-designer__eyebrow">Your story, frame by frame</span><h1>Start with a blank page.</h1><p>Add your first page, choose a layout, and give every moment room to unfold.</p><button type="button" className="editorial-button editorial-button--primary" disabled={busy} onClick={() => void run(() => editorialApi.addWorkPage(workId), 'Your first page is ready.')}>+ Create first page</button></div>}
+            /></ol> : <div className="page-studio__empty"><span className="page-designer__eyebrow">Your story, frame by frame</span><h1>Start with a blank page.</h1><p>Add your first page, choose a layout, and give every moment room to unfold.</p><button type="button" className="editorial-button" disabled={busy} onClick={() => void run(() => editorialApi.addWorkPage(workId), 'Your first page is ready.')}>+ Create first page</button></div>}
         </main>
       </div>
     </div>

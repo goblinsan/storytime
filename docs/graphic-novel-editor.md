@@ -24,8 +24,14 @@ route validates saved settings and panel geometry; no generated script rewrite i
 needed. Frames use panel IDs, so revising a panel retains its geometry. The API's
 normal startup applies the migration.
 
-Lettering uses automatic caption and dialogue placement inside each frame. This
-editor does not yet provide individual balloon placement or print/PDF export.
+Lettering places captions, balloons, and sound effects automatically inside each
+frame. Drag any of them to place it by hand; it leaves the automatic column and
+keeps the position, held inside its panel. A placed box also moves with the arrow
+keys once it has the focus (Shift for larger steps), and **Return the words to
+their default places** in the panel inspector puts them all back. Placements are
+part of the saved layout and are stored per panel, keyed by the piece: rewriting
+a line of dialogue keeps where it sits. This editor does not yet provide balloon
+tails, resizing, or print/PDF export.
 
 ## Artwork and ComfyUI prompts
 

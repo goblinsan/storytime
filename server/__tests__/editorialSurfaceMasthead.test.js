@@ -64,10 +64,15 @@ describe('one surface masthead', () => {
    * they are the global shell around universes, and the library and the reader
    * in particular are a different kind of page on purpose. Named rather than
    * excluded by a pattern, so adding one is a decision somebody makes here.
+   *
+   * The graphic studio is here for the reader's reason: it is a full-viewport
+   * editor reached from a work, outside the universe shell entirely -- no
+   * sidebar to say which section you are in, and a head that names the chapter
+   * being drawn rather than the universe it belongs to.
    */
   const OUTSIDE_THE_UNIVERSE_NAV = new Set([
-    'Compendium.tsx', 'Dashboard.tsx', 'Library.tsx', 'Reader.tsx', 'Search.tsx',
-    'UniverseCreate.tsx', 'Universes.tsx',
+    'Board.tsx', 'Compendium.tsx', 'Dashboard.tsx', 'Library.tsx', 'Reader.tsx',
+    'Search.tsx', 'UniverseCreate.tsx', 'Universes.tsx',
   ]);
 
   it('titles the universe rather than itself', () => {

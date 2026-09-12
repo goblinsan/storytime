@@ -136,6 +136,20 @@ describe('the pages of a chapter, and the panels on them', () => {
       .send({ design: { ...design, frames: { foreignPanel: frame } } })).status).toBe(400);
   });
 
+  it('keeps words moved out of the automatic lettering, and refuses ones outside their panel', async () => {
+    const [page] = await pagesOf(chapterId);
+    const frame = { x: 5, y: 10, width: 90, height: 80, imageX: 25, imageY: 70 };
+    const lettered = { preset: 'hero', format: 'comic', paper: 'ivory', gutter: 2, margin: 5, border: 1.5, showText: true,
+      frames: { [page.panels[0].id]: { ...frame, text: { caption: { x: 12.5, y: 4 }, 'line-0': { x: 40, y: 71.5 } } } } };
+    expect((await request(app).patch(`/api/derivatives/pages/${page.id}`).send({ design: lettered })).status).toBe(200);
+    expect((await pagesOf(chapterId))[0].design).toEqual(lettered);
+    expect((await request(app).patch(`/api/derivatives/pages/${page.id}`).send({
+      design: { ...lettered, frames: { [page.panels[0].id]: { ...frame, text: { caption: { x: 0, y: 140 } } } } },
+    })).status).toBe(400);
+    // The words stay where they were put when a later save says nothing of them.
+    expect((await pagesOf(chapterId))[0].design).toEqual(lettered);
+  });
+
   it('has no pages for a chapter written as prose', async () => {
     const work = await request(app).post('/api/derivatives').send({
       projectId: universeId, type: 'story', title: 'A story',

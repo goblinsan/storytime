@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DESIGN, framesFor, layoutFrames } from '../../src/editorial/pageDesign';
+import { DEFAULT_DESIGN, framesFor, layoutFrames, letteringOf } from '../../src/editorial/pageDesign';
 import { validatePageDesign } from '../pageDesign.js';
 
 describe('page composition', () => {
@@ -37,5 +37,43 @@ describe('page composition', () => {
       { ...DEFAULT_DESIGN, frames: { a: null } }, { ...DEFAULT_DESIGN, gutter: Infinity }]) {
       expect(validatePageDesign(patch)).toBeTypeOf('string');
     }
+  });
+
+  describe('the words inside a panel', () => {
+    const panel = {
+      caption: 'Slipway 9.',
+      dialogue: [{ speaker: 'MALAKOR', line: 'Better a rumor.' }, { speaker: '', line: 'Quiet now.' }],
+      sfx: ['THKT'],
+    };
+
+    it('gives every piece an id that survives a rewrite of its words', () => {
+      const pieces = letteringOf(panel);
+      expect(pieces.map((p) => p.id)).toEqual(['caption', 'line-0', 'line-1', 'sfx']);
+      expect(pieces.map((p) => p.kind)).toEqual(['caption', 'balloon', 'balloon', 'sound']);
+      // The place a line sits belongs to the line-up, not to the words, so
+      // rewriting a line keeps the box where the author put it.
+      const rewritten = letteringOf({ ...panel, dialogue: [{ speaker: 'MALAKOR', line: 'Something else.' }, panel.dialogue[1]] });
+      expect(rewritten[1].id).toBe('line-0');
+      expect(rewritten[1].words).toBe('Something else.');
+    });
+
+    it('leaves out what a panel does not have', () => {
+      expect(letteringOf({ caption: '', dialogue: [], sfx: [] })).toEqual([]);
+      expect(letteringOf({ ...panel, caption: '' }).map((p) => p.id)).toEqual(['line-0', 'line-1', 'sfx']);
+    });
+
+    it('accepts placements inside the panel and refuses the rest', () => {
+      const framed = (text: unknown) => ({
+        ...DEFAULT_DESIGN,
+        frames: { a: { x: 0, y: 0, width: 50, height: 50, imageX: 50, imageY: 50, text } },
+      });
+      expect(validatePageDesign(framed({ caption: { x: 0, y: 0 }, 'line-0': { x: 62.5, y: 88 } }))).toBeNull();
+      expect(validatePageDesign(framed(undefined))).toBeNull();
+      for (const bad of [null, 'caption', { caption: null }, { caption: { x: -1, y: 0 } },
+        { caption: { x: 0, y: 101 } }, { caption: { x: 0 } }, { caption: { x: NaN, y: 0 } },
+        Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`line-${i}`, { x: 0, y: 0 }]))]) {
+        expect(validatePageDesign(framed(bad)), JSON.stringify(bad)?.slice(0, 40)).toBeTypeOf('string');
+      }
+    });
   });
 });
