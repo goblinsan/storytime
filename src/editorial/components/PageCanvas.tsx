@@ -1,7 +1,7 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react';
 import type { MediaAsset, WorkPage } from '../api';
 import { transferredFiles } from '../panelImport';
-import { framesFor, letteringOf, LETTERING_NAMES, PAGE_FORMATS, type PageDesign } from '../pageDesign';
+import { artworkStyle, framesFor, letteringOf, LETTERING_NAMES, PAGE_FORMATS, type PageDesign } from '../pageDesign';
 
 export default function PageCanvas({ page, design, pictures, selected, preview = false, miniature = false,
   onSelect, onPointerDown, onKeyDown, onTextPointerDown, onTextKeyDown, canvasRef, onImport,
@@ -12,9 +12,9 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
   onSelect?: (id: string) => void;
   onPointerDown?: (e: PointerEvent<HTMLElement>, id: string, resize: boolean) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>, id: string) => void;
-  /** Given, the words can be dragged out of the automatic lettering. */
-  onTextPointerDown?: (e: PointerEvent<HTMLElement>, panelId: string, textId: string) => void;
-  onTextKeyDown?: (e: KeyboardEvent<HTMLElement>, panelId: string, textId: string) => void;
+  /** Given, the words can be dragged out of the automatic lettering and resized. */
+  onTextPointerDown?: (e: PointerEvent<HTMLElement>, panelId: string, textId: string, resize: boolean) => void;
+  onTextKeyDown?: (e: KeyboardEvent<HTMLElement>, panelId: string, textId: string, resize: boolean) => void;
   canvasRef?: Ref<HTMLDivElement>;
 }) {
   const frames = framesFor(page.panels, design);
@@ -44,7 +44,7 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
               else onKeyDown?.(e, panel.id);
             }}>
             {art ? <img src={art.url} alt={miniature ? '' : panel.description} draggable={false}
-              style={{ objectPosition: `${frame.imageX}% ${frame.imageY}%` }} /> :
+              style={artworkStyle(frame)} /> :
               <div className="page-canvas__placeholder">
                 <span className="page-canvas__ghost-number">{String(panel.panelNumber).padStart(2, '0')}</span>
                 {!miniature && <><strong>{panel.framing || 'An unwritten moment'}</strong>
@@ -58,15 +58,21 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
                   // the automatic flow, so a page nobody has lettered by hand
                   // reads exactly as it always did.
                   className={`page-canvas__${piece.kind}${at ? ' is-placed' : ''}`}
-                  style={at ? { left: `${at.x}%`, top: `${at.y}%` } : undefined}
+                  style={at ? { left: `${at.x}%`, top: `${at.y}%`,
+                    ...(at.width === undefined ? {} : { width: `${at.width}%`, maxWidth: 'none' }) } : undefined}
                   role={movable ? 'button' : undefined}
                   tabIndex={movable ? 0 : undefined}
                   // The words are in the label as well as in the box: making
                   // them a handle must not take them out of what is read out.
                   aria-label={movable ? `Move the ${LETTERING_NAMES[piece.kind]}: ${piece.words}` : undefined}
-                  onPointerDown={(e) => onTextPointerDown?.(e, panel.id, piece.id)}
-                  onKeyDown={(e) => onTextKeyDown?.(e, panel.id, piece.id)}>
+                  onPointerDown={(e) => onTextPointerDown?.(e, panel.id, piece.id, false)}
+                  onKeyDown={(e) => onTextKeyDown?.(e, panel.id, piece.id, false)}>
                   {piece.speaker && <b>{piece.speaker}</b>}{piece.words}
+                  {movable && <button type="button" className="editorial-button page-canvas__text-resize"
+                    aria-label={`Narrow or widen the ${LETTERING_NAMES[piece.kind]} of panel ${panel.panelNumber}`}
+                    title="Drag to set how wide the words run"
+                    onPointerDown={(e) => onTextPointerDown?.(e, panel.id, piece.id, true)}
+                    onKeyDown={(e) => onTextKeyDown?.(e, panel.id, piece.id, true)} />}
                 </p>;
               })}
             </div>}

@@ -148,6 +148,16 @@ describe('the pages of a chapter, and the panels on them', () => {
     })).status).toBe(400);
     // The words stay where they were put when a later save says nothing of them.
     expect((await pagesOf(chapterId))[0].design).toEqual(lettered);
+
+    const sized = { ...lettered, frames: { [page.panels[0].id]: { ...frame, imageScale: 180,
+      text: { caption: { x: 12.5, y: 4, width: 62.5 } } } } };
+    expect((await request(app).patch(`/api/derivatives/pages/${page.id}`).send({ design: sized })).status).toBe(200);
+    expect((await pagesOf(chapterId))[0].design).toEqual(sized);
+    for (const bad of [{ ...frame, imageScale: 900 }, { ...frame, text: { caption: { x: 80, y: 4, width: 40 } } }]) {
+      expect((await request(app).patch(`/api/derivatives/pages/${page.id}`)
+        .send({ design: { ...sized, frames: { [page.panels[0].id]: bad } } })).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await pagesOf(chapterId))[0].design).toEqual(sized);
   });
 
   it('has no pages for a chapter written as prose', async () => {

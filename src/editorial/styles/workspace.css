@@ -6275,7 +6275,13 @@
    the flow is placed against the whole panel: an absolute child measures from
    the padding box, and the automatic column still keeps its 5% margin. */
 .page-canvas__lettering { position: absolute; inset: 0; z-index: 1; padding: 5%; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 3%; pointer-events: none; overflow: hidden; }
-.page-canvas__lettering--movable > * { pointer-events: auto; cursor: grab; touch-action: none; }
+.page-canvas__lettering--movable > * { position: relative; pointer-events: auto; cursor: grab; touch-action: none; }
+/* The width handle, on the corner of the box it sizes. Shown on hover or focus
+   so a page being read back is not covered in editing furniture. */
+.editorial-app .page-canvas__text-resize { position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; min-height: 0; padding: 0; border: 1px solid #faf6ec; border-radius: 0; background: var(--editorial-accent-primary); cursor: ew-resize; touch-action: none; opacity: 0; }
+.page-canvas__lettering--movable > *:hover > .page-canvas__text-resize,
+.page-canvas__lettering--movable > *:focus-visible > .page-canvas__text-resize,
+.editorial-app .page-canvas__text-resize:focus-visible { opacity: 1; }
 .page-canvas__lettering--movable > *:active { cursor: grabbing; }
 .page-canvas__lettering--movable > *:focus-visible { outline: 2px solid var(--editorial-border-focus); outline-offset: 2px; }
 /* Placed by hand: out of the column, and clear of whatever it was aligned to.

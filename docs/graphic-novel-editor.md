@@ -28,10 +28,16 @@ Lettering places captions, balloons, and sound effects automatically inside each
 frame. Drag any of them to place it by hand; it leaves the automatic column and
 keeps the position, held inside its panel. A placed box also moves with the arrow
 keys once it has the focus (Shift for larger steps), and **Return the words to
-their default places** in the panel inspector puts them all back. Placements are
-part of the saved layout and are stored per panel, keyed by the piece: rewriting
-a line of dialogue keeps where it sits. This editor does not yet provide balloon
-tails, resizing, or print/PDF export.
+their default places** in the panel inspector puts them all back. Drag the corner
+handle of a box to set how wide the words run; height follows the words, and the
+box is held inside its panel. Placements are part of the saved layout and are
+stored per panel, keyed by the piece: rewriting a line of dialogue keeps where it
+sits. This editor does not yet provide balloon tails or print/PDF export.
+
+**Artwork scale** in the panel inspector draws a panel's picture from 50% to
+400%. The art is scaled around the point the position sliders choose, so
+enlarging pushes into the part of the picture you selected rather than into the
+middle. Below 100% the paper shows around the art.
 
 ## Artwork and ComfyUI prompts
 

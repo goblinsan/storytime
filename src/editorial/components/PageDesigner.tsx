@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
-import { clamp, designFor, framesFor, layoutFrames, LAYOUTS, PAGE_FORMATS, type PageDesign, type PanelFrame, type TextPlacement } from '../pageDesign';
+import { clamp, designFor, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, PAGE_FORMATS, type PageDesign, type PanelFrame, type TextPlacement } from '../pageDesign';
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
@@ -98,32 +98,43 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     const panelRect = frameEl.getBoundingClientRect();
     const box = el.getBoundingClientRect();
     if (!panelRect.width || !panelRect.height) return null;
+    const measured = { width: box.width / panelRect.width * 100, height: box.height / panelRect.height * 100 };
+    const stored = frames[id].text?.[textId];
     return {
       panel: panelRect,
-      at: frames[id].text?.[textId]
-        ?? { x: (box.left - panelRect.left) / panelRect.width * 100, y: (box.top - panelRect.top) / panelRect.height * 100 },
-      limit: { width: box.width / panelRect.width * 100, height: box.height / panelRect.height * 100 },
+      at: stored ?? { x: (box.left - panelRect.left) / panelRect.width * 100, y: (box.top - panelRect.top) / panelRect.height * 100 },
+      // Widening starts from the width the box has on the page, whether that
+      // was set here or is simply how far its longest line runs.
+      width: stored?.width ?? measured.width,
+      limit: measured,
     };
   };
   /** The frame with one word moved, leaving every other word where it was. */
   const withText = (f: PanelFrame, textId: string, at: TextPlacement): PanelFrame =>
     ({ ...f, text: { ...f.text, [textId]: at } });
   const placeText = (at: TextPlacement, limit: { width: number; height: number }, dx: number, dy: number) => ({
+    ...at,
     x: clamp(at.x + dx, 0, Math.max(0, 100 - limit.width)),
     y: clamp(at.y + dy, 0, Math.max(0, 100 - limit.height)),
   });
-  const startText = (e: PointerEvent<HTMLElement>, id: string, textId: string) => {
+  /** Widening never pushes the box past the panel's right edge. */
+  const widenText = (at: TextPlacement, dx: number): TextPlacement =>
+    ({ ...at, width: clamp((at.width ?? MIN_TEXT_WIDTH) + dx, MIN_TEXT_WIDTH, 100 - at.x) });
+  const startText = (e: PointerEvent<HTMLElement>, id: string, textId: string, resize: boolean) => {
     if (saving || busy || e.button !== 0) return;
-    const measured = boxIn(e.currentTarget, id, textId);
+    // The width handle sits inside the box it sizes, so it is the box that has
+    // to be measured, not the handle.
+    const measured = boxIn(resize ? e.currentTarget.parentElement as HTMLElement : e.currentTarget, id, textId);
     if (!measured) return;
     // Stopped here, or the panel underneath takes the same drag and the frame
     // moves along with the word.
     e.preventDefault(); e.stopPropagation();
     e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId);
     setSelected(id); setTab('panel');
-    gesture.current = { startX: e.clientX, startY: e.clientY, id, resize: false, frame: frames[id], before: design,
-      width: measured.panel.width, height: measured.panel.height, textId, at: measured.at, limit: measured.limit,
-      el: e.currentTarget };
+    gesture.current = { startX: e.clientX, startY: e.clientY, id, resize, frame: frames[id], before: design,
+      width: measured.panel.width, height: measured.panel.height, textId,
+      at: { ...measured.at, width: measured.width }, limit: measured.limit,
+      el: resize ? e.currentTarget.parentElement as HTMLElement : e.currentTarget };
   };
   const move = (e: PointerEvent) => {
     const g = gesture.current;
@@ -131,7 +142,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     const dx = Math.round((e.clientX - g.startX) / g.width * 200) / 2;
     const dy = Math.round((e.clientY - g.startY) / g.height * 200) / 2;
     const f = g.frame;
-    const next = g.textId ? withText(f, g.textId, placeText(g.at!, g.limit!, dx, dy))
+    const next = g.textId
+      ? withText(f, g.textId, g.resize ? widenText(g.at!, dx) : placeText(g.at!, g.limit!, dx, dy))
       : g.resize ? { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }
         : { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) };
     setDesign({ ...g.before, frames: { ...framesFor(page.panels, g.before), [g.id]: next } });
@@ -166,9 +178,9 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
       ? { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }
       : { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) } } });
   };
-  const keyMoveText = (e: KeyboardEvent<HTMLElement>, id: string, textId: string) => {
+  const keyMoveText = (e: KeyboardEvent<HTMLElement>, id: string, textId: string, resize: boolean) => {
     if (saving || busy || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    const measured = boxIn(e.currentTarget, id, textId);
+    const measured = boxIn(resize ? e.currentTarget.parentElement as HTMLElement : e.currentTarget, id, textId);
     if (!measured) return;
     // Without this the panel under the word takes the same key and both move.
     e.preventDefault(); e.stopPropagation();
@@ -176,7 +188,9 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     const step = e.shiftKey ? 5 : 0.5;
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-    patch({ frames: { ...frames, [id]: withText(frames[id], textId, placeText(measured.at, measured.limit, dx, dy)) } });
+    const at = { ...measured.at, width: measured.width };
+    patch({ frames: { ...frames, [id]: withText(frames[id], textId,
+      resize ? widenText(at, dx) : placeText(at, measured.limit, dx, dy)) } });
   };
   const select = (id: string) => { setSelected(id); setTab('panel'); };
   return <section className={`page-designer${preview ? ' is-preview' : ''}`} aria-label={`Design page ${page.pageNumber}`}
@@ -209,7 +223,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             onSelect={select} onPointerDown={start} onKeyDown={keyMove}
             onTextPointerDown={startText} onTextKeyDown={keyMoveText} canvasRef={canvas} />
         </div>
-        <p className="page-designer__hint">{preview ? 'Reading preview · Your page, without the editing guides.' : 'Select a panel · Drag to move · Drag a caption or balloon to place it · Drop or paste an image to add artwork'}</p>
+        <p className="page-designer__hint">{preview ? 'Reading preview · Your page, without the editing guides.' : 'Select a panel · Drag to move · Drag a caption or balloon to place it, its corner to set how wide it runs · Drop or paste an image to add artwork'}</p>
         <p className="page-designer__save-state" role="status">{message || (dirty ? 'Unsaved layout changes' : 'Layout up to date')}</p>
       </div>
       {!preview && <aside className="page-designer__inspector" aria-label="Design controls">
@@ -245,7 +259,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               }} /></label>)}</div>
               {Object.keys(frame.text ?? {}).length > 0 && <button type="button" className="editorial-link"
                 onClick={() => setFrame({ text: undefined })}>Return the words to their default places</button>}
-              {pictures(panel.id).length > 0 && <><Range label="Artwork horizontal position" value={frame.imageX} max={100} step={1} unit="%" onChange={(imageX) => setFrame({ imageX })} /><Range label="Artwork vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} /></>}
+              {pictures(panel.id).length > 0 && <><Range label="Artwork horizontal position" value={frame.imageX} max={100} step={1} unit="%" onChange={(imageX) => setFrame({ imageX })} /><Range label="Artwork vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} /><Range label="Artwork scale" value={frame.imageScale ?? IMAGE_SCALE.default} min={IMAGE_SCALE.min} max={IMAGE_SCALE.max} step={5} unit="%" onChange={(imageScale) => setFrame({ imageScale })} /></>}
             </div>
             <div className="page-designer__section"><h3>Story & artwork</h3><ul className="page-designer__panel-detail">{renderPanel(panel.id)}</ul></div>
           </> : <div className="page-designer__section"><h2>Every frame matters.</h2><p>Select a panel on the page to shape its frame, edit its words, or create its artwork.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>}
@@ -254,6 +268,6 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     </div>
   </section>;
 }
-function Range({ label, value, max, step, unit, onChange }: { label: string; value: number; max: number; step: number; unit: string; onChange: (n: number) => void }) {
-  return <label className="page-designer__range"><span>{label}<output>{value}{unit}</output></span><input aria-label={label} type="range" min={0} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>;
+function Range({ label, value, min = 0, max, step, unit, onChange }: { label: string; value: number; min?: number; max: number; step: number; unit: string; onChange: (n: number) => void }) {
+  return <label className="page-designer__range"><span>{label}<output>{value}{unit}</output></span><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>;
 }

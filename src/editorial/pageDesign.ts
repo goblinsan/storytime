@@ -1,10 +1,26 @@
 import type { WorkPanel } from './api';
 
-/** Where one caption, balloon or sound effect sits, as a share of its panel. */
-export interface TextPlacement { x: number; y: number }
+/**
+ * Where one caption, balloon or sound effect sits, as a share of its panel.
+ *
+ * `width` is the box the words are given; without it the box is as wide as its
+ * longest line, up to the panel. Height is never stored: a box is as tall as
+ * the words inside it, and a stored height would have to be right again every
+ * time the script changed.
+ */
+export interface TextPlacement { x: number; y: number; width?: number }
 
 export interface PanelFrame {
   x: number; y: number; width: number; height: number; imageX: number; imageY: number;
+  /**
+   * How large the artwork is drawn inside the frame, as a percentage.
+   *
+   * 100 is the frame filled edge to edge, which is what every panel has until
+   * somebody changes it. Above that the art is enlarged around the point the
+   * position sliders choose, so a face can be pushed to fill a close-up;
+   * below it the art is inset and the paper shows around it.
+   */
+  imageScale?: number;
   /**
    * The words this panel's author has moved by hand, by their piece id.
    *
@@ -68,6 +84,21 @@ export const LAYOUTS = [
   { id: 'focus', name: 'Big finish', detail: 'Build toward the last moment', count: 4 },
 ] as const;
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/** How small a lettering box may be squeezed, and how large the art may be drawn. */
+export const MIN_TEXT_WIDTH = 8;
+export const IMAGE_SCALE = { min: 50, max: 400, default: 100 };
+
+/** How the artwork sits in its frame: where it is centred, and how large. */
+export function artworkStyle(frame: PanelFrame) {
+  const scale = frame.imageScale ?? IMAGE_SCALE.default;
+  const at = `${frame.imageX}% ${frame.imageY}%`;
+  return scale === IMAGE_SCALE.default
+    ? { objectPosition: at }
+    // Scaled about the same point it is positioned by, so enlarging the art
+    // pushes into the part of it the author chose rather than into the middle.
+    : { objectPosition: at, transform: `scale(${scale / 100})`, transformOrigin: at };
+}
 
 /** Every panel receives a slot, including counts beyond a preset's illustration. */
 export function layoutFrames(count: number, preset: PageDesign['preset']): PanelFrame[] {

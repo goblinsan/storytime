@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DESIGN, framesFor, layoutFrames, letteringOf } from '../../src/editorial/pageDesign';
+import { artworkStyle, DEFAULT_DESIGN, framesFor, layoutFrames, letteringOf } from '../../src/editorial/pageDesign';
 import { validatePageDesign } from '../pageDesign.js';
 
 describe('page composition', () => {
@@ -73,6 +73,44 @@ describe('page composition', () => {
         { caption: { x: 0, y: 101 } }, { caption: { x: 0 } }, { caption: { x: NaN, y: 0 } },
         Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`line-${i}`, { x: 0, y: 0 }]))]) {
         expect(validatePageDesign(framed(bad)), JSON.stringify(bad)?.slice(0, 40)).toBeTypeOf('string');
+      }
+    });
+
+    it('accepts a width that fits the panel and refuses one that does not', () => {
+      const framed = (text: unknown) => ({
+        ...DEFAULT_DESIGN,
+        frames: { a: { x: 0, y: 0, width: 50, height: 50, imageX: 50, imageY: 50, text } },
+      });
+      expect(validatePageDesign(framed({ caption: { x: 30, y: 0, width: 70 } }))).toBeNull();
+      // A box is measured against its panel, not against the page: the width is
+      // in the same percentages as the position it starts from.
+      for (const bad of [{ caption: { x: 30, y: 0, width: 70.5 } }, { caption: { x: 0, y: 0, width: 7 } },
+        { caption: { x: 0, y: 0, width: 101 } }, { caption: { x: 0, y: 0, width: '40' } }]) {
+        expect(validatePageDesign(framed(bad)), JSON.stringify(bad)).toBeTypeOf('string');
+      }
+    });
+  });
+
+  describe('the artwork inside a frame', () => {
+    const frame = { x: 0, y: 0, width: 50, height: 50, imageX: 25, imageY: 70 };
+
+    it('draws an unscaled frame with nothing but its position', () => {
+      expect(artworkStyle(frame)).toEqual({ objectPosition: '25% 70%' });
+      expect(artworkStyle({ ...frame, imageScale: 100 })).toEqual({ objectPosition: '25% 70%' });
+    });
+
+    it('scales around the point the position chose, not around the middle', () => {
+      expect(artworkStyle({ ...frame, imageScale: 250 }))
+        .toEqual({ objectPosition: '25% 70%', transform: 'scale(2.5)', transformOrigin: '25% 70%' });
+    });
+
+    it('refuses a scale outside what the controls offer', () => {
+      const scaled = (imageScale: unknown) => ({ ...DEFAULT_DESIGN, frames: { a: { ...frame, imageScale } } });
+      expect(validatePageDesign(scaled(50))).toBeNull();
+      expect(validatePageDesign(scaled(400))).toBeNull();
+      expect(validatePageDesign(scaled(undefined))).toBeNull();
+      for (const bad of [49, 401, '120', NaN, null]) {
+        expect(validatePageDesign(scaled(bad)), String(bad)).toBeTypeOf('string');
       }
     });
   });
