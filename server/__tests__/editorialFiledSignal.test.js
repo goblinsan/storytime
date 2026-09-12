@@ -27,8 +27,22 @@ describe('a thread that files something tells the page', () => {
     expect([...collaborate.matchAll(/announceFiled\(\);/g)].length).toBe(reports);
   });
 
-  it('is listened for by the surface whose records a thread can make', () => {
-    expect(read('src/editorial/pages/Characters.tsx')).toMatch(/useRefreshOnFiled\(/);
+  /**
+   * Every surface that lists proposals, not just the one the bug was found
+   * on: each of these renders a Collaborate that can file something, and each
+   * of them was deaf to it.
+   */
+  it('is listened for by every surface that lists proposals', () => {
+    const deaf = [
+      'Characters', 'Timeline', 'Societies', 'Bestiary', 'Technologies',
+      'Geography', 'Direction', 'UniverseDashboard', 'Board', 'Works', 'Arcs',
+    ].filter((name) => {
+      const src = read(`src/editorial/pages/${name}.tsx`);
+      // A surface either hears the signal, or refreshes because the thread
+      // told it directly through onFiled.
+      return !/useRefreshOnFiled\(/.test(src) && !/onFiled=/.test(src);
+    });
+    expect(deaf, 'these surfaces would not notice a request a thread filed').toEqual([]);
   });
 
   it('hands the record control somewhere to report it', () => {

@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import {
   editorialApi, type CanonRequest, type Creature, type CreatureInDepth,
 } from '../api';
-import { useAsync, useRefreshWhile } from '../useAsync';
+import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import SurfaceMasthead from '../components/SurfaceMasthead';
@@ -233,6 +233,10 @@ export default function Bestiary() {
     [requests.data],
   );
   useRefreshWhile(outstanding, requests.retry);
+  // Polling only looks again while something already fetched is unanswered,
+  // so anything a thread files after that fetch is in neither. The thread
+  // says when it files; this is the page hearing it.
+  useRefreshOnFiled(requests.retry);
 
   const set = useCallback((next: Record<string, string>) => {
     const merged = new URLSearchParams(params);

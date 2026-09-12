@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Collaborate, { type CollaborateAbout } from '../components/Collaborate';
 import { useParams } from 'react-router-dom';
 import { editorialApi, type CanonRequest, type UniverseDirectionResponse } from '../api';
-import { useAsync, useRefreshWhile } from '../useAsync';
+import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import SurfaceMasthead from '../components/SurfaceMasthead';
@@ -555,6 +555,10 @@ export default function Direction() {
   const [askingFor, setAskingFor] = useState<string[]>([]);
   const [askFailed, setAskFailed] = useState<string | null>(null);
   useRefreshWhile((proposals.data ?? []).some((r) => !r.payload?.proposed), proposals.retry);
+  // Polling only looks again while something already fetched is unanswered,
+  // so anything a thread files after that fetch is in neither. The thread
+  // says when it files; this is the page hearing it.
+  useRefreshOnFiled(proposals.retry);
 
   if (loaded.status === 'loading') {
     return <Surface name="direction"><LoadingState label="Reading the direction…" /></Surface>;

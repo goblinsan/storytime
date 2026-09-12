@@ -5,7 +5,7 @@ import { faArrowLeft, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type CanonRequest, type WorkPage, type WorkPanel } from '../api';
 import Collaborate from '../components/Collaborate';
 import Proposal from '../components/Proposal';
-import { useAsync, useRefreshWhile } from '../useAsync';
+import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { formName } from '../workFormats';
 import { themeStyle } from '../themes';
@@ -48,6 +48,10 @@ export default function Board() {
   // While a page is being broken into panels, keep looking: the answer is
   // written by something else and the board has no other way to know.
   useRefreshWhile((asked.data ?? []).some((r) => !r.payload?.proposed), asked.retry);
+  // Polling only looks again while something already fetched is unanswered,
+  // so anything a thread files after that fetch is in neither. The thread
+  // says when it files; this is the page hearing it.
+  useRefreshOnFiled(asked.retry);
   const board = useAsync((signal) => editorialApi.listWorkPages(workId, signal), [workId]);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);

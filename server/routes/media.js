@@ -10,7 +10,7 @@ const KINDS = new Set(['reference', 'generated', 'panel', 'cover', 'map']);
 // something in it. Its subject_id is the project's own id, so the catalogue
 // can be asked the same question about it as about anything else.
 const SUBJECT_TYPES = new Set(['character', 'location', 'item', 'faction_crest',
-  'creature', 'universe', 'event', 'technology']);
+  'creature', 'universe', 'event', 'technology', 'panel']);
 
 function asJson(value, fallback) {
   if (value && typeof value === 'object') return value;
@@ -69,6 +69,9 @@ const SUBJECT_NAMES = {
   creature: ['bestiary', 'name'],
   event: ['timeline_events', 'title'],
   technology: ['technologies', 'name'],
+  // A panel has no name of its own: it is the nth frame of a page, and that
+  // is what a caption under it should say.
+  panel: ['work_panels', 'description'],
   universe: ['stories', 'title'],
 };
 

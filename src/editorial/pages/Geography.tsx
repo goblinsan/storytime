@@ -5,7 +5,7 @@ import {
   editorialApi, type CanonRequest, type MapPin, type PlaceGeography, type PlaceMap,
   type PlacesIndex,
 } from '../api';
-import { useAsync, useRefreshWhile } from '../useAsync';
+import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import MapCanvas from '../components/MapCanvas';
@@ -1684,6 +1684,10 @@ export default function Geography() {
     return rows.some((r) => !r.payload?.proposed);
   }, [requests.data]);
   useRefreshWhile(outstanding, requests.retry);
+  // Polling only looks again while something already fetched is unanswered,
+  // so anything a thread files after that fetch is in neither. The thread
+  // says when it files; this is the page hearing it.
+  useRefreshOnFiled(requests.retry);
 
   const reload = useCallback(() => {
     place.retry();
