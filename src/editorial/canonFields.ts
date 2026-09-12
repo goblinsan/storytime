@@ -41,6 +41,15 @@ export interface FieldSpec {
  * seed wrote the same sentence into both on most records.
  */
 export const CANON_FIELDS: FieldSpec[] = [
+  {
+    key: 'role',
+    label: 'In short',
+    kind: 'prose',
+    // The line under a name in the cast, and beside it on the record: "Refugee
+    // Child & Tinkerer". Every character has one and no record could write it,
+    // because it was the one field the surface never offered.
+    hint: 'A few words, as it reads under their name: what they are in this story.',
+  },
   { key: 'background', label: 'History', kind: 'prose', hint: 'Where they came from and what happened to them.' },
   {
     key: 'description',
@@ -103,7 +112,7 @@ export const gapsIn = (person: CanonRow) => CANON_FIELDS.filter((spec) => isEmpt
  * lets the cast fold them, the same way every other record folds.
  */
 export const CANON_PARTS: Array<{ title: string; keys: string[] }> = [
-  { title: 'Who they are', keys: ['background', 'description', 'appearance'] },
+  { title: 'Who they are', keys: ['role', 'background', 'description', 'appearance'] },
   { title: 'What drives them', keys: ['motivation', 'tendencies', 'traits'] },
   { title: 'What they can do', keys: ['coreSkills', 'specialAbilities', 'notableMoments'] },
 ];

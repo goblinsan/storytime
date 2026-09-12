@@ -7,6 +7,7 @@ import {
 } from '../api';
 import { universeSectionPath } from '../paths';
 import { kindWord, makeRecord, recordPath } from '../makeRecords';
+import { announceFiled } from '../useAsync';
 
 /** What a Collaborate is about: the record, and which of its fields. */
 export interface CollaborateAbout {
@@ -233,6 +234,7 @@ export default function Collaborate({
         } else {
           setSent(result);
           setText('');
+          announceFiled();
           onFiled?.();
         }
       } catch (e) {

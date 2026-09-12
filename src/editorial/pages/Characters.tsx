@@ -8,7 +8,7 @@ import type { CanonRequest } from '../api';
 import { CollaborateButton, IllustrateButton, RecordFields } from '../components/RecordFields';
 import { CANON_FIELDS } from '../canonFields';
 import { buildTies, tieKey, type Tie } from '../ties';
-import { useAsync, useRefreshWhile } from '../useAsync';
+import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import { isProtected, text } from '../canonFields';
@@ -476,6 +476,11 @@ export default function Characters() {
     (canonRequests.data ?? []).some((row) => !row.payload?.proposed),
     canonRequests.retry,
   );
+  // Polling only looks again while something it ALREADY fetched is
+  // unanswered, so a request filed after that fetch -- a character made from
+  // a conversation, and its nine fields -- was in neither the data nor the
+  // poll. A thread that files anything says so, and the list is read again.
+  useRefreshOnFiled(canonRequests.retry);
   /**
    * All of them, not the last one seen. Collaborating on a single section files
    * a request for that section, so a record can have several open at once and

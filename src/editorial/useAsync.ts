@@ -73,6 +73,34 @@ export function useAsync<T>(
  *
  * Stops the moment nothing is outstanding, so a settled page is not polling.
  */
+/**
+ * A Collaborate thread filed something.
+ *
+ * The page that lists proposals cannot poll its way to this: it refreshes
+ * while something it ALREADY fetched is unanswered, and a request filed after
+ * that fetch is in neither the data nor the poll. A record made from a thread
+ * sat empty for as long as somebody was willing to wait, while its nine
+ * proposals arrived somewhere the page never looked again.
+ */
+const FILED = 'editorial:filed';
+
+export const announceFiled = (): void => {
+  try {
+    window.dispatchEvent(new CustomEvent(FILED));
+  } catch {
+    // No window: nothing is listening anyway.
+  }
+};
+
+/** Look again when a thread anywhere on the page files something. */
+export function useRefreshOnFiled(refresh: () => void): void {
+  useEffect(() => {
+    const again = () => refresh();
+    window.addEventListener(FILED, again);
+    return () => window.removeEventListener(FILED, again);
+  }, [refresh]);
+}
+
 export function useRefreshWhile(waiting: boolean, refresh: () => void, everyMs = 4000): void {
   useEffect(() => {
     if (!waiting) return undefined;

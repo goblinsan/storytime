@@ -50,6 +50,10 @@ export function CollaborateButton({
   return (
     <Collaborate
       about={{ kind: 'character', id: personId }}
+      // A thread can make records and file their fields from in here. Without
+      // this the page was never told, and a record made from a conversation
+      // sat empty however long somebody waited.
+      onFiled={onAsked}
       variant={subtle ? 'link' : 'button'}
       label={label}
       disabled={fields.length === 0}

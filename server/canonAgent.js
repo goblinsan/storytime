@@ -24,6 +24,7 @@ export const CANON_REQUEST = 'character_canon_request';
 
 /** What each field is for, in the words the record uses. */
 export const FIELD_NOTES = {
+  role: 'a few words, as they read under the name in a cast list: what this person is in the story -- a job, a standing, a pair of words. Not a sentence',
   background: 'where they came from and what happened to them',
   description: 'how they carry themselves: manner, presence, the impression they leave -- not what they look like, which is `appearance`',
   appearance: 'the physical facts, listed -- build, face, hair, dress, what they carry',
