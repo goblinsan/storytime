@@ -1,3 +1,4 @@
+import type { PageDesign } from './pageDesign';
 import type {
   CanonEntityCounts,
   CanonSearchResult,
@@ -29,7 +30,7 @@ export class EditorialApiError extends Error {
 async function request<T>(
   method: string,
   path: string,
-  { signal, body }: { signal?: AbortSignal; body?: unknown } = {},
+  { signal, body, details = false }: { signal?: AbortSignal; body?: unknown; details?: boolean } = {},
 ): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     method,
@@ -41,7 +42,13 @@ async function request<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-  if (!response.ok) throw new EditorialApiError(response.status, method, path);
+  if (!response.ok) {
+    if (details) {
+      const error = await response.json().catch(() => ({}));
+      if (typeof error.error === 'string') throw new Error(error.error);
+    }
+    throw new EditorialApiError(response.status, method, path);
+  }
 
   const text = await response.text();
   if (!text) return null as T;
@@ -102,6 +109,7 @@ export interface CanonRequest {
     /** Why the agent could not answer. The request is refused when this is set. */
     failed?: { reason: string; at: string };
   };
+  createdAt?: string;
   updatedAt?: string;
 }
 
@@ -634,6 +642,15 @@ export interface WorkInDepth {
 }
 
 /** One panel: what is drawn, and what is heard over it. */
+export interface PanelImageSettings {
+  positive: string; negative: string; width: number; height: number;
+  steps: number; cfg: number; seed: number | null;
+}
+export interface PanelImagePrompt {
+  settings: PanelImageSettings; sourceId: string; sourceLabel: string; model: string;
+  sampler: string; scheduler: string; batch: number;
+}
+
 export interface WorkPanel {
   id: string;
   panelNumber: number;
@@ -647,6 +664,7 @@ export interface WorkPanel {
 
 /** A page of a graphic novel, or a scene of a storyboard. */
 export interface WorkPage {
+  design?: Partial<PageDesign>;
   id: string;
   pageNumber: number;
   /** What the page as a whole is for, when it says so. */
@@ -993,6 +1011,18 @@ export const editorialApi = {
     }) as Promise<CanonRequest>;
   },
 
+  /**
+   * Forget a request and everything recorded on it.
+   *
+   * Turning one down keeps the row: the prompt that produced it is worth
+   * reading again. But a panel gathers every prompt ever tried on it, and a
+   * list nothing can be removed from stops being a history and becomes
+   * clutter. A picture kept from the attempt is untouched.
+   */
+  async forgetCanonRequest(draftId: string, signal?: AbortSignal): Promise<void> {
+    await request<null>('DELETE', `/generated-drafts/${encodeURIComponent(draftId)}`, { signal });
+  },
+
   async resolveCanonRequest(draftId: string, status: 'accepted' | 'rejected', signal?: AbortSignal) {
     return request('PATCH', `/generated-drafts/${encodeURIComponent(draftId)}`, {
       signal, body: { status },
@@ -1215,7 +1245,7 @@ export const editorialApi = {
     projectId: string,
     file: File,
     subject: { type: string; id: string } | null,
-    kind: 'reference' | 'map' = 'reference',
+    kind: 'reference' | 'map' | 'panel' = 'reference',
     signal?: AbortSignal,
   ): Promise<MediaAsset & { stored: boolean; storage: string }> {
     // No title. A filename is not one -- least of all the ones this produces,
@@ -1895,7 +1925,7 @@ export const editorialApi = {
     return request('POST', `/derivatives/surface/${encodeURIComponent(workId)}/pages`, { signal, body: { note } });
   },
 
-  async updateWorkPage(pageId: string, patch: { note?: string; pageNumber?: number }, signal?: AbortSignal) {
+  async updateWorkPage(pageId: string, patch: { note?: string; pageNumber?: number; design?: PageDesign }, signal?: AbortSignal) {
     return request('PATCH', `/derivatives/pages/${encodeURIComponent(pageId)}`, { signal, body: patch });
   },
 
@@ -1987,6 +2017,17 @@ export const editorialApi = {
     }) as Promise<CanonRequest>;
   },
 
+  async getPanelImagePrompt(projectId: string, panelId: string, signal?: AbortSignal): Promise<PanelImagePrompt> {
+    return request('GET', `/derivatives/panels/${encodeURIComponent(panelId)}/image-prompt?projectId=${encodeURIComponent(projectId)}`, { signal, details: true });
+  },
+
+  async generatePanelPicture(projectId: string, panelId: string, imagePrompt: PanelImageSettings, sourceId: string, revisionOf?: string): Promise<CanonRequest> {
+    return request('POST', '/generated-drafts', { details: true, body: {
+      projectId, artifactType: PANEL_IMAGE_REQUEST,
+      payload: { panelId, imagePrompt, sourceId, revisionOf, at: Date.now() },
+    } });
+  },
+
   /** Keep one drawing as the picture of that panel. */
   async keepPanelPicture(
     projectId: string, panelId: string, url: string, title = '', signal?: AbortSignal,
@@ -2003,9 +2044,9 @@ export const editorialApi = {
   /** What has been asked of a part's pages, answered or not. */
   async listPanelRequests(projectId: string, signal?: AbortSignal): Promise<CanonRequest[]> {
     const rows = await request<CanonRequest[]>(
-      'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}&status=generated`, { signal },
+      'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}`, { signal },
     );
-    return (rows ?? []).filter((row) => row.artifactType === WORK_PANELS_REQUEST
+    return (rows ?? []).filter((row) => (row.artifactType === WORK_PANELS_REQUEST && row.status === 'generated')
       || row.artifactType === PANEL_IMAGE_REQUEST);
   },
 

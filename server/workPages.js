@@ -138,7 +138,7 @@ export function parseScript(text) {
  */
 export async function readPages(db, workId) {
   const pages = await db.all(`
-    SELECT id, page_number AS "pageNumber", note FROM work_pages
+    SELECT id, page_number AS "pageNumber", note, design FROM work_pages
     WHERE work_id = ? ORDER BY page_number, created_at
   `, workId);
   if (pages.length) return withPanels(db, pages);
@@ -159,7 +159,7 @@ export async function readPages(db, workId) {
   // Read again rather than returning what was written: the rows are the
   // answer whoever wrote them.
   const adopted = await db.all(`
-    SELECT id, page_number AS "pageNumber", note FROM work_pages
+    SELECT id, page_number AS "pageNumber", note, design FROM work_pages
     WHERE work_id = ? ORDER BY page_number, created_at
   `, workId);
   return withPanels(db, adopted);

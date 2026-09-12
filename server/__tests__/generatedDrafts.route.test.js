@@ -1,4 +1,7 @@
 import { createServer } from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -17,12 +20,20 @@ let app;
 let db;
 let projectId1;
 let projectId2;
+let stubDir;
+let stubCommand;
 
 const draftId1 = 'draft-test-gen-1';
 const draftId2 = 'draft-test-rej-2';
 const draftId3 = 'draft-test-acc-3';
 
 beforeAll(async () => {
+  stubDir = await mkdtemp(path.join(tmpdir(), 'contesora-draft-agent-'));
+  const stubPath = path.join(stubDir, 'answer.cjs');
+  await writeFile(stubPath, `process.stdin.resume();
+process.stdin.on('end', () => console.log(JSON.stringify({ motivation: 'stubbed want', tendencies: 'stubbed tendency' })));
+`);
+  stubCommand = `${process.execPath} ${stubPath}`;
   db = await import('../db.js');
   await db.migrate();
   await db.run('TRUNCATE stories CASCADE');
@@ -169,6 +180,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.run('TRUNCATE stories CASCADE');
   await db.close();
+  await rm(stubDir, { recursive: true, force: true });
 });
 
 describe('GET /api/generated-drafts', () => {
@@ -452,7 +464,7 @@ describe('a draft can be created, and answered', () => {
     // The agent runs in the server now rather than in a second process the
     // owner has to remember to start. Stubbed, because the point under test is
     // the wiring -- filed, answered, validated, stored -- not the model.
-    process.env.CONTESORA_CANON_AGENT_COMMAND = '/tmp/stub2.sh';
+    process.env.CONTESORA_CANON_AGENT_COMMAND = stubCommand;
     const character = await request(app).post('/api/characters').send({
       projectId, name: 'Agent Subject', role: 'Forger', background: 'Worked the seams.',
     });
@@ -490,7 +502,7 @@ describe('a draft can be created, and answered', () => {
     // rewrites something already written look like a draft that behaved.
     // And refused rather than left open: an open request with no proposal is
     // what one still being written looks like, so the surface waited forever.
-    process.env.CONTESORA_CANON_AGENT_COMMAND = '/tmp/stub2.sh';
+    process.env.CONTESORA_CANON_AGENT_COMMAND = stubCommand;
     const character = await request(app).post('/api/characters').send({
       projectId, name: 'Agent Subject Two', role: 'Scout', background: 'Walked the rim.',
     });

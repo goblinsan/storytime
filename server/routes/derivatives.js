@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { panelImageContext } from '../panelImageAgent.js';
+import { validatePageDesign } from '../pageDesign.js';
 import { EDIT, keepDraft } from '../workDrafts.js';
 import { parseList, readPages } from '../workPages.js';
 import { randomUUID } from 'crypto';
@@ -327,14 +329,25 @@ router.post('/surface/:id/pages', async (req, res) => {
 router.patch('/pages/:pageId', async (req, res) => {
   const page = await db.get('SELECT id FROM work_pages WHERE id = ?', req.params.pageId);
   if (!page) return res.status(404).json({ error: 'Page not found' });
-  const { note, pageNumber } = req.body ?? {};
+  const { note, pageNumber, design } = req.body ?? {};
+  if (design !== undefined) {
+    const error = validatePageDesign(design);
+    if (error) return res.status(400).json({ error });
+    const panels = await db.all('SELECT id FROM work_panels WHERE page_id = ?', page.id);
+    const ids = new Set(panels.map((p) => p.id));
+    if (Object.keys(design.frames).some((id) => !ids.has(id))) {
+      return res.status(400).json({ error: 'The page panels changed. Reload the page before saving its layout.' });
+    }
+  }
   await db.run(`
     UPDATE work_pages SET
       note = COALESCE(?, note),
       page_number = COALESCE(?, page_number),
+      design = COALESCE(?::jsonb, design),
       updated_at = ?
     WHERE id = ?
-  `, note ?? null, Number.isInteger(pageNumber) ? pageNumber : null, new Date().toISOString(), page.id);
+  `, note ?? null, Number.isInteger(pageNumber) ? pageNumber : null,
+  design === undefined ? null : JSON.stringify(design), new Date().toISOString(), page.id);
   return res.json({ ok: true });
 });
 
@@ -361,6 +374,16 @@ router.post('/pages/:pageId/panels', async (req, res) => {
   `, id, page.id, number, said.framing ?? '', said.description ?? '', said.caption ?? '',
   JSON.stringify(said.dialogue ?? []), JSON.stringify(said.sfx ?? []), now, now);
   return res.status(201).json({ id, panelNumber: number });
+});
+
+/** Read the exact default prompt before asking ComfyUI to draw. */
+router.get('/panels/:panelId/image-prompt', async (req, res) => {
+  if (!req.query.projectId) return res.status(400).json({ error: 'projectId is required.' });
+  try {
+    const { settings, source, options } = await panelImageContext(db, req.query.projectId, req.params.panelId, req.query.sourceId);
+    return res.json({ settings, sourceId: source.id, sourceLabel: source.label, model: source.model,
+      sampler: options.sampler ?? 'dpmpp_2m', scheduler: options.scheduler ?? 'karras', batch: options.batch ?? 2 });
+  } catch (e) { return res.status(400).json({ error: e.message }); }
 });
 
 router.patch('/panels/:panelId', async (req, res) => {

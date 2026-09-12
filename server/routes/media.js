@@ -199,6 +199,18 @@ router.post('/upload', express.raw({ type: 'image/*', limit: '32mb' }), async (r
   const universe = await db.get('SELECT id FROM stories WHERE id = ?', projectId);
   if (!universe) return res.status(404).json({ error: 'Universe not found' });
 
+  let panelWorkId = null;
+  if (subjectType === 'panel') {
+    const panel = await db.get(`SELECT w.id FROM work_panels p
+      JOIN work_pages g ON g.id = p.page_id JOIN derivative_works w ON w.id = g.work_id
+      WHERE p.id = ? AND w.project_id = ?`, subjectId ?? '', projectId);
+    if (!panel) return res.status(400).json({ error: 'That panel is not in this universe.' });
+    panelWorkId = panel.id;
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(contentType)) {
+      return res.status(415).json({ error: 'Use a PNG, JPEG, WebP, or GIF image for panel artwork.' });
+    }
+  }
+
   let kept;
   try {
     kept = await keepBytes(req.body, contentType);
@@ -213,10 +225,10 @@ router.post('/upload', express.raw({ type: 'image/*', limit: '32mb' }), async (r
   const id = randomUUID();
   try {
     await db.run(`
-      INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id, work_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `, id, projectId, kept.url, String(kind), title ? String(title) : '',
-    subjectType ? String(subjectType) : null, subjectId ? String(subjectId) : null);
+    subjectType ? String(subjectType) : null, subjectId ? String(subjectId) : null, panelWorkId);
   } catch (error) {
     return res.status(500).json({
       error: `The picture was stored but could not be catalogued: ${error.message}`,

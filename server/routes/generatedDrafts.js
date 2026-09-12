@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import db from '../db.js';
 import { readPages } from '../workPages.js';
-import { PANEL_SIZE, buildPanelImagePrompt } from '../panelImageAgent.js';
+import { panelImageContext, resolvePanelImageSettings, validatePanelImageSettings } from '../panelImageAgent.js';
 import { env } from '../env.js';
 import {
   CANON_REQUEST, agentEnabled, agentModel, buildPrompt, checkAnswer, extractJson, runAgent,
@@ -1842,50 +1842,20 @@ async function answerPanelImageRequest(draft) {
     return;
   }
   try {
-    const panel = await db.get(`
-      SELECT p.id, p.panel_number AS "panelNumber", p.framing, p.description,
-             g.id AS "pageId", g.page_number AS "pageNumber", g.note, g.work_id AS "workId"
-      FROM work_panels p JOIN work_pages g ON g.id = p.page_id
-      WHERE p.id = ?
-    `, panelId);
-    if (!panel) throw new Error('there is no such panel');
-
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
-
-    // The style of the work this panel is in -- its own, or the work its part
-    // belongs to -- rather than whatever the universe is being read through.
-    const work = await db.get(`
-      SELECT coalesce(top.id, w.id) AS "workId",
-             coalesce(nullif(w.image_style, ''), top.image_style, '') AS style,
-             coalesce(nullif(w.image_style_negative, ''), top.image_style_negative, '') AS negative
-      FROM derivative_works w
-      LEFT JOIN derivative_works top ON top.id = w.parent_id
-      WHERE w.id = ?
-    `, panel.workId);
-
-    const { positive, negative } = buildPanelImagePrompt({
-      panel,
-      page: { pageNumber: panel.pageNumber, note: panel.note },
-      style: work?.style ?? '',
-      note: draft.payload.note,
-    });
-    const options = typeof source.options === 'string' ? JSON.parse(source.options) : (source.options ?? {});
-
-    console.log(`panel image agent: drawing panel ${panel.panelNumber} of page ${panel.pageNumber}`);
+    const context = await panelImageContext(db, draft.projectId, panelId, draft.payload.sourceId);
+    const { panel, source, options } = context;
+    const settings = resolvePanelImageSettings(context, draft.payload);
+    const submitted = { settings, sourceId: source.id, sourceLabel: source.label, model: source.model,
+      sampler: options.sampler ?? 'dpmpp_2m', scheduler: options.scheduler ?? 'karras', batch: options.batch ?? 2 };
+    // Record before queueing: failed generations retain the prompt and actual seed too.
+    draft.payload = { ...draft.payload, submitted };
+    await db.run('UPDATE generated_drafts SET payload = ?, updated_at = now() WHERE id = ? AND status = ?',
+      JSON.stringify(draft.payload), draft.id, 'generated');
     const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
-      positive,
-      negative: [negative, work?.negative ?? ''].filter(Boolean).join(', '),
-      options: { ...options, ...PANEL_SIZE },
-      seed: Math.floor(Math.random() * 1e15),
+      endpoint: source.endpoint, model: source.model,
+      positive: settings.positive, negative: settings.negative,
+      options: { ...options, width: settings.width, height: settings.height, steps: settings.steps, cfg: settings.cfg },
+      seed: settings.seed,
     });
 
     await db.run(`
@@ -1893,9 +1863,9 @@ async function answerPanelImageRequest(draft) {
       WHERE id = ? AND status = 'generated'
     `, JSON.stringify({
       ...draft.payload,
-      proposed: { images, prompt: positive, workId: work?.workId ?? null },
-    }), agentModel(), draft.id);
-    console.log(`panel image agent: ${images.length} drawings for panel ${panel.panelNumber}`);
+      proposed: { images, prompt: settings.positive, negative: settings.negative, ...submitted, workId: panel.workId },
+    }), source.model, draft.id);
+    console.log(`panel image agent: ${images.length} drawings for panel ${panel.panel_number}`);
   } catch (error) {
     await giveUp(draft, 'panel image agent', error);
   }
@@ -1979,6 +1949,17 @@ router.post('/', async (req, res) => {
 
   const project = await db.get('SELECT id FROM stories WHERE id = ?', projectId);
   if (!project) return res.status(404).json({ error: 'Project not found' });
+
+  if (artifactType === PANEL_IMAGE_REQUEST) {
+    if (payload?.imagePrompt !== undefined) {
+      const error = validatePanelImageSettings(payload.imagePrompt);
+      if (error) return res.status(400).json({ error });
+    }
+    if (payload?.sourceId || payload?.imagePrompt !== undefined) {
+      try { await panelImageContext(db, projectId, payload?.panelId, payload?.sourceId); }
+      catch (e) { return res.status(400).json({ error: e.message }); }
+    }
+  }
 
   const id = req.body.id || `draft-${randomUUID().slice(0, 8)}`;
   const existing = await db.get('SELECT id FROM generated_drafts WHERE id = ?', id);
@@ -2107,6 +2088,21 @@ router.post('/:id/promote', async (req, res) => {
       promotedAt: error.promotedAt,
     });
   }
+});
+
+/**
+ * Forget a request outright.
+ *
+ * Turning a drawing down leaves its row in place on purpose: what was asked
+ * and what came back is worth reading again, and every panel keeps the whole
+ * run of prompts tried on it. That history is only useful while it is short,
+ * and nothing could throw one away. Deleting forgets the prompt alone -- a
+ * picture kept from it is a media asset of its own, and is untouched.
+ */
+router.delete('/:id', async (req, res) => {
+  const result = await db.run('DELETE FROM generated_drafts WHERE id = ?', req.params.id);
+  if (result.changes === 0) return res.status(404).json({ error: 'Generated draft not found' });
+  return res.status(204).end();
 });
 
 export default router;

@@ -1,0 +1,21 @@
+/** Validate the entire composition before changing a page. Coordinates are percentages. */
+export function validatePageDesign(design) {
+  const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const number = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+  if (!object(design)) return 'design must be an object.';
+  if (!['grid', 'cinematic', 'hero', 'focus'].includes(design.preset)) return 'Unknown page layout.';
+  if (!['comic', 'manga', 'square', 'landscape'].includes(design.format)) return 'Unknown page format.';
+  if (!['ivory', 'white', 'black'].includes(design.paper)) return 'Unknown paper color.';
+  if (!number(design.gutter, 0, 5) || !number(design.margin, 0, 10) || !number(design.border, 0, 5)) {
+    return 'Page spacing or border is out of range.';
+  }
+  if (typeof design.showText !== 'boolean') return 'showText must be a boolean.';
+  if (!object(design.frames) || Object.keys(design.frames).length > 500) return 'Invalid panel frames.';
+  for (const frame of Object.values(design.frames)) {
+    if (!object(frame) || !number(frame.x, 0, 100) || !number(frame.y, 0, 100)
+      || !number(frame.width, 2, 100) || !number(frame.height, 2, 100)
+      || frame.x + frame.width > 100.001 || frame.y + frame.height > 100.001
+      || !number(frame.imageX, 0, 100) || !number(frame.imageY, 0, 100)) return 'A panel frame is outside the page.';
+  }
+  return null;
+}

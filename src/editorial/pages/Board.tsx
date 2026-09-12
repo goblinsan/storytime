@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type CanonRequest, type MediaAsset, type WorkPage, type WorkPanel } from '../api';
 import Collaborate from '../components/Collaborate';
+import PageDesigner from '../components/PageDesigner';
+import PageCanvas from '../components/PageCanvas';
+import PanelArtwork from '../components/PanelArtwork';
+import { validatePanelFile } from '../panelImport';
+import { designFor } from '../pageDesign';
 import Proposal from '../components/Proposal';
 import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -48,17 +53,23 @@ export default function Board() {
   const appearance = appearanceNow();
   // While a page is being broken into panels, keep looking: the answer is
   // written by something else and the board has no other way to know.
-  useRefreshWhile((asked.data ?? []).some((r) => !r.payload?.proposed), asked.retry);
+  useRefreshWhile((asked.data ?? []).some((r) => r.status === 'generated' && !r.payload?.proposed), asked.retry);
   // Polling only looks again while something already fetched is unanswered,
   // so anything a thread files after that fetch is in neither. The thread
   // says when it files; this is the page hearing it.
   useRefreshOnFiled(asked.retry);
   const board = useAsync((signal) => editorialApi.listWorkPages(workId, signal), [workId]);
   const [busy, setBusy] = useState(false);
+  const importing = useRef(false);
   const [said, setSaid] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [view, setView] = useState<'design' | 'script'>('design');
+  const [layoutDirty, setLayoutDirty] = useState(false);
+  const leaveDesign = () => !layoutDirty || window.confirm('Discard unsaved layout changes? Save the layout first to keep them.');
 
   const pages = board.data?.pages ?? [];
+  const activePage = pages.find((p) => p.id === activeId) ?? pages[0];
   const panels = pages.reduce((n, p) => n + p.panels.length, 0);
   // A page's own asks; a panel's are read off the same list by its id.
   const forPage = (pageId: string) => (asked.data ?? [])
@@ -83,6 +94,19 @@ export default function Board() {
     }
   };
 
+  const importImage = async (panelId: string, files: File[]) => {
+    if (importing.current || busy) return;
+    if (files.length !== 1) { setSaid('Drop or paste one image at a time into a panel.'); return; }
+    importing.current = true;
+    try {
+      await run(async () => {
+        await validatePanelFile(files[0]);
+        await editorialApi.uploadPicture(universeId, files[0], { type: 'panel', id: panelId }, 'panel');
+        media.retry();
+      }, 'Image added to the panel. Previous artwork remains in the media library.');
+    } finally { importing.current = false; }
+  };
+
   if (work.status === 'loading' || board.status === 'loading') {
     return <LoadingState label="Reading the pages…" />;
   }
@@ -104,10 +128,11 @@ export default function Board() {
           className="editorial-button editorial-button--icon"
           to={`${universeSectionPath(universeId, 'works')}?open=${encodeURIComponent(workId)}`}
           aria-label="Back to works"
+          onClick={(e) => { if (!leaveDesign()) e.preventDefault(); }}
         >
           <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
         </Link>
-        <div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div>
+        <div><span className="page-designer__eyebrow">Graphic studio</span><div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div></div>
         <div className="editorial-board__meta">
           {[formName(work.data?.type), `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`,
             `${panels} ${panels === 1 ? 'panel' : 'panels'}`].filter(Boolean).join(' · ')}
@@ -116,7 +141,9 @@ export default function Board() {
           type="button"
           className="editorial-button editorial-button--secondary"
           disabled={busy}
-          onClick={() => void run(() => editorialApi.addWorkPage(workId), 'A page added at the end.')}
+          onClick={() => { if (leaveDesign()) void run(async () => {
+            const added = await editorialApi.addWorkPage(workId); setActiveId(added.id);
+          }, 'A page added at the end.'); }}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
           {' New page'}
@@ -125,40 +152,51 @@ export default function Board() {
 
       {said && <p className="editorial-board__said" role="status">{said}</p>}
 
-      {pages.length === 0 ? (
-        <p className="editorial-board__nothing">
-          {'No pages yet. A chapter written as a script becomes pages the first time this is opened; '
-            + 'until then, add a page and put panels on it.'}
-        </p>
-      ) : (
-        <ol className="editorial-board__pages">
-          {pages.map((page) => (
-            <Page
-              key={page.id}
-              page={page}
-              busy={busy}
-              editing={editing}
-              onEdit={setEditing}
-              onRun={run}
-              universeId={universeId}
-              workId={workId}
-              asked={forPage(page.id)}
-              askedFor={forPanel}
-              drawnFor={drawnFor}
-              onAsked={asked.retry}
-              onChanged={() => { board.retry(); asked.retry(); media.retry(); }}
-              onSaid={setSaid}
-            />
-          ))}
-        </ol>
-      )}
+      <div className="page-studio">
+        <nav className="page-studio__rail" aria-label="Chapter pages">
+          <div className="page-studio__rail-heading">Pages <span>{pages.length}</span></div>
+          {pages.map((page) => <button type="button" key={page.id}
+            className={`page-studio__thumbnail${activePage?.id === page.id ? ' is-selected' : ''}`}
+            aria-label={`Go to page ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
+            onClick={() => { if (page.id !== activePage?.id && leaveDesign()) { setActiveId(page.id); setEditing(null); } }}>
+            <PageCanvas page={page} design={designFor(page.design)} pictures={drawnFor} miniature preview />
+            <span>Page {String(page.pageNumber).padStart(2, '0')}<small>{page.panels.length} panels</small></span>
+          </button>)}
+          <button type="button" className="editorial-button editorial-button--secondary" disabled={busy}
+            onClick={() => { if (leaveDesign()) void run(async () => { const added = await editorialApi.addWorkPage(workId); setActiveId(added.id); }, 'New page added.'); }}>+ Add page</button>
+        </nav>
+        <main className="page-studio__main">
+          <div className="page-studio__view-tabs">
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={view === 'design'} onClick={() => setView('design')}>Design</button>
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={view === 'script'} onClick={() => { if (view !== 'script' && leaveDesign()) setView('script'); }}>Script & collaboration</button>
+            <span>Compose the page. Tell the story.</span>
+          </div>
+          {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
+            page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
+            onChanged={board.retry}
+            onAddPanel={() => void run(() => editorialApi.addWorkPanel(activePage.id), 'A panel added. The page has reflowed to fit.')}
+            renderPanel={(id) => {
+              const panel = activePage.panels.find((p) => p.id === id)!;
+              return <Panel onImport={importImage} key={panel.id} panel={panel} busy={busy} open={editing === panel.id}
+                onEdit={() => setEditing(editing === panel.id ? null : panel.id)} onRun={run}
+                universeId={universeId} workId={workId} pageId={activePage.id}
+                asked={forPanel(panel.id)} pictures={drawnFor(panel.id)} onAsked={asked.retry}
+                onChanged={() => { board.retry(); asked.retry(); media.retry(); }} onSaid={setSaid} />;
+            }} /> : <ol className="editorial-board__pages page-studio__script"><Page
+              key={activePage.id} page={activePage} busy={busy} onImport={importImage} editing={editing} onEdit={setEditing}
+              onRun={run} universeId={universeId} workId={workId} asked={forPage(activePage.id)}
+              askedFor={forPanel} drawnFor={drawnFor} onAsked={asked.retry}
+              onChanged={() => { board.retry(); asked.retry(); media.retry(); }} onSaid={setSaid}
+            /></ol> : <div className="page-studio__empty"><span className="page-designer__eyebrow">Your story, frame by frame</span><h1>Start with a blank page.</h1><p>Add your first page, choose a layout, and give every moment room to unfold.</p><button type="button" className="editorial-button editorial-button--primary" disabled={busy} onClick={() => void run(() => editorialApi.addWorkPage(workId), 'Your first page is ready.')}>+ Create first page</button></div>}
+        </main>
+      </div>
     </div>
   );
 }
 
 function Page({
   page, busy, editing, onEdit, onRun, universeId, workId, asked, askedFor, drawnFor,
-  onAsked, onChanged, onSaid,
+  onAsked, onChanged, onSaid, onImport,
 }: {
   page: WorkPage;
   busy: boolean;
@@ -176,6 +214,7 @@ function Page({
   onAsked: () => void;
   onChanged: () => void;
   onSaid: (s: string) => void;
+  onImport: (id: string, files: File[]) => Promise<void>;
 }) {
   const drafting = asked.some((r) => !r.payload?.proposed);
   const proposals = asked.filter((r) => r.payload?.proposed);
@@ -264,6 +303,7 @@ function Page({
           <Panel
             key={panel.id}
             panel={panel}
+            onImport={onImport}
             busy={busy}
             open={editing === panel.id}
             onEdit={() => onEdit(editing === panel.id ? null : panel.id)}
@@ -288,7 +328,7 @@ function Page({
 
 function Panel({
   panel, busy, open, onEdit, onRun, universeId, workId, pageId, asked, pictures,
-  onAsked, onChanged, onSaid,
+  onAsked, onChanged, onSaid, onImport,
 }: {
   panel: WorkPanel;
   busy: boolean;
@@ -305,26 +345,30 @@ function Panel({
   onAsked: () => void;
   onChanged: () => void;
   onSaid: (s: string) => void;
+  onImport: (id: string, files: File[]) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(panel);
-  const [keeping, setKeeping] = useState(false);
-  // Sending a drawing back is the whole of working with one: keep or discard
-  // is a conversation in which you may only say yes or no, and what you
-  // usually want to say is "closer, but from outside".
-  const [redrawing, setRedrawing] = useState<string | null>(null);
-  const [note, setNote] = useState('');
+  const [dialogueText, setDialogueText] = useState(panel.dialogue.map((d) => `${d.speaker}: ${d.line}`).join('\n'));
+  const [sfxText, setSfxText] = useState(panel.sfx.join(', '));
+  const edit = () => {
+    setDraft(panel);
+    setDialogueText(panel.dialogue.map((d) => `${d.speaker}: ${d.line}`).join('\n'));
+    setSfxText(panel.sfx.join(', '));
+    onEdit();
+  };
   const writing = asked.some((r) => r.artifactType !== 'panel_image_request' && !r.payload?.proposed);
-  const drawing = asked.some((r) => r.artifactType === 'panel_image_request' && !r.payload?.proposed);
   const written = asked.filter((r) => r.artifactType !== 'panel_image_request' && r.payload?.proposed);
-  const drawn = asked.filter((r) => r.artifactType === 'panel_image_request' && r.payload?.proposed);
 
   const save = () => onRun(async () => {
     await editorialApi.updateWorkPanel(panel.id, {
       framing: draft.framing,
       description: draft.description,
       caption: draft.caption,
-      dialogue: draft.dialogue,
-      sfx: draft.sfx,
+      dialogue: dialogueText.split('\n').filter((l) => l.trim()).map((l) => {
+        const at = l.indexOf(':');
+        return at < 0 ? { speaker: '', line: l.trim() } : { speaker: l.slice(0, at).trim(), line: l.slice(at + 1).trim() };
+      }),
+      sfx: sfxText.split(',').map((s) => s.trim()).filter(Boolean),
     });
     onEdit();
   }, `Panel ${panel.panelNumber} changed.`);
@@ -334,8 +378,8 @@ function Panel({
       <div className="editorial-board__panel-head">
         <span className="editorial-board__panel-number">{panel.panelNumber}</span>
         {panel.framing && <span className="editorial-board__framing">{panel.framing}</span>}
-        <button type="button" className="editorial-link" onClick={onEdit}>
-          {open ? 'Done' : 'Edit'}
+        <button type="button" className="editorial-link" onClick={edit}>
+          {open ? 'Cancel edit' : 'Edit'}
         </button>
       </div>
 
@@ -356,32 +400,10 @@ function Panel({
             }}
           />
         )}
-        {drawing ? (
-          <span className="editorial-field__drafting">Drawing…</span>
-        ) : (
-          <button
-            type="button"
-            className="editorial-link"
-            disabled={busy || !panel.description.trim()}
-            onClick={async () => {
-              await editorialApi.askForPanelPicture(universeId, panel.id);
-              onSaid(`Drawing panel ${panel.panelNumber}. Candidates appear here to keep or refuse.`);
-              onAsked();
-            }}
-          >
-            Draw it
-          </button>
-        )}
       </div>
 
-      {pictures.length > 0 && (
-        <img
-          className="editorial-board__art"
-          src={pictures[0].url}
-          alt={`Panel ${panel.panelNumber}: ${panel.description.slice(0, 120)}`}
-          loading="lazy"
-        />
-      )}
+      <PanelArtwork panel={panel} universeId={universeId} asked={asked} pictures={pictures}
+        busy={busy} onImport={(files) => onImport(panel.id, files)} onAsked={onAsked} onChanged={onChanged} onSaid={onSaid} />
 
       {written.map((row) => (
         <Proposal
@@ -416,122 +438,6 @@ function Panel({
           onChanged={onChanged}
           onSaid={onSaid}
         />
-      ))}
-
-      {drawn.map((row) => (
-        <div className="editorial-board__candidates" key={row.id}>
-          {((row.payload as { proposed?: { images?: string[] } }).proposed?.images ?? []).map((url, i) => (
-            <figure className="editorial-board__candidate" key={url}>
-              <img src={url} alt={`Panel ${panel.panelNumber}, drawn (${i + 1})`} loading="lazy" />
-              <figcaption>
-                <button
-                  type="button"
-                  className="editorial-button editorial-button--secondary"
-                  disabled={keeping}
-                  onClick={async () => {
-                    setKeeping(true);
-                    // The bytes first, then the request: two failures, said
-                    // apart, as every other kept picture says them.
-                    let kept;
-                    try {
-                      kept = await editorialApi.keepPanelPicture(universeId, panel.id, url);
-                    } catch (e) {
-                      onSaid(`Not kept: ${e instanceof Error ? e.message : String(e)}`);
-                      setKeeping(false);
-                      return;
-                    }
-                    try {
-                      await editorialApi.resolveCanonRequest(row.id, 'accepted');
-                    } catch (e) {
-                      onSaid(`Kept, but the request is still open: ${e instanceof Error ? e.message : String(e)}`);
-                      setKeeping(false);
-                      onChanged();
-                      return;
-                    }
-                    onSaid(kept.stored
-                      ? `Panel ${panel.panelNumber} drawn.`
-                      : 'Kept, but not copied to storage: it still lives only on the machine that drew it.');
-                    setKeeping(false);
-                    onChanged();
-                  }}
-                >
-                  Keep this one
-                </button>
-              </figcaption>
-            </figure>
-          ))}
-          {redrawing === row.id ? (
-            <form
-              className="editorial-drawn__revise"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!note.trim()) return;
-                setKeeping(true);
-                try {
-                  // The same request, asked again: the next attempt is handed
-                  // what it drew and what was wrong with it, so it answers
-                  // rather than guessing a second time.
-                  await editorialApi.reviseDrawing(row, note.trim());
-                  onSaid(`Drawing panel ${panel.panelNumber} again, told what to change.`);
-                  setRedrawing(null);
-                  setNote('');
-                  onAsked();
-                } catch (err) {
-                  onSaid(`Not asked: ${err instanceof Error ? err.message : String(err)}`);
-                } finally { setKeeping(false); }
-              }}
-            >
-              <label className="editorial-drawn__label" htmlFor={`redraw-${row.id}`}>
-                What to change. The style comes from the work; this is about the frame.
-              </label>
-              <textarea
-                id={`redraw-${row.id}`}
-                className="editorial-field__input"
-                rows={2}
-                autoFocus
-                value={note}
-                placeholder="Further out, and put him in the frame -- this reads as a ship portrait."
-                onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Escape') setRedrawing(null); }}
-              />
-              <div className="editorial-field__actions">
-                <button
-                  type="button"
-                  className="editorial-button editorial-button--secondary"
-                  disabled={keeping || !note.trim()}
-                  onClick={(e) => (e.currentTarget.form as HTMLFormElement)?.requestSubmit()}
-                >
-                  {keeping ? 'Asking…' : 'Draw it again'}
-                </button>
-                <button type="button" className="editorial-link" onClick={() => setRedrawing(null)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <p className="editorial-drawn__actions">
-              <button
-                type="button"
-                className="editorial-link"
-                disabled={keeping}
-                onClick={() => { setRedrawing(row.id); setNote(''); }}
-              >
-                Ask for a revision
-              </button>
-              <button
-                type="button"
-                className="editorial-link editorial-link--discard"
-                disabled={keeping}
-                onClick={async () => {
-                  await editorialApi.resolveCanonRequest(row.id, 'rejected');
-                  onChanged();
-                }}
-              >
-                Keep none of these
-              </button>
-            </p>
-          )}
-        </div>
       ))}
 
       {open ? (
@@ -570,24 +476,16 @@ function Panel({
             id={`dialogue-${panel.id}`}
             className="editorial-field__input"
             rows={3}
-            value={draft.dialogue.map((d) => `${d.speaker}: ${d.line}`).join('\n')}
-            onChange={(e) => setDraft({
-              ...draft,
-              dialogue: e.target.value.split('\n').filter((l) => l.trim()).map((l) => {
-                const at = l.indexOf(':');
-                return at < 0
-                  ? { speaker: '', line: l.trim() }
-                  : { speaker: l.slice(0, at).trim(), line: l.slice(at + 1).trim() };
-              }),
-            })}
+            value={dialogueText}
+            onChange={(e) => setDialogueText(e.target.value)}
           />
 
           <label className="editorial-board__label" htmlFor={`sfx-${panel.id}`}>Sound, separated by commas</label>
           <input
             id={`sfx-${panel.id}`}
             className="editorial-field__input"
-            value={draft.sfx.join(', ')}
-            onChange={(e) => setDraft({ ...draft, sfx: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+            value={sfxText}
+            onChange={(e) => setSfxText(e.target.value)}
           />
 
           <div className="editorial-field__actions">

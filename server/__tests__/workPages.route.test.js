@@ -115,6 +115,27 @@ describe('the pages of a chapter, and the panels on them', () => {
     expect(await pagesOf(chapterId)).toHaveLength(2);
   });
 
+  it('persists a page design independently of panel content and validates atomically', async () => {
+    const [page] = await pagesOf(chapterId);
+    const frame = { x: 5, y: 10, width: 90, height: 80, imageX: 25, imageY: 70 };
+    const design = { preset: 'hero', format: 'comic', paper: 'ivory', gutter: 2,
+      margin: 5, border: 1.5, showText: true, frames: { [page.panels[0].id]: frame } };
+    expect((await request(app).patch(`/api/derivatives/pages/${page.id}`).send({ design })).status).toBe(200);
+    let after = (await pagesOf(chapterId))[0];
+    expect(after.design).toEqual(design);
+    expect(after.panels).toEqual(page.panels);
+    await request(app).patch(`/api/derivatives/pages/${page.id}`).send({ note: 'A new note' });
+    expect((await pagesOf(chapterId))[0].design).toEqual(design);
+    const invalid = await request(app).patch(`/api/derivatives/pages/${page.id}`)
+      .send({ note: 'Must not be saved', design: { ...design, frames: { [page.panels[0].id]: { ...frame, x: 99 } } } });
+    expect(invalid.status).toBe(400);
+    after = (await pagesOf(chapterId))[0];
+    expect(after.note).toBe('A new note');
+    expect(after.design).toEqual(design);
+    expect((await request(app).patch(`/api/derivatives/pages/${page.id}`)
+      .send({ design: { ...design, frames: { foreignPanel: frame } } })).status).toBe(400);
+  });
+
   it('has no pages for a chapter written as prose', async () => {
     const work = await request(app).post('/api/derivatives').send({
       projectId: universeId, type: 'story', title: 'A story',
