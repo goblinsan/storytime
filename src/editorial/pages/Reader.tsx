@@ -241,10 +241,10 @@ export default function Reader() {
             className="editorial-reader__prose"
             style={{ ['--reader-font-size' as string]: `${size}px` }}
           >
+            {/* The title, then the prose. In brief is the author's plan for the
+                chapter -- what happens in it -- and printed above the first
+                line it gave the chapter away before it was read. */}
             <h1 className="editorial-reader__chapter-title">{work.data.title}</h1>
-            {work.data.description && (
-              <p className="editorial-reader__chapter-subtitle">{work.data.description}</p>
-            )}
 
             {platesAfter(0)}
 

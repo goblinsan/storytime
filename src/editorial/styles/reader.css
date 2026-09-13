@@ -66,15 +66,10 @@
   font-weight: var(--editorial-weight-semibold, 600);
   line-height: var(--editorial-line-height-tight, 1.25);
   color: var(--reader-heading, #1c1917);
-  margin: 0 0 var(--editorial-space-2, 0.5rem) 0;
-  text-align: left;
-}
-
-.editorial-app .editorial-reader__chapter-subtitle {
-  font-size: var(--editorial-font-size-base, 0.9375rem);
-  color: var(--reader-muted, #78716c);
+  /* The room before the first line, which the brief under the title used to
+     hold open. */
   margin: 0 0 var(--editorial-space-8, 2rem) 0;
-  font-style: italic;
+  text-align: left;
 }
 
 /* ==========================================================================
