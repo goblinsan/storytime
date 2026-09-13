@@ -4,6 +4,23 @@ For an agent with API access — a custom GPT, a script, another model — that 
 asked to build out a universe. It answers one question: **what shape does this
 piece of writing take when it lands?**
 
+## Which API to use
+
+- **A Custom GPT** uses the Contesora actions on the gateway API
+  (`gateway-api`, `/api/contesora/*`, authenticated with the gateway key). Import
+  its schema from `/openapi/contesora.json` on the gateway, and have the GPT call
+  `getContesoraGuide` first: the guide explains the model (universes, canon,
+  works and their forms and parts, adaptations, arcs and acts, pages and plates,
+  versions, and proposals), and every action's description points back to it.
+  `upsertCanon` covers every kind in the table below.
+- **A script on the network** can call Contesora's own `/api/*` routes directly,
+  as the table gives them. The app itself sits behind an access layer, so
+  nothing outside the network reaches those.
+
+The older `/api/storytime/*` gateway actions and `/openapi.json` still answer,
+so a GPT that has not re-imported keeps working, but they predate works with
+forms, parts, adaptations and proposals and should not be built on.
+
 ## The rule
 
 Contesora stores **records**, not documents. A paragraph describing six ocean

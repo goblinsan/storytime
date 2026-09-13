@@ -1143,13 +1143,12 @@ router.get('/:id/review-dossier', async (req, res) => {
     `---`,
     ``,
     `## 5. How to Submit Updates`,
-    `To update the chapter directly in StoryTime:`,
-    `\`\`\`bash`,
-    `curl -X PUT https://dev.jimmothy.site/storytime/api/derivatives/${derivative.id} \\`,
-    `  -H "Content-Type: application/json" \\`,
-    `  -d '{"content": "<UPDATED_PROSE_TEXT>", "metadata": {"isComposedProse": true, "wordCount": <COUNT>}}'`,
-    `\`\`\``,
-    `Alternatively, return the updated text in a structured \`{"prose": "..."}\` response.`,
+    // Through the gateway's Contesora actions, not this server: the app sits
+    // behind the access layer, so a reviewer handed a direct URL to it (as this
+    // used to hand out, on a hardcoded hostname) could not reach it at all.
+    `Show the author the revision first. Once they approve it, save it with the Contesora \`replaceWorkContent\` action for work \`${derivative.id}\`: it stores the text exactly as given, and keeps the text it replaces as a version that \`restoreWorkVersion\` can put back.`,
+    ``,
+    `Separate passages with blank lines. Change the plan of the chapter (what happens in it) with \`updateWork\`, never inside the prose.`,
   ].join('\n');
 
   if (req.query.format === 'raw' || req.query.format === 'text' || req.headers.accept === 'text/plain') {
