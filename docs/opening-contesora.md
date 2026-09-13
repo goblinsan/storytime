@@ -1,9 +1,8 @@
 # Opening Contesora
 
-Status: **draft plan, revised after review.** September 2026. The first review
-(Codex) found the security boundary, host-capability split and data portability
-under-specified; its findings are verified and addressed below, and the
-[review log](#review-log) says where.
+Status: **draft plan, revised after two reviews.** September 2026. Codex's
+findings are verified and addressed below, and the [review log](#review-log)
+says where. Phases end at tests, not dates.
 
 Contesora works well on a home network for one author. This plan shares it with
 friends and family, then more widely, without spending real money until paying
@@ -20,29 +19,33 @@ No recurring bill until paying users fund it. Everything before the paid tier
 runs on the author's own computer, the operator's existing hardware, or
 Cloudflare's free plan.
 
-The one engineering move that makes this possible: **one API core that runs in
-three places.** It runs:
+The one engineering move that makes this possible: **one shared domain and query
+core, with a host adapter for each place it runs.** The same core serves:
 
-- in Cloudflare Workers, for the site;
-- inside Contesora Desk, on an author's computer;
-- on the operator's network, for the operator's own tools.
+- Cloudflare Workers, for the site;
+- Contesora Desk, on an author's computer;
+- the operator's network, for the operator's own tools and background work.
+
+Today's route modules aren't portable as they stand. They reach the filesystem,
+child processes and the local network directly, which is why phase 0.5 maps
+every route before anything moves.
 
 ## Three tiers, three homes
 
 ```mermaid
 flowchart LR
   subgraph Free["Free: costs the operator $0"]
-    Desk["Contesora Desk on the author's computer<br/>API core + the app at localhost<br/>PGlite (embedded Postgres)<br/>pictures on disk, Obsidian vault<br/>claude, codex, gemini, grok<br/>local ComfyUI, local MCP"]
+    Desk["Contesora Desk on the author's computer<br/>shared core + the app at localhost<br/>PGlite (embedded Postgres)<br/>pictures on disk, Obsidian vault<br/>claude, codex, gemini, grok<br/>local ComfyUI, local MCP"]
   end
   subgraph Invited["Invited: Cloudflare free plan + the operator's hardware"]
-    Worker["Cloudflare Workers<br/>the app + API core<br/>published editions"]
+    Worker["Cloudflare Workers<br/>the app + shared core<br/>published editions"]
     Home["Operator's network<br/>Postgres<br/>media store<br/>agent answering, personal tools"]
     Worker -->|"Hyperdrive, private tunnel"| Home
   end
   subgraph Paid["Paid, later: only when subscriptions cover it"]
     Cloud["managed Postgres<br/>R2 storage with backup<br/>relay for remote access and remote assistants<br/>hosted agents, billing"]
   end
-  Desk -. "same API core and migrations;<br/>a universe moves between tiers as one file" .- Worker
+  Desk -. "same shared core and migrations;<br/>a universe moves between tiers as one file" .- Worker
 ```
 
 Free and invited users run the same code. The only difference is where the
@@ -60,7 +63,7 @@ front end. A handful of pieces assume the operator's machines.
 | The agent | Runs the `claude` command on the machine serving the app (`server/canonAgent.js` spawns it). | The author's own tool, run by Desk, or the author's own API key. |
 | Pictures | A single storage volume, through `contesora-media-store` (`CONTESORA_MEDIA_ORIGIN`). | The author's disk through Desk (free); the same store for invited users; R2 only in the paid tier. All behind the same storage interface (add a file, read it by its content hash). |
 | Image generation | ComfyUI on the operator's GPUs. | The author's own image API key (`image_sources` already has `openai` and `gemini` kinds), a picture drawn in their chat assistant and saved (works today through `savePicture`), or their own ComfyUI through Desk. |
-| GPT actions | gateway-api `/api/contesora`, one shared key. | Actions built into the API core, with per-user sign-in (OAuth) for invited accounts, and local MCP for Desk. |
+| GPT actions | gateway-api `/api/contesora`, one shared key. | Actions built into the shared core, with per-user sign-in (OAuth) for invited accounts, and local MCP for Desk. |
 | Database | The operator's Postgres. | Unchanged for invited users; PGlite inside Desk for free users; managed Postgres only in the paid tier. |
 | Personal backing tools | Story harness, dashboard client, GPU leases, overnight and exploration runs, all built in (`server/routes/composer.js` imports `story-harness/` directly). | Operator-only routes, absent from the public deployment. |
 | Import scanning and reference serving | `server/routes/import.js` reads the server's own filesystem and lists every imported asset. | Operator-only. |
@@ -81,7 +84,7 @@ front end. A handful of pieces assume the operator's machines.
 
 ## Workers or Lambda
 
-AWS API Gateway with Lambda can run the same API core, because Hono has adapters
+AWS API Gateway with Lambda can run the same shared core, because Hono has adapters
 for both. So this choice can be revisited later rather than locked in. For the
 invited tier the cost difference is small. The deciding factor is reaching a
 database that lives in the operator's house.
@@ -133,7 +136,7 @@ How these were measured and estimated:
 | Paid tier later | Hyperdrive to any managed Postgres (Neon, PlanetScale, RDS). | Strong if the database moves to RDS in the same VPC: the connectivity problem disappears and round trips get cheaper. |
 
 **Recommendation:** Workers for the invited tier, because the database stays at
-home and Hyperdrive reaches it for free. Keep the API core on Hono, so if the
+home and Hyperdrive reaches it for free. Keep the core and its Hono routes portable, so if the
 paid tier puts the database in AWS, Lambda is a redeploy rather than a rewrite.
 
 ## Requirements, placed
@@ -151,13 +154,12 @@ paid tier puts the database in AWS, Lambda is a redeploy rather than a rewrite.
 
 ## The phases
 
-Each phase builds on the one before it. Effort is rough, for one developer
-working with Claude. Friends and family can be invited after phase 2's
-authenticated vertical slice and cross-account tests pass, about 7 to 10 weeks
-in. Anyone can use Desk for free after phase 4. Nothing is published to
-strangers until the legal and abuse basics exist (phase 5).
+Each phase builds on the one before it, and each ends at a test, not a date.
+The first non-operator account waits for the phase 2 acceptance criteria. Anyone
+can use Desk for free once phase 4's local security tests pass. Nothing is
+published to strangers until the legal and abuse basics exist (phase 5).
 
-### Phase 0: Groundwork (about 1 week)
+### Phase 0: Groundwork
 
 - Split the personal backing tools from the product. Story harness, dashboard
   client, GPU leases, overnight and exploration runs go behind a "personal"
@@ -170,7 +172,7 @@ strangers until the legal and abuse basics exist (phase 5).
 **Done when** the product runs with none of the personal services reachable, and
 a restore of Postgres and pictures into a scratch copy succeeds.
 
-### Phase 0.5: Tenancy and capability audit (1 to 2 weeks)
+### Phase 0.5: Tenancy and capability audit
 
 Nothing in phase 2 starts until this produces six written artifacts, checked in
 under `docs/`:
@@ -219,18 +221,66 @@ under `docs/`:
    Import validates checksums and migrates older bundles forward.
 6. **Measured usage baseline.** Instrument, per route: API requests, database
    statements, response bytes, background polling, picture reads and writes,
-   image-generation calls, and peak concurrency. Collect a week of the
-   operator's own use.
+   image-generation calls, and peak concurrency. Collect a representative
+   stretch of the operator's own use.
+7. **Cache safety rules.** Hyperdrive caches eligible reads by query shape, and
+   never invalidates them after a write. Cloudflare recommends not caching
+   authentication, sessions, permissions, billing, or reads that need to be
+   fresh. The rules:
+   - Every private, authenticated read uses a Hyperdrive configuration with
+     caching disabled. Caching is set per configuration, so the Worker binds
+     two: one cache-disabled for private data, one cacheable.
+   - Only public editions and immutable, content-addressed assets use the
+     cacheable configuration.
+   - No cached query relies on `current_setting()` or other session state as
+     its only tenant discriminator.
+   - A test proves that one user can never receive another user's cached
+     response.
+8. **Desk's local security model.** "No account" doesn't mean "no
+   authentication":
+   - Desk binds to `127.0.0.1` only.
+   - Each install generates a random bearer token, required on every browser
+     API call and every MCP request.
+   - Origin checks and CSRF protection, with no `cors()` wildcard.
+   - Agent commands run only from an allowlist of executables, and only after
+     the author has approved each tool once.
+   - A test suite proves that a web page on another origin can't read from or
+     write to a running Desk.
+9. **Process lifecycles.**
+   - **Migrations:** a single deployment job the operator runs, never server or
+     Worker startup. Today `server/index.js` runs `migrate()` on boot. Workers
+     start many isolates at once, and every migration statement would count
+     against Hyperdrive's daily allowance.
+   - **Agent answering:** a private operator worker, separate from the public
+     Worker. It has its own service identity and reads requests per universe,
+     never globally. Today the request sweep runs inside the web server, and
+     `GET /api/generated-drafts` lists across every universe when `projectId`
+     is left out.
+10. **Deletion contract.** What deleting an account removes, keeps, and for how
+   long:
+   - **Database rows,** including rows that outlive their universe today:
+     `assets` sets its `project_id` to null on delete instead of cascading.
+   - **Media-store objects.** Pictures are content-addressed, so two accounts
+     can share one file. A file is deleted only when nothing references it;
+     alternatively, each account gets its own namespace.
+   - **Published editions,** and purging their CDN caches.
+   - **Pending agent requests,** which are cancelled so a background job can't
+     recreate data.
+   - **Audit logs:** what's kept, anonymized, and for how long.
+   - **Backups:** the retention window after which deleted data is gone from
+     backups too, stated plainly to the user.
+   - **Content already public or copied elsewhere,** which can't be recalled.
+     The deletion flow says so.
 
-**Done when** all six are written and reviewed, and every route in the
+**Done when** all ten are written and reviewed, and every route in the
 inventory has a surface and a universe-derivation rule.
 
-### Phase 1: The Cloudflare front door (about 1 week, operator only)
+### Phase 1: The Cloudflare front door (operator only)
 
 - The app's files served from Cloudflare Workers at the domain root, free plan.
 - The API reached through **Cloudflare Tunnel** from the operator's network to
   today's Express server, unchanged. It's a stopgap that puts the site on
-  Cloudflare in days, not after a rewrite.
+  Cloudflare before any rewrite.
 - Nothing opens a port at home. Postgres stays where it is.
 - **Time-boxed, and operator only.** It proves the Cloudflare deployment and the
   tunnel. It stays behind Cloudflare Access, because the app has no
@@ -240,7 +290,7 @@ inventory has a surface and a universe-derivation rule.
 **Done when** the site loads from Cloudflare on the domain, behind Access, and a
 writing session works exactly as it does today.
 
-### Phase 2: Accounts on the operator's Postgres (4 to 6 weeks)
+### Phase 2: Accounts on the operator's Postgres
 
 - Users, sign-in (email magic link plus Google), and invite codes.
 - CORS restricted to the app's own origin; sessions on every API call.
@@ -264,19 +314,36 @@ writing session works exactly as it does today.
   request answering already running on the operator's network (claim-and-sweep
   in `server/routes/generatedDrafts.js`). Or they draw in ChatGPT and save the
   picture, which already works.
-- **First, an authenticated vertical slice:** one universe, characters and one
-  work, end to end with two accounts, before the rest of the routes are
-  converted.
+- **Friends get only the authenticated vertical slice:** one universe,
+  characters and one work, end to end. Routes grow into the slice as each passes
+  the cross-account matrix. Every unconverted route stays operator-only, so
+  friends never see all 174 at once.
+- **Pictures are private by default.** `/media-files` serves only to members of
+  the universe that references the picture. Public editions copy their pictures
+  into a separate public namespace (phase 5), or use signed URLs.
+- **Usage alarms with headroom.** Hyperdrive queries, Worker requests and CPU
+  are tracked daily against the free-plan limits. A warning fires at 60%; at 85%
+  invites pause and the operator decides whether to move to the $5 plan. Going
+  over the Hyperdrive limit fails database access for everyone that day,
+  whatever the request volume.
 
-**Done when** a cross-account test matrix passes for every resource. It covers
-reads, writes, deletes, moving a record to another universe, exports, list
-endpoints and background jobs (the request sweep, image generation), for an
-owner, a member, a stranger and no session.
+**Done when**, before the first non-operator account is created:
+
+- The cross-account test matrix passes for every route in the slice: reads,
+  writes, deletes, moving a record to another universe, exports, list endpoints
+  and background jobs (the request sweep, image generation), for an owner, a
+  member, a stranger and no session.
+- The cache safety test passes: no user receives another user's cached
+  response.
+- Migrations run only as a deployment job, and agent answering runs as the
+  private operator worker, with its per-universe access tested.
+- Account deletion follows the deletion contract, verified by a test that
+  deletes an account and checks every item on it.
 
 > **Friends and family:** invite-only, on the operator's hardware, at no cost.
 > The home internet's uptime is their uptime.
 
-### Phase 3: One API core, moved to Cloudflare functions (4 to 6 weeks)
+### Phase 3: The shared core, moved to Cloudflare functions
 
 - Routes move from Express to **Hono**, a web framework that runs unchanged on
   Cloudflare Workers, Node and Bun. The move goes one group of routes at a time:
@@ -301,6 +368,11 @@ owner, a member, a stranger and no session.
   - Defined failure behavior: when the database is unreachable, the app shows a
     clear "can't reach the library right now" state with retry, never a blank
     page or a half-saved edit.
+- **Two Hyperdrive configurations.** One cache-disabled, for every private
+  read and all writes. One cacheable, for public editions and immutable assets.
+  This follows the phase 0.5 cache rules.
+- **Migrations as a deployment job** that runs once per release, never in a
+  Worker.
 - **Query budget.** Hyperdrive's free plan counts every database query,
   cached or not, against 100,000 a day. Cut redundant statements first (the
   universe record is 8 queries and fetched twice per screen). Use the Workers
@@ -319,11 +391,14 @@ owner, a member, a stranger and no session.
 **Done when** the tunnel only carries database and picture traffic, and every
 test passes on both Postgres and PGlite.
 
-### Phase 4: Contesora Desk, the free tier (4 to 6 weeks)
+### Phase 4: Contesora Desk, the free tier
 
-- A single app for macOS, Windows and Linux. It runs the same API core on Node
+- A single app for macOS, Windows and Linux. It runs the same shared core on Node
   and serves the Contesora app at `localhost`, with no account and no internet
   needed to write.
+- **Locally authenticated,** following the phase 0.5 model: bound to
+  `127.0.0.1`, a per-install bearer token on every API and MCP call, Origin and
+  CSRF checks, and agent commands limited to approved executables.
 - The database is **PGlite**, stored in a folder on disk. It's the same Postgres
   dialect, so there's no second set of queries.
 - Agents run directly, the way the operator's workstation runs `claude` today:
@@ -339,12 +414,14 @@ test passes on both Postgres and PGlite.
   audience.
 
 **Done when** someone with no account installs Desk, writes a chapter with their
-own agent, and exports it, all offline except the agent's own connection.
+own agent, and exports it, all offline except the agent's own connection. And the
+local security tests pass: a page on another origin can't reach Desk, a request
+without the token is refused, and an unapproved executable never runs.
 
 > **Anyone, free:** download Desk. The operator's costs don't grow with the
 > number of users.
 
-### Phase 5: Desk and the site, connected (3 to 4 weeks)
+### Phase 5: Desk and the site, connected
 
 - A universe moves between Desk and an invited account as its export file, in
   either direction.
@@ -357,7 +434,8 @@ own agent, and exports it, all offline except the agent's own connection.
   edition with a withdrawal notice; account deletion removes editions;
   takedowns are logged.
 - **Publishing:** an optional sign-in lets Desk publish an *edition*, a frozen
-  copy of the text, plates and pictures. It goes to R2 and is served by the
+  copy of the text, plates and pictures. Its pictures are copied into a public
+  namespace, separate from private media. It goes to R2 and is served by the
   Worker at `/read/<author>/<work>`. Republishing adds an edition, and old links
   keep working. Per-author size and publish-rate limits keep this inside R2's free storage
   and operation quotas.
@@ -367,10 +445,10 @@ own agent, and exports it, all offline except the agent's own connection.
 **Done when** a free Desk user publishes an illustrated chapter that a stranger
 opens on a phone, while the author's computer is off.
 
-### Phase 6: Assistants (2 to 3 weeks)
+### Phase 6: Assistants
 
 - One list of operations generates the OpenAPI schema, the MCP server and the
-  usage guide, and it ships in the API core. So Desk and the site offer the same
+  usage guide, and it ships with the shared core. So Desk and the site offer the same
   actions. (Today these live in gateway-api's `contesora*.ts`.)
 - **Local, free:** assistants running on the author's own computer connect to
   Desk directly.
@@ -449,6 +527,13 @@ Desk, and from ChatGPT against an invited account.
   access control, and resources are addressed by id throughout. A missed route
   exposes another author's writing, which is why phase 0.5 inventories every
   route and phase 2 adds row-level security as a backstop.
+- **Cached reads leaking across accounts.** Hyperdrive caches by query shape and
+  never invalidates after writes. A private read on the cacheable configuration
+  could serve one author's data to another. Hence two configurations, and a
+  test.
+- **A local server is reachable from any web page.** An unauthenticated Desk
+  on localhost could be read or driven by a malicious site. Hence the
+  per-install token, Origin checks and the local security tests.
 - **Server-side fetches.** Any endpoint or URL a user supplies and the server
   fetches reaches the operator's network. It must go through the outbound
   broker's allowlist, or not happen.
@@ -490,6 +575,25 @@ Answers to the review's questions:
   development build double-fetches; the production build makes 6 to 10 calls
   per screen.
 
+### Review 2: Codex, September 2026
+
+The verdict: the overall direction is approved, with four issues to make into
+explicit acceptance criteria before the first non-operator account. Checked
+against the code and Cloudflare's caching documentation before this revision.
+
+| Finding | Verified | Addressed in |
+| --- | --- | --- |
+| RLS and Hyperdrive caching need a safe design. Hyperdrive caches by query shape, doesn't invalidate after writes, and Cloudflare advises against caching auth, permissions and fresh reads. (P0) | Yes (query caching docs: caching is per configuration) | Phase 0.5 item 7; phase 2 acceptance; phase 3 two configurations; risks |
+| Desk needs a local security model. "No account" isn't "no authentication", and today's `cors()` wildcard would let any site call a local server. | Yes (`app.js`) | Phase 0.5 item 8; phase 4 bullet and acceptance; risks |
+| Migrations and background agents need separate lifecycles. `server/index.js` migrates on startup; the sweep runs in the web process; `GET /api/generated-drafts` lists globally without `projectId`. | Yes | Phase 0.5 item 9; phase 2 acceptance; phase 3 |
+| Account deletion needs a concrete contract. `assets` survives its universe (`ON DELETE SET NULL`). | Yes. Also found: kept pictures are content-addressed and deduplicated, so two accounts can share one file. | Phase 0.5 item 10; phase 2 acceptance |
+| Smaller: call it a shared domain/query core plus host adapters; expose only the vertical slice to friends; keep `media-files` private, with a public namespace for editions; add quota headroom and a hard usage alarm. | Yes | "The rule"; phase 2; phase 5; phase 2 usage alarms |
+
+Also changed at the operator's request: all time estimates removed. Phases end at
+tests, not dates.
+
+### Measurements
+
 Measured database queries per API call (one warm call each, the operator's
 largest universe):
 
@@ -522,6 +626,8 @@ largest universe):
 - [Lambda to an on-premises database over VPN](https://repost.aws/questions/QUwgKQ-Au5QHqriwzmvA58KQ/allow-lambda-function-connect-to-on-prem-db-via-site-to-site-vpn-connection)
 - [Tailscale Lambda extension](https://github.com/rehanvdm/tailscale-lambda-extension)
 - [Hyperdrive pricing and limits](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
+- [Hyperdrive query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/)
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 - [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
 - [PGlite API (data-directory dumps)](https://pglite.dev/docs/api)
 - [PGlite socket and multiplexing](https://pglite.dev/docs/pglite-socket)
