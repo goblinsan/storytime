@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after six reviews.** September 2026. Codex's
+Status: **draft plan, revised after six reviews and an operator direction change.** September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -11,7 +11,14 @@ users can cover it:
 - **Free** users run Contesora on their own computers.
 - **Invited** users use a Cloudflare site backed by the operator's existing
   Postgres.
-- **Paid** cloud infrastructure waits until subscriptions fund it.
+- **Paid** cloud infrastructure waits until subscriptions fund it. Its
+  premium feature is a hosted, Bedrock-backed model service.
+
+In every tier before the paid one, **agents run on the author's own computer.**
+The author's own agent tool (Claude Code, Codex, Gemini CLI, Grok Build) runs
+in Contesora Desk, under their own subscription. The site never starts an agent
+process for a user and never holds their AI credentials; it only hands a
+prompt to that author's own agent and receives the answer.
 
 ## The rule
 
@@ -42,11 +49,13 @@ flowchart LR
   end
   subgraph Invited["Invited: Cloudflare free plan + the operator's hardware"]
     Worker["Cloudflare Workers<br/>the app + shared core<br/>published editions"]
-    Home["Operator's network<br/>Postgres<br/>media store<br/>agent answering, personal tools"]
+    Home["Operator's network<br/>Postgres<br/>media store<br/>personal tools"]
     Worker -->|"Hyperdrive, private tunnel"| Home
+    Runner["Contesora Desk agent runner<br/>on the invited author's computer<br/>their own agent tool"]
+    Runner -->|"outbound only: claims that author's requests"| Worker
   end
   subgraph Paid["Paid, later: only when subscriptions cover it"]
-    Cloud["managed Postgres<br/>R2 storage with backup<br/>relay for remote access and remote assistants<br/>hosted agents, billing"]
+    Cloud["managed Postgres<br/>R2 storage with backup<br/>relay for remote access and remote assistants<br/>premium: hosted model service on Amazon Bedrock<br/>billing and metering"]
   end
   Desk -. "same shared core and migrations;<br/>a universe moves between tiers as one file" .- Worker
 ```
@@ -55,8 +64,9 @@ Free and invited users share the same domain and query core and the same
 migrations. They differ in where the database lives (PGlite on the author's
 computer, or the operator's Postgres), in how they authenticate (a per-install
 local token, or accounts and sessions), in where pictures are stored, in how
-agents run (directly on the author's computer, or through the operator's agent
-worker and capability broker), and in which host capabilities exist. The paid tier is only an outline: nothing in it gets built until
+the author's agent receives work (directly inside Desk, or through the site to
+Desk's agent runner, both on the author's computer), and in which host
+capabilities exist. The paid tier is only an outline: nothing in it gets built until
 paying users exist.
 
 ## What ties Contesora to one network today
@@ -67,9 +77,9 @@ front end. A handful of pieces assume the operator's machines.
 | Piece | Today | Becomes |
 | --- | --- | --- |
 | Who can use it | Cloudflare Access in front of one shared site. Nothing in the database belongs to anyone. | Accounts. Every universe has an owner and members, enforced by scoped data access with row-level security behind it (phase 2). |
-| The agent | Runs the `claude` command on the machine serving the app (`server/canonAgent.js` spawns it). | The author's own tool, run by Desk, or the author's own API key. |
+| The agent | Runs the `claude` command on the machine serving the app (`server/canonAgent.js` spawns it). Queued requests filed on the deployed site are answered by the operator's workstation; the Collaborate conversation routes answer inside the HTTP request, so they fail on the deployed site with 503. | Always the author's own tool on the author's own computer: inside Desk (free), or reached from the site through Desk's agent runner (invited). The site holds no AI credentials. A hosted Bedrock model service is the paid tier's premium option. |
 | Pictures | A single storage volume, through `contesora-media-store` (`CONTESORA_MEDIA_ORIGIN`). | The author's disk through Desk (free); the same store for invited users; R2 only in the paid tier. All behind the same storage interface (add a file, read it by its content hash). |
-| Image generation | ComfyUI on the operator's GPUs. | The author's own image API key (`image_sources` already has `openai` and `gemini` kinds), a picture drawn in their chat assistant and saved (works today through `savePicture`), or their own ComfyUI through Desk. |
+| Image generation | ComfyUI on the operator's GPUs. | On the author's computer too: their own ComfyUI or image API key, used by Desk and stored there (`image_sources` already has `openai` and `gemini` kinds). Or a picture drawn in their chat assistant and saved (works today through `savePicture`). |
 | GPT actions | gateway-api `/api/contesora`, one shared key. | Actions built into the shared core, with per-user sign-in (OAuth) for invited accounts, and local MCP for Desk. |
 | Database | The operator's Postgres. | Unchanged for invited users; PGlite inside Desk for free users; managed Postgres only in the paid tier. |
 | Personal backing tools | Story harness, dashboard client, GPU leases, overnight and exploration runs, all built in (`server/routes/composer.js` imports `story-harness/` directly). | Operator-only routes, absent from the public deployment. |
@@ -87,7 +97,8 @@ front end. A handful of pieces assume the operator's machines.
 | Domain | About $10 to $15 a year: a pre-revenue exception only if accepted | Optional. Without it, the site lives at a free `workers.dev` address. Durable public links (phase 5) need a domain that won't change, so publishing waits for this decision. |
 | Signing Desk so it installs without warnings | Apple Developer $99 a year; Windows signing certificates cost more: a pre-revenue exception only if accepted | Optional. Unsigned builds work for friends. Strangers mostly won't install past the warnings, so a wide free release waits for this decision. |
 | Published editions | $0 within R2's free tier: 10 GB-month of storage, 1 million writes and 10 million reads a month, free egress | Phase 5, with per-author size and publish-rate limits |
-| AI | $0 to the operator: authors use their own subscription or key | Always |
+| AI | $0 to the operator: authors' own agents run on their own computers, under their own subscriptions | Always, before the paid tier |
+| Hosted model service (Amazon Bedrock) | Real, per token | Phase 8 only, priced above cost and metered per user, with hard spending caps |
 | Managed database, backed-up storage, relays, billing | Real and growing | Phase 8, once subscriptions cover them |
 
 ## Workers or Lambda
@@ -156,7 +167,9 @@ paid tier puts the database in AWS, Lambda is a redeploy rather than a rewrite.
 | Main site on Cloudflare, the operator's Postgres behind it | Phase 1; its API moves to Workers in phase 3 |
 | Individual accounts with their own universes | Phase 2, on the operator's Postgres |
 | Local app with a local database for the free tier | Phase 4 |
-| Plug in your own agent: Claude, Codex, Antigravity, Grok | Phase 4 on Desk (their own tool, run directly); phase 2 for invited users |
+| Plug in your own agent: Claude, Codex, Antigravity, Grok | Always on the author's computer: phase 2.5 (Desk's agent runner, for invited users) and phase 4 (Desk, free tier) |
+| Invited users talk to an agent running on their own computer, not a server-run process | Phase 2.5, including Collaborate conversations |
+| Premium: a hosted, Bedrock-backed model service | Phase 8 |
 | GPT-like actions for Gemini and Grok | Phase 6: local MCP free; remote access paid |
 | Durable public links | Phase 5 |
 | Bring your own storage: Obsidian and note apps | Phase 5, through Desk |
@@ -224,14 +237,18 @@ checked in under `docs/`:
        | --- | --- | --- |
        | `app_owner` | nobody at runtime | Owns every table and the security-definer functions below. Can't log in. |
        | `app_migrator` | the deployment job only | DDL on the schema. |
-       | `app_public` | the public Worker's cache-disabled Hyperdrive configuration, and Express during the transition | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tenant content tables. `SELECT` only on `shared_characters` and `shared_bestiary`. `EXECUTE` on `auth.resolve_session`, `app.can_access`, `app.manage_membership` and `app.record_event`. No `EXECUTE` on any function that takes an actor ID. No privileges on `accounts`, `sessions`, `invites`, `universe_members`, `credentials` or `audit_events`. No `TRUNCATE`, no DDL. |
+       | `app_public` | the public Worker's cache-disabled Hyperdrive configuration, and Express during the transition | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tenant content tables. `SELECT` only on `shared_characters` and `shared_bestiary`. `EXECUTE` on `auth.resolve_session`, `auth.resolve_runner`, `app.can_access`, `app.manage_membership` and `app.record_event`. No `EXECUTE` on any function that takes an actor ID. No privileges on `accounts`, `sessions`, `invites`, `universe_members`, `credentials` or `audit_events`. No `TRUNCATE`, no DDL. |
        | `app_auth` | sign-in, sign-out, invite and account routes, through a second cache-disabled configuration | `EXECUTE` only, on the `auth.*` operations: `begin_magic_link`, `consume_magic_link`, `complete_oauth`, `create_session`, `revoke_session`, `create_invite`, `redeem_invite` and `delete_account`. No table privileges at all. Each function writes its own audit event. Nothing on tenant content. |
        | `app_editions` | the cacheable configuration | `SELECT` on published-edition tables only. |
-       | `app_worker` | the agent worker | `SELECT` on tenant content tables and `UPDATE` on `generated_drafts`, both under row-level security with transaction-local context. `EXECUTE` on the capability broker's claim-verification function. Nothing on `credentials`. |
-       | `app_broker` | the capability broker only | `SELECT` on `credentials`, `SELECT` on `generated_drafts` claim columns (including the claim secret's hash), `INSERT` on model-call cost records. |
+       | `app_worker` | the hosted model worker (paid tier only) | `SELECT` on tenant content tables and `UPDATE` on `generated_drafts`, both under row-level security with transaction-local context. `EXECUTE` on the capability broker's claim-verification function. Nothing on `credentials`. |
+       | `app_broker` | the capability broker (paid tier only) | `SELECT` on `credentials`, `SELECT` on `generated_drafts` claim columns (including the claim secret's hash), `INSERT` on model-call cost records. |
        | `app_retention` | the operator's retention job | `DELETE` on `audit_events` older than the retention window, through one function. The only role that can remove audit rows. |
 
        How the public role does its job without reading the protected tables:
+       - *Agent runners:* `auth.resolve_runner(token_hash)` returns the one user
+         and device a runner token belongs to, or nothing. Runner endpoints use
+         the public role, through the same repository and membership checks as
+         the app.
        - *Sessions:* `auth.resolve_session(token_hash)`, a security-definer
          function, returns only the matching live session's user and session
          ID, or nothing. One statement per request, safe under pooling. The
@@ -284,7 +301,9 @@ checked in under `docs/`:
        - an integration test connects as each role against a migrated database
          and runs the whole request flow: sign in (`app_auth`), resolve the
          session and read and write tenant data (`app_public`), add a member,
-         claim and answer a request (`app_worker` and `app_broker`);
+         pair an agent runner and claim and answer a request through the
+         runner endpoints (`app_public`); in the paid tier, the hosted model
+         worker's flow (`app_worker` and `app_broker`);
        - every forbidden operation is attempted and must fail with PostgreSQL's
          permission error (`42501`);
        - audit integrity: no runtime role can write an event with a forged
@@ -295,8 +314,8 @@ checked in under `docs/`:
        method, list endpoints, deletes, moves between universes, exports, and
        background jobs, each for an owner, a member, a stranger and no
        session.
-   - *Operator agent worker role:* a separate, narrowly scoped role with
-     row-level security. Each claimed request runs in one short transaction
+   - *Hosted model worker role (paid tier only, phase 8):* a separate, narrowly
+     scoped role with row-level security. Each claimed request runs in one short transaction
      that first sets the tenant with `set_config(..., true)` (transaction-local,
      like `SET LOCAL`), then does all its reads and writes. Its volume is low
      enough that the extra statements don't matter.
@@ -382,20 +401,25 @@ checked in under `docs/`:
      dashboard access, local LLMs, the canon agent's child process
      (`canonAgent.js`), and ComfyUI checks. Absent from the public deployment.
 4. **Credential and outbound-network design.**
-   - Per-user credentials, encrypted at rest, never shared environment
-     variables. Today `image_sources.credential_env` names a variable in the
-     server's own environment, and `POST /image-sources/:id/check` fetches a
-     user-supplied endpoint from the operator's server (server-side request
-     forgery).
+   - **Before the paid tier, the site stores no AI or image-provider
+     credentials at all.** Authors' agents and image tools run on their own
+     computers, and any keys they use stay in Desk. Today
+     `image_sources.credential_env` names a variable in the server's own
+     environment, and `POST /image-sources/:id/check` fetches a user-supplied
+     endpoint from the operator's server (server-side request forgery). Both
+     move into Desk, and are removed from the public deployment.
    - Users never choose an environment-variable name or an arbitrary network
-     endpoint.
+     endpoint on the server.
+   - *Paid tier only (phase 8):* the capability broker and its authentication
+     below exist for the hosted model service. They're specified now so the
+     claim API is designed once.
    - **The capability broker** is a separate process on the operator's network,
      and the only holder of the key-encryption key and of database access to
      `credentials` (`app_broker`). A user's key is used there, never handed
-     out. The agent worker asks the broker to make a model call for a request it
+     out. The hosted model worker asks the broker to make a model call for a request it
      has claimed. The broker verifies the claim and its generation, checks
      quotas, decrypts the key in memory, calls the provider, records the cost,
-     and returns the answer. Keys never reach the agent worker, Express or the
+     and returns the answer. Keys never reach the hosted model worker, Express or the
      Worker.
    - **How the worker proves itself to the broker:** two independent checks, so
      a compromised local process can't borrow someone's key.
@@ -421,9 +445,9 @@ checked in under `docs/`:
        expired lease is refused; a request for a cancelled request is refused;
        a call carrying a credential ID, endpoint, universe or model is
        rejected.
-   - Outbound calls go through the capability broker. The same rules apply to
-     every server-side fetch: image-source checks, media fetches (`keepImage`),
-     and gateway-api's `savePicture` download links. Today `savePicture` checks
+   - Server-side fetches that remain (media fetches in `keepImage`, and
+     gateway-api's `savePicture` download links) go through an outbound broker
+     with these rules; so does every provider call in the paid tier. Today `savePicture` checks
      only the host name, not the address it resolves to. The rules:
      - **Scheme and port:** HTTPS only, port 443 only.
      - **Destination:** a host allowlist per capability. The resolved addresses
@@ -442,7 +466,7 @@ checked in under `docs/`:
        response streams with a hard byte cap (32 MB for pictures) that aborts
        on overflow, and a content-type allowlist confirmed by sniffing the
        bytes.
-     - **Tests, for both image-source checks and `savePicture`:** a private and a
+     - **Tests, for `keepImage` and `savePicture`:** a private and a
        metadata address; a host that resolves public and then private
        (rebinding); a redirect to a private address; IPv6 and encoded-IP
        literals; a non-443 port; an oversized body; and a mislabeled content
@@ -549,64 +573,118 @@ checked in under `docs/`:
        killing the process mid-migration and recovering, for each class; two
        Desk processes starting together; opening a newer database with an older
        app; and the lint catching an unclassed non-transactional statement.
-   - **Agent answering:** a private operator worker, a separate process and
-     deployment from the public site. Today `server/index.js` runs migrations
-     and starts the request sweep in the same process that serves the web app,
-     and `GET /api/generated-drafts` lists across every universe when
-     `projectId` is left out. The web process ends up doing neither. The worker's
-     trust and race model:
-     - *Database role:* `app_worker` (item 1). It reads the canon of the
-       universe a request belongs to, and writes only that request's row
-       (`generated_drafts` payload and status). It has no access to accounts,
-       sessions or credentials. Model calls go through the capability broker
-       (item 4), which holds the keys.
-     - *Tenant context:* row-level security, set transaction-locally per claimed
-       request (item 1).
-     - *Idempotency and fencing:*
-       - Each claim increments a claim generation number: a fencing token.
-         The write-back succeeds only if the generation still matches and the
-         request is still pending. A worker whose lease has expired can never
-         write.
-       - The worker renews its lease on a heartbeat while it waits on the model.
-         If renewal fails (it lost the lease, or the request was cancelled), it
-         aborts the model call immediately.
-       - Leases outlast the model call's own timeout, so a slow but healthy call
-         isn't handed to a second worker. Retries are bounded, with backoff.
-       - Every model call is recorded against the request, with its cost.
-       - This minimizes duplicate provider calls; it can't make them
-         impossible. A call already sent can't be recalled when a worker is cut
-         off mid-flight, which is why the calls are counted.
-       - *Tests:* a worker crash mid-call; lease expiry during a call (the
-         late answer is refused, and the retry's answer wins); a retry after
-         expiry; cancellation during a call (renewal fails, the call is
-         aborted, nothing is written); and two workers claiming at once.
+   - **The web process runs no background agent work.** Today `server/index.js`
+     runs migrations and starts the request sweep in the same process that
+     serves the web app, and `GET /api/generated-drafts` lists across every
+     universe when `projectId` is left out. The web process ends up doing
+     neither.
+   - **Agents run on the author's computer, through Desk's agent runner.** The
+     site never starts an agent process for a user. Today's workstation sweep
+     is the prototype.
+     - *Pairing:* Desk signs in to the author's account with a device-code
+       flow. The site issues a runner token bound to one user and one device:
+       stored only as a hash, shown in account settings, revocable there, and
+       rotated periodically.
+     - *Scope:* a runner token can only list, claim and answer requests that
+       its own user filed, in universes where that user has write access. It
+       can't call any other API. In a shared universe, a request is answered
+       only by the requesting author's own runner, never another member's.
+     - *The division of work:* the site assembles the prompt from the
+       universe's canon, since it holds the data. It sends the runner the
+       prompt, the request ID, the claim generation and the claim secret. The
+       runner runs the author's approved tool inside Desk's executable
+       boundary (item 8) and returns the answer. The site validates the answer
+       with the same checks used today (`checkAnswer` and its siblings) before
+       storing it.
+     - *Delivery without polling the database:* a runner waits on an outbound
+       connection, never an open port. Waiting runners mustn't spend the
+       Hyperdrive allowance, so delivery goes through a per-user mailbox in
+       front of the database: a Durable Object with a WebSocket, or a long-poll
+       endpoint backed by it. The database is touched once when a request is
+       filed and once when it's answered, not on every wait. Decision 9.
+     - *Conversations too.* Collaborate's ask, propose-records and
+       propose-changes actions answer inside the HTTP request today, so the
+       deployed site can't reach an agent (they return 503). On the site they
+       become relayed:
+       - the page's request is filed as a conversation request to the
+         author's runner, and the response is `202` with a pending ID;
+       - the page waits for the answer through the same mailbox (or by
+         polling), within a stated time limit;
+       - on Desk's local app they still answer inline;
+       - a relay through a proxy never holds one HTTP request open for minutes.
+         nginx's 60-second read timeout and Cloudflare's roughly 100-second
+         limit would cut off answers that can take up to 150 seconds.
+     - *When no runner is online:* queued requests wait. A conversation shows
+       "Your agent isn't running: open Contesora Desk" after a short wait, and
+       expires after a stated limit, so the page never spins forever.
+     - *Idempotency and fencing:* the same rules whether the runner is Desk or
+       the paid tier's hosted worker:
+       - Each claim increments a claim generation number (a fencing token) and
+         issues a claim secret, stored as a hash.
+       - The answer is accepted only with the matching generation and secret,
+         within the lease, while the request is still pending. A runner whose
+         lease has expired can never write.
+       - The runner renews its lease on a heartbeat while its tool works. If
+         renewal fails (it lost the lease, or the request was cancelled), it
+         stops the tool.
+       - Leases outlast the tool's own timeout, so a slow but healthy run isn't
+         handed to a second runner. Retries are bounded, with backoff.
+       - This minimizes duplicate runs; it can't make them impossible. A run
+         already under way on someone's computer can't be recalled.
      - *Deletion and cancellation:* deleting an account or universe marks its
-       pending requests cancelled. The write-back checks, in the same
-       statement, that the request is still pending and its universe still
-       exists. An in-flight answer to a deleted account is discarded.
+       pending requests cancelled, and revokes the account's runner tokens.
+       The answer is accepted only if, in the same statement, the request is
+       still pending and its universe still exists.
      - *Quotas:* per-user limits on requests per day and on concurrent requests,
-       enforced when a request is filed and again when it's claimed.
-     - *What the operator can see:* for invited users, the worker assembles
-       prompts containing their writing, and the broker decrypts their API key
-       to call the model. Both run on the operator's hardware, so the operator
-       can technically see both. The privacy notice says so. Keys are encrypted
-       at rest with a key only the broker holds, and prompts aren't retained
-       after answering. Desk users' prompts and keys never leave their
-       computer.
+       enforced when a request is filed and again when it's claimed. These
+       protect the site's database allowance, not model spend, which is the
+       author's.
+     - *Prompt injection from co-authors:* in a shared universe, a prompt
+       includes other members' writing, and it runs in this author's local
+       agent. The executable boundary (tool features off, no shell, scratch
+       directory) is the defense. The runner also shows which universe and
+       which kind of request it's answering, and each author opts in per
+       universe before their agent answers requests there.
+     - *What the operator can see:* invited users' writing is on the
+       operator's Postgres (already in the privacy notice). Prompts are
+       assembled by the site and pass through it to the author's runner,
+       without being retained. The operator never holds or sees an invited
+       user's AI credentials. Model calls go from the author's computer to
+       their provider, under their own account and terms.
+     - *Tests:*
+       - a runner token can't list, claim or answer another user's request, or
+         reach any other API;
+       - a revoked or rotated-out token is refused;
+       - two runners for one user racing for one request produce one answer;
+       - lease expiry mid-run: the late answer is refused and the retry's
+         answer wins;
+       - cancellation mid-run stops the tool and writes nothing;
+       - the relayed conversation flow returns `202`, delivers the answer, and
+         shows the no-runner state and expiry;
+       - waiting runners make no database queries;
+       - a co-author's writing can't turn on tool features in another author's
+         agent.
+   - **The hosted model worker (paid tier only, phase 8)** is the one server-run
+     agent. It's a runner the operator runs, which claims requests through the
+     same claim API, and calls models through the capability broker (item 4).
+     Its database role is `app_worker` (item 1).
      - *Redaction, tested.* "Never logged" covers every place data can land,
        not just application logs:
-       - Worker logs and log pushes, Express and broker request logs, and tunnel
-         logs;
+       - Worker logs and log pushes, Express request logs, runner and Desk
+         logs, tunnel logs, and in the paid tier the broker's and hosted
+         worker's logs;
        - error reports, traces and spans;
-       - crash dumps and heap snapshots (core dumps disabled for the broker and
-         worker);
+       - crash dumps and heap snapshots (core dumps disabled for server
+         processes);
        - model-provider error bodies that echo headers or prompts;
        - audit events.
 
        Loggers write only allowlisted fields, never whole requests, headers or
-       provider responses. The test seeds a canary API key and a canary sentence
-       of writing, runs the full flow including failure paths (a provider 401
-       that echoes the request, a thrown exception, a timeout, a crash), then
+       provider responses. The test seeds a canary runner token, a canary
+       session token and a canary sentence of writing (plus a canary provider
+       key in the paid tier), runs the full flow including failure paths (a provider 401
+       that echoes the request, a tool that prints its input, a thrown
+       exception, a timeout, a crash), then
        scans every log sink, report and dump for either canary. Any match fails.
 10. **Deletion contract.** What deleting an account removes, keeps, and for how
    long:
@@ -657,36 +735,39 @@ writing session works exactly as it does today.
 - The authentication protocol from phase 0.5, in full. CORS restricted to the
   app's own origin.
 - **A privacy notice and explicit consent before any non-operator account.**
-  The notice says plainly that invited users' writing is stored on the
-  operator's hardware; that the agent worker assembles their prompts and uses
-  their API key, so the operator can technically see both; what's kept and for
-  how long; and what deletion does and doesn't reach. Consent is recorded with
-  the notice's version, and asked again when it changes.
+  The notice says plainly:
+  - that invited users' writing is stored on the operator's hardware;
+  - that prompts are assembled on the site and passed to the author's own agent
+    on their own computer, and aren't retained;
+  - that the site holds no AI credentials;
+  - what's kept, for how long, and what deletion does and doesn't reach.
+
+  Consent is recorded with the notice's version, and asked again when it
+  changes.
 - **Scoped data access,** following the phase 0.5 tenant-context design: the
   authenticated user and universe are bound parameters on every private query,
   through helpers. Child records resolve their universe on the server, never
   from a client-supplied `projectId`.
-- **The agent worker as a separate deployment,** with its own role, row-level
-  security and trust model (phase 0.5 item 9). The web server no longer migrates
-  on start or runs the sweep.
+- **The web server no longer migrates on start or runs the request sweep.**
+  Migrations are a deployment job. The operator's own agent work moves to the
+  operator's own runner (phase 2.5).
 - **Operator-only routes removed from the public deployment,** not just hidden:
   import scanning, exploration cycles, the composer, dashboard calls, local
-  agents, ComfyUI checks.
+  agents, ComfyUI and image-source checks.
 - **Shared characters and shared bestiary** become product-global and
   read-only: ordinary users can read them, but can't create, change or delete
   them.
-- **Image sources and agent keys** move to per-user encrypted credentials and
-  the outbound broker. `credentialEnv` and user-chosen endpoints are retired for
-  invited users.
+- **No AI or image credentials on the server.** `credentialEnv` and
+  user-chosen endpoints are retired from the public deployment.
 - **Export and import** implement bundle version 1. Deleting an account
   initiates deletion according to the deletion contract. Backups, audit
   records, shared media and public copies each follow their own retention
-  there. Published-edition rules come in phase 5. The same
-  bundle later moves a universe to Desk.
-- Agents for invited users: their own API key, used through the broker by the
-  request answering already running on the operator's network (claim-and-sweep
-  in `server/routes/generatedDrafts.js`). Or they draw in ChatGPT and save the
-  picture, which already works.
+  there. Published-edition rules come in phase 5. The same bundle later moves a
+  universe to Desk.
+- **Agents aren't part of phase 2.** Invited users can write, and draw in their
+  chat assistant and save pictures (already working). Collaborate and agent
+  requests arrive with the agent runner in phase 2.5, and until then the app
+  says so instead of returning a 503.
 - **Friends get only the authenticated vertical slice:** one universe,
   characters and one work, end to end. Routes grow into the slice as each passes
   the cross-account matrix. Every unconverted route stays operator-only, so
@@ -708,48 +789,62 @@ writing session works exactly as it does today.
   Public editions don't exist yet; phase 5 has its own publication test. Private
   pictures and reference files can't be fetched by a stranger or without a
   session through any path.
-- For every route in the slice, the matrix covers reads,
-  writes, deletes, moving a record to another universe, exports, list endpoints
-  and background jobs (the request sweep, image generation), for an owner, a
-  member, a stranger and no session.
+- For every route in the slice, the matrix covers reads, writes, deletes,
+  moving a record to another universe, exports, list endpoints and background
+  jobs, for an owner, a member, a stranger and no session.
 - The cache safety test passes: no user receives another user's cached
   response.
 - The privacy notice is published, and consent is recorded before the account
   is created.
-- The outbound-broker tests pass for image-source checks and `savePicture`.
+- The outbound-broker tests pass for `keepImage` and `savePicture`.
 - The repository guard test passes. The grants catalog test and the per-role
   integration test pass against a migrated database, with every forbidden
   operation failing with a permission error.
-- The redaction test passes: no canary key or canary writing appears in any log,
-  report, trace or dump.
+- The redaction test passes: no canary token or canary writing appears in any
+  log, report, trace or dump.
 - The forwarded-identity replay tests pass (once Express and Workers run side
   by side).
-- The broker authentication tests pass: peer-credential refusal, the claim
-  secret, generation and lease checks, and rejection of caller-supplied
-  credential, endpoint, universe or model fields.
 - The audit integrity tests pass: no forged actor, event type, timestamp or
   metadata, and no runtime role can change or delete audit rows.
 - The migration class lint passes, and each class's interruption test passes
-  against the operator's Postgres.
-
-Desk's executable-boundary tests gate phase 4, not phase 2. Invited users'
-agents call models through the broker with API keys, and never start local
-executables.
-- Migrations run only as a deployment job, and agent answering runs as the
-  private operator worker, with its per-universe access tested.
+  against the operator's Postgres. Migrations run only as a deployment job.
 - Account deletion follows the deletion contract, verified by a test that
   deletes an account and checks every item on it.
 - The tenant-context tests pass: context never leaks between pooled
-  transactions, missing context fails closed, and the agent worker can't read
-  or write outside the claimed request's universe.
+  transactions, missing context fails closed, and parameters for one user
+  never read another's rows.
 - The authentication acceptance criteria pass as tests: token reuse and expiry,
   OAuth state and PKCE, cookie flags, revocation, invite replay, rate limits,
   enumeration-safe responses and audit events.
-- The agent worker's race and cancellation tests pass: two workers claiming one
-  request produce one answer, and an answer to a deleted account is discarded.
 
 > **Friends and family:** invite-only, on the operator's hardware, at no cost.
 > The home internet's uptime is their uptime.
+
+### Phase 2.5: The agent runner
+
+Invited authors talk to an agent running on their own computer.
+
+- **Desk's first release is its agent runner:** pairing to an invited
+  account, the executable boundary, and the runner protocol from phase 0.5
+  item 9. The local library (PGlite, the offline app) comes in phase 4, in the
+  same app.
+- **Requests** (describe, compose, revise, parts, plates, pictures from local
+  tools) are delivered to the requesting author's runner and answered there.
+- **Collaborate conversations** are relayed: `202` and a pending ID, delivery
+  through the per-user mailbox, a "your agent isn't running" state, and
+  expiry. This replaces today's 503 on the deployed site.
+- **The operator's workstation runs a runner too,** replacing today's sweep. The
+  operator's personal tools stay operator-only.
+- Unsigned builds for friends, unless decision 4 accepts signing.
+
+**Done when** an invited author, with only Desk's runner and their own agent
+tool, gets answers to requests and Collaborate conversations on the site, and:
+
+- the runner tests from phase 0.5 item 9 pass (token scope and revocation, the
+  claim race, lease expiry, cancellation, the relay flow and no-runner state,
+  no database queries while waiting, co-author prompt injection);
+- Desk's executable-boundary suite from phase 0.5 item 8 passes;
+- the local security tests pass for the runner's own interface.
 
 ### Phase 3: The shared core, moved to Cloudflare functions
 
@@ -770,6 +865,9 @@ executables.
   Migrations are bundled into those two, so no host needs a migrations folder.
   A build test fails if the Worker bundle contains the runner or any migration
   SQL, and the Worker's database roles can't run DDL anyway.
+- **Runner endpoints and the mailbox in Workers.** The runner's claim and
+  answer endpoints move with the rest. The per-user mailbox becomes a Durable
+  Object, or a long-poll endpoint in front of it (decision 9).
 - **Private networking, in detail.** Hyperdrive reaches the operator's Postgres
   through **Workers VPC** (Cloudflare's recommended path; Tunnel is the
   alternative, and requires an Access service token).
@@ -817,9 +915,9 @@ test passes on both Postgres and PGlite.
 
 ### Phase 4: Contesora Desk, the free tier
 
-- A single app for macOS, Windows and Linux. It runs the same shared core on Node
-  and serves the Contesora app at `localhost`, with no account and no internet
-  needed to write.
+- The same Desk app as phase 2.5's runner, now with its own local library. It
+  runs the same shared core on Node and serves the Contesora app at `localhost`,
+  with no account and no internet needed to write. For macOS, Windows and Linux.
 - **Locally authenticated,** following the phase 0.5 model: bound to
   `127.0.0.1`, a per-install bearer token on every API and MCP call, Origin and
   CSRF checks, and agent commands limited to approved executables.
@@ -827,7 +925,9 @@ test passes on both Postgres and PGlite.
   dialect, so there's no second set of queries.
 - Agents run directly, the way the operator's workstation runs `claude` today:
   Claude Code, Codex, Gemini CLI, Grok Build. Antigravity is included if it has a
-  command-line mode (to verify). Or the author's own API key.
+  command-line mode (to verify). Or the author's own API key, stored in Desk.
+  Collaborate conversations answer inline, with no relay. An author with both a
+  local library and an invited account uses one runner for both.
 - Pictures in a folder, their own ComfyUI if they have one, EPUB export.
 - **Local MCP**, at no cost: Claude Desktop, Claude Code, Codex, Gemini CLI and
   Grok Build connect to Desk on the same computer.
@@ -945,7 +1045,33 @@ Desk, and from ChatGPT against an invited account.
   price before building anything.
 - **What it buys:** a managed database with point-in-time recovery; backed-up
   storage; a relay for reaching a Desk from other devices and from ChatGPT or
-  Gemini; hosted agents; billing.
+  Gemini; billing.
+- **Premium: a hosted model service on Amazon Bedrock,** for authors who don't
+  want to run an agent on their own computer.
+  - *It's a runner the operator runs.* The hosted model worker claims a
+    subscribed author's requests through the same claim API as Desk's runner,
+    so the claim, fencing, cancellation and relay designs don't change. From
+    the site's side it's another runner, authorized only for users on the
+    premium plan.
+  - *No user keys.* Model calls use the operator's AWS account through an IAM
+    role on the hosted worker, via the capability broker (phase 0.5 item 4).
+    There's no per-user credential vault to protect.
+  - *Where it runs:* next to Bedrock. AWS Lambda or a queue consumer suits
+    calls lasting up to minutes, with an IAM role and no stored keys. This is
+    where the "Workers or Lambda" comparison favors AWS. Workers could call
+    Bedrock with signed requests, but would need stored AWS keys.
+  - *Metering and money.* Bedrock is real per-token spend, so it's gated by the
+    paid-tier trigger:
+    - every call's tokens and cost are recorded per user;
+    - plans carry quotas, and hard per-user and account-wide spending caps are
+      checked before each call;
+    - AWS budget alarms are a second line;
+    - pricing sits above Bedrock's cost, and there's no free usage.
+  - *Privacy.* Premium authors' prompts go to Bedrock. The privacy notice names
+    AWS as a processor, and reflects Bedrock's data-use terms, checked before
+    launch.
+  - *Which models* are offered is decided at build time, from what Bedrock
+    makes available then.
 - It also brings the obligations that phase 5's basics don't cover: billing
   terms, age requirements, abuse controls at scale, practiced restores and an
   outside security review.
@@ -984,11 +1110,18 @@ Desk, and from ChatGPT against an invited account.
    statements against the daily allowance.
    *Recommended:* bound parameters through scoped helpers for the public role,
    enforced by a guard test; row-level security with transaction-local context
-   for the low-volume agent worker role.
+   for the paid tier's low-volume hosted model worker.
 8. **Shared characters and bestiary.** Product-global and read-only, or owned
    per user.
    *Recommended:* product-global and read-only for now, since nothing today
    needs users to author shared records.
+9. **How runners wait for work.** A per-user Durable Object with a WebSocket, or
+   a long-poll endpoint. Either way, waiting runners mustn't query the database.
+   *Recommended:* measure both against the free plan's limits in phase 0.5, with
+   a Durable Object preferred if its free allowance covers the expected number of
+   connected runners.
+10. **The premium Bedrock service.** Price, per-plan quotas, spending caps,
+    and which models to offer. Decided only once the paid-tier trigger is met.
 
 ## Risks
 
@@ -1023,6 +1156,16 @@ Desk, and from ChatGPT against an invited account.
 - **Server-side fetches.** Any endpoint or URL a user supplies and the server
   fetches reaches the operator's network. It must go through the outbound
   broker's allowlist, or not happen.
+- **No agent while the author's computer is off.** Invited authors' agents only
+  answer while Desk is running. That's the intended trade: no server-run agents
+  and no stored AI keys before the paid tier. The app says so clearly, and
+  requests wait rather than fail.
+- **A co-author's writing reaching your agent.** Shared universes put other
+  members' text into prompts that run on your computer. Hence the executable
+  boundary, the per-universe opt-in, and a test.
+- **Bedrock spend.** A hosted model service can outrun revenue quickly. Hence
+  metering per user, hard caps checked before every call, budget alarms, and no
+  free usage.
 - **PGlite is young.** It's version 0.4 and single-connection, with connection
   multiplexing added in March 2026. That's right for one author on one computer.
   It's not a server database.
@@ -1137,6 +1280,21 @@ against this document's text before revising.
 | Clarify migration transactionality. | Phase 0.5 item 9: transactional and non-transactional classes, per-host variants, a lint, and interruption tests per class |
 | Separate cache purge guarantees from publication semantics. | Phase 5 edition state table with exact responses for pages and pictures; origin state checks so correctness doesn't depend on purges; purges bound the residue; phase 3 and phase 5 tests |
 | Smaller: the design count; `app_auth`'s broad table grants; tests in the done-when list. | Four designs; `app_auth` reduced to `auth.*` functions, with the reason; phase 2 acceptance |
+
+### Direction change: operator, September 2026
+
+Not a review finding: two decisions from the operator.
+
+- **Users interact with an agent running on their own computer, not a
+  server-run process.** Server-run agents and per-user API keys for invited
+  users were removed. Invited authors now use Desk's agent runner (new phase 2.5,
+  and phase 0.5 item 9), and the site stores no AI credentials before the paid
+  tier. The capability broker, its authentication and the `app_worker` and
+  `app_broker` roles move to the paid tier. The Collaborate 503 on the deployed
+  site (dashboard task 1073) is resolved by relayed conversations in phase 2.5.
+- **A premium paid tier can offer a Bedrock-backed model service.** Added to
+  phase 8 as a runner the operator runs, through the same claim API, with no
+  user keys and hard spending caps (decision 10).
 
 ### Measurements
 
