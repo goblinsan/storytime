@@ -18,6 +18,9 @@
  * rewrites something already written look like a draft that behaved.
  */
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { env } from './env.js';
 
 export const CANON_REQUEST = 'character_canon_request';
@@ -244,23 +247,58 @@ export function agentModel(command = agentCommand()) {
   return flagged ? flagged[1].replace(/^['"]|['"]$/g, '') : 'the CLI default';
 }
 
+/**
+ * What Claude Code is always told when it answers for Contesora.
+ *
+ * An agent run is a prompt in and an answer out; everything it needs is in the
+ * prompt. Started bare, `claude -p` came with its full toolset (27 tools,
+ * Bash among them) and whatever instructions and servers the directory it was
+ * started in carried. So a Collaborate question wandered off into the repo,
+ * tried to run scripts, and then stalled on permission prompts that nobody
+ * can answer in print mode, asking the author to approve them.
+ *
+ * No tools, no project instructions, skills or MCP servers, and nothing saved
+ * as a session. Added when the command runs `claude` and does not already say
+ * otherwise, so a deliberately configured command still wins.
+ */
+const CLAUDE_BOUNDARY = [
+  ['--tools', ''],
+  ['--safe-mode'],
+  ['--strict-mcp-config'],
+  ['--disable-slash-commands'],
+  ['--no-session-persistence'],
+];
+
+export function agentArgs(command = agentCommand()) {
+  const [bin, ...rest] = command.split(' ').filter(Boolean);
+  if (path.basename(bin ?? '') !== 'claude') return [bin, rest];
+  const added = CLAUDE_BOUNDARY.filter(([flag]) => !rest.includes(flag)).flat();
+  return [bin, [...rest, ...added]];
+}
+
 export function runAgent(prompt, { command = agentCommand(), timeoutMs = 180_000 } = {}) {
   return new Promise((resolve, reject) => {
-    const [bin, ...rest] = command.split(' ').filter(Boolean);
-    const child = spawn(bin, rest, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const [bin, args] = agentArgs(command);
+    // An empty directory of its own, so there is no repository, no CLAUDE.md
+    // and no scripts to find even if a tool were somehow available.
+    const scratch = mkdtempSync(path.join(tmpdir(), 'contesora-agent-'));
+    const cleanup = () => rmSync(scratch, { recursive: true, force: true });
+    const child = spawn(bin, args, { cwd: scratch, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
+      cleanup();
       reject(new Error(`\`${command}\` timed out after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
     child.stdin.on('error', () => { /* the child may exit before reading */ });
     child.stdin.end(prompt);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`could not run \`${bin}\`: ${e.message}`)); });
+    child.on('error', (e) => { clearTimeout(timer); cleanup(); reject(new Error(`could not run \`${bin}\`: ${e.message}`)); });
     child.on('close', (code) => {
       clearTimeout(timer);
+      cleanup();
       if (code === 0) { resolve(out); return; }
       const said = `${out}${err}`.trim();
       // The commonest failure, and it exits 1 saying nothing on stderr.
