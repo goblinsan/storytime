@@ -864,6 +864,7 @@ function Detail({
                     hovered, so a work could be taken apart only by somebody who
                     already knew the control was there. */}
                 <DeleteCanon
+                  muted
                   kind="work"
                   id={p.id}
                   what="part"

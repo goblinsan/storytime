@@ -58,3 +58,46 @@ describe('writing the arc itself', () => {
     expect(checkArcAnswer({ beats: ['a', ' ', 'b'] }, ['beats'])).toEqual({ beats: ['a', 'b'] });
   });
 });
+
+/**
+ * Collaborate at the top of a new arc wrote In brief, Throughline and what it
+ * keeps out, and left the arc with no acts: nothing could propose an act, only
+ * write the fields of one that already existed.
+ */
+describe('proposing the acts themselves', () => {
+  const fresh = { ...base, acts: [], events: [], siblings: [] };
+
+  it('asks a new arc for all of its acts, as records', () => {
+    const { prompt, asked } = buildArcPrompt({ ...fresh, fields: ['acts'] });
+    expect(asked).toEqual(['acts']);
+    expect(prompt).toContain('IT HAS NO ACTS YET');
+    expect(prompt).toMatch(/"acts": \[ \{ "title": "\.\.\.", "summary": "\.\.\.", "beats": \["\.\.\.", "\.\.\."\] \} \]/);
+  });
+
+  it('asks an arc that has acts only for the ones it is missing', () => {
+    const { prompt } = buildArcPrompt({ ...base, events: [], siblings: [], fields: ['acts'] });
+    expect(prompt).toContain('Propose only the acts it is missing');
+    expect(prompt).toContain('answer "acts" with an empty list');
+    expect(prompt).not.toContain('IT HAS NO ACTS YET');
+  });
+
+  it('keeps a proposed act as a title, what it does, and its beats', () => {
+    expect(checkArcAnswer({
+      acts: [{ title: 'The Pull', summary: ' He answers. ', beats: ['One.', ' ', 'Two.'] }],
+    }, ['acts'])).toEqual({ acts: [{ title: 'The Pull', summary: 'He answers.', beats: ['One.', 'Two.'] }] });
+  });
+
+  it('does not number an act twice, drops one with no title, and says nothing of an empty list', () => {
+    const kept = checkArcAnswer({
+      acts: [{ title: 'Act 2: The Detour' }, { title: 'ACT IV - The Choice' }, { title: '', summary: 'Orphan.' }],
+    }, ['acts']);
+    expect(kept?.acts.map((a) => a.title)).toEqual(['The Detour', 'The Choice']);
+    expect(checkArcAnswer({ acts: [] }, ['acts'])).toBeNull();
+    expect(checkArcAnswer({ acts: 'three of them' }, ['acts'])).toBeNull();
+  });
+
+  it('holds a proposal to a readable number of acts', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ title: `Movement ${i + 1}` }));
+    expect(checkArcAnswer({ acts: many }, ['acts'])?.acts).toHaveLength(8);
+  });
+});

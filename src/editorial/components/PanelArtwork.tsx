@@ -132,7 +132,7 @@ export default function PanelArtwork({ panel, universeId, asked, pictures, busy,
       return <div key={row.id} className="panel-artwork__attempt">
         <p className="panel-artwork__attempt-head">
           <span>{`${when(row)} · ${stateOf(row, payload)}`}</span>
-          <button type="button" className="editorial-link editorial-link--discard" disabled={acting || busy}
+          <button type="button" className="editorial-link editorial-link--muted" disabled={acting || busy}
             onClick={remove}>Delete</button>
         </p>
         {payload.failed && <p role="alert">Drawing failed: {payload.failed.reason || 'No image returned.'}</p>}

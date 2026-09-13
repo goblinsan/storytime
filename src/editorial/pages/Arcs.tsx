@@ -99,6 +99,15 @@ const ACT_FIELDS: RecordSpec[] = [
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
+/** An act as the agent proposes it, before it is a record. */
+interface ProposedAct { title: string; summary?: string; beats?: string[] }
+
+/** The acts a request proposes, when it proposes acts rather than fields. */
+const proposedActs = (r: CanonRequest): ProposedAct[] | null => {
+  const acts = (r.payload?.proposed as unknown as { acts?: ProposedAct[] } | undefined)?.acts;
+  return Array.isArray(acts) ? acts : null;
+};
+
 /** How a field being written is known: the bare key for the arc, "act:key" for an act. */
 const claim = (field: string, actId?: string) => (actId ? `${actId}:${field}` : field);
 
@@ -228,12 +237,14 @@ export default function Arcs() {
                 for (const field of ARC_FIELDS) {
                   await editorialApi.askForArcCanon(universeId, id, [field.key], brief);
                 }
+                // And its acts: an arc from a brief is a shape, not three fields.
+                await editorialApi.askForArcCanon(universeId, id, ['acts'], brief);
               }}
               onCreated={(id, written) => {
                 index.retry();
                 requests.retry();
                 set({ open: id });
-                if (written) setSaid('Writing the arc. Each field arrives below as it lands.');
+                if (written) setSaid('Writing the arc and proposing its acts. Each arrives below as it lands.');
               }}
               onFailed={setSaid}
             />
@@ -354,7 +365,16 @@ function Detail({
     await editorialApi.updateArcAct(actId, { [field]: value });
     onChanged();
   };
-  const arcAskable = ARC_FIELDS.map((f) => f.key).filter((k) => !arcDrafting.has(k));
+  /**
+   * What the Collaborate at the top asks for. An arc with no acts is asked for
+   * them too, because an arc is its acts: asked of a new arc, this used to
+   * write three fields and leave the shape of the thing unmade. An arc that has
+   * acts is not asked for more from here -- that is the acts' own Collaborate,
+   * so tightening a throughline does not also invent a sixth act.
+   */
+  const arcAskable = [...ARC_FIELDS.map((f) => f.key), ...(arc.acts.length ? [] : ['acts'])]
+    .filter((k) => !arcDrafting.has(k));
+  const actsDrafting = arcDrafting.has('acts');
 
   return (
     <>
@@ -409,7 +429,7 @@ function Detail({
         onSave={save}
       />
 
-      {answered.filter((r) => !actOf(r)).map((row) => (
+      {answered.filter((r) => !actOf(r) && !proposedActs(r)).map((row) => (
         <Proposal
           key={row.id}
           request={row}
@@ -443,13 +463,65 @@ function Detail({
               }}
               onFailed={onSaid}
             />
+            {/* Proposes ACTS, each becoming a real one once it is accepted: the
+                ones the arc is missing, or all of them for an arc with none. */}
+            {actsDrafting ? (
+              <span className="editorial-field__drafting">Drafting…</span>
+            ) : (
+              <Collaborate
+                about={{ kind: 'arc', id: arc.id, fields: ['acts'] }}
+                disabled={filing}
+                onAsk={(brief) => onAskCanon(['acts'], brief)}
+              />
+            )}
           </div>
         </div>
 
+        {answered.filter((r) => !actOf(r) && proposedActs(r)).map((row) => {
+          const listed = proposedActs(row) ?? [];
+          return (
+            <Proposal
+              key={row.id}
+              request={row}
+              labelFor={() => 'Acts'}
+              acceptLabel={`Add ${plural(listed.length, 'act')}`}
+              acceptedMessage={`${plural(listed.length, 'act')} added, in order.`}
+              render={() => (
+                <ol className="editorial-placeproposal__list editorial-placeproposal__list--ordered" start={arc.acts.length + 1}>
+                  {listed.map((a) => (
+                    <li key={a.title}>
+                      <span className="editorial-workparts__title">{a.title}</span>
+                      {a.summary && <span className="editorial-workparts__summary">{a.summary}</span>}
+                      {(a.beats?.length ?? 0) > 0 && (
+                        <span className="editorial-workparts__summary">{plural(a.beats!.length, 'beat')}</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              onAccept={async () => {
+                // In order, each numbered after the last by the server, then
+                // given what it does and its beats.
+                for (const a of listed) {
+                  const made = await editorialApi.createArcAct(arc.id, a.title);
+                  if (a.summary || a.beats?.length) {
+                    await editorialApi.updateArcAct(made.id, {
+                      ...(a.summary ? { summary: a.summary } : {}),
+                      ...(a.beats?.length ? { beats: a.beats } : {}),
+                    });
+                  }
+                }
+              }}
+              onChanged={onChanged}
+              onSaid={onSaid}
+            />
+          );
+        })}
+
         {arc.acts.length === 0 && (
           <p className="editorial-rail__note">
-            No acts yet. An act is a movement of the arc with its own turn: add one, and
-            Collaborate inside it to have its beats written.
+            No acts yet. An act is a movement of the arc with its own turn: Collaborate to have
+            them proposed, or add one and Collaborate inside it to have its beats written.
           </p>
         )}
 

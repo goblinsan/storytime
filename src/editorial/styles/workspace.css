@@ -1720,6 +1720,23 @@
   text-decoration-color: color-mix(in srgb, var(--editorial-status-critical-text, #9f1239) 45%, transparent);
 }
 
+/* A delete that repeats down a list. Visible, so it can be found -- hidden
+   until hovered, nobody found it -- but in the muted ink and without an
+   underline, so a column of them does not read as a column of alarms. It
+   only turns critical when it is pointed at or has the focus. */
+.editorial-app .editorial-link.editorial-link--muted {
+  color: var(--editorial-text-muted, #57534e);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  text-decoration: none;
+}
+
+.editorial-app .editorial-link.editorial-link--muted:hover:not(:disabled),
+.editorial-app .editorial-link.editorial-link--muted:focus-visible {
+  color: var(--editorial-status-critical-text, #9f1239);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--editorial-status-critical-text, #9f1239) 45%, transparent);
+}
+
 /* A proposal in the batch review. Same dashed edge as the one that shows on
    the record itself, because it is the same object seen from the other end and
    should not look like a different kind of thing. */

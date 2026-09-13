@@ -23,7 +23,7 @@ import { editorialApi, type RecordKind } from '../api';
  * be sure about something they have not been told.
  */
 export default function DeleteRecord({
-  what, name, label = 'Delete', quiet = false, plain = false, consequences, onDelete, onDeleted, onSaid,
+  what, name, label = 'Delete', quiet = false, plain = false, muted = false, consequences, onDelete, onDeleted, onSaid,
 }: {
   /** What kind of thing this is, for the button: "draft", "character". */
   what: string;
@@ -38,6 +38,12 @@ export default function DeleteRecord({
   quiet?: boolean;
   /** An ordinary link, where there is no name to sit beside: the picture viewer. */
   plain?: boolean;
+  /**
+   * One of many down a list: always there to be found, but in muted ink until
+   * it is pointed at. A row of red Deletes read as a column of alarms, and the
+   * quiet one before it could not be found at all.
+   */
+  muted?: boolean;
   /**
    * What else changes, asked for when the dialog opens. `blocked` says why it
    * cannot be deleted at all -- a protected record -- and the dialog then
@@ -121,7 +127,9 @@ export default function DeleteRecord({
       <button
         ref={opener}
         type="button"
-        className={quiet ? 'editorial-link editorial-recordtitle__rename' : plain ? 'editorial-link' : 'editorial-link editorial-link--discard'}
+        className={quiet ? 'editorial-link editorial-recordtitle__rename'
+          : muted ? 'editorial-link editorial-link--muted'
+            : plain ? 'editorial-link' : 'editorial-link editorial-link--discard'}
         onClick={() => void show()}
       >
         {label}
@@ -188,7 +196,7 @@ export default function DeleteRecord({
  * surface shows.
  */
 export function DeleteCanon({
-  kind, id, what, name, label, quiet, plain, onDeleted, onSaid,
+  kind, id, what, name, label, quiet, plain, muted, onDeleted, onSaid,
 }: {
   kind: RecordKind;
   id: string;
@@ -197,6 +205,7 @@ export function DeleteCanon({
   label?: string;
   quiet?: boolean;
   plain?: boolean;
+  muted?: boolean;
   onDeleted: () => void;
   onSaid?: (s: string) => void;
 }) {
@@ -207,6 +216,7 @@ export function DeleteCanon({
       label={label}
       quiet={quiet}
       plain={plain}
+      muted={muted}
       consequences={async () => {
         const said = await editorialApi.recordConsequences(kind, id);
         const choices: DeleteChoice[] = [];

@@ -35,6 +35,24 @@ export const ARC_FIELD_NOTES = {
     + 'headings and notes about the throughline, scope or progress: they are not beats',
 };
 
+/**
+ * The acts themselves, proposed as records rather than written into a field.
+ *
+ * Asked of the arc, not of an act: which movements it has is a question about
+ * the whole shape, and an act cannot be asked about before it exists. Each one
+ * proposed becomes a real act -- title, what it does, and its beats -- once it
+ * is accepted.
+ */
+ARC_FIELD_NOTES.acts = 'the acts the arc moves through, in order: usually three to five '
+  + 'movements, each with its own turn. For each, a short title (no "Act 1:" in it), what it '
+  + 'does in two or three sentences -- where it starts, what turns in it, and where it leaves '
+  + 'things for the act after -- and its beats in order as short paragraphs, unnumbered';
+
+/** Fields answered with a list of records rather than a list of strings. */
+export const ARC_RECORD_FIELDS = new Set(['acts']);
+
+const MOST_ACTS = 8;
+
 export const ACT_FIELD_NOTES = {
   summary: 'what this act does, in two or three sentences: where it starts, what turns '
     + 'in it, and where it leaves things for the act after it. Only this act: say what '
@@ -95,7 +113,9 @@ function answerLines(asked, notes) {
     'Answer with JSON and nothing else:',
     '{',
     ...asked.map((f, i) => {
-      const example = ARC_LIST_FIELDS.has(f) ? '["...", "..."]' : '"..."';
+      const example = ARC_RECORD_FIELDS.has(f)
+        ? '[ { "title": "...", "summary": "...", "beats": ["...", "..."] } ]'
+        : ARC_LIST_FIELDS.has(f) ? '["...", "..."]' : '"..."';
       return `  "${f}": ${example}${i < asked.length - 1 ? ',' : ''}   // ${notes[f]}`;
     }),
     '}',
@@ -160,6 +180,16 @@ export function buildArcPrompt({
         'good. If a field is already right, return it unchanged.',
         '',
         ...written.map(([f, v]) => `CURRENT ${f}: ${v}`),
+        '',
+      ] : []),
+      ...(asked.includes('acts') ? acts.length ? [
+        'IT ALREADY HAS THE ACTS LISTED ABOVE. Propose only the acts it is missing, in the',
+        'order they come after those; do not propose any of them again. If the acts it has',
+        'already carry the whole arc, answer "acts" with an empty list.',
+        '',
+      ] : [
+        'IT HAS NO ACTS YET. Propose all of them, in order, so that together they carry the',
+        'whole arc from what sets it in motion to what it costs.',
         '',
       ] : []),
       ...revisionLines(previous, note),
@@ -232,7 +262,18 @@ export function checkArcAnswer(proposed, asked) {
   const kept = {};
   for (const field of asked) {
     const value = proposed[field];
-    if (ARC_LIST_FIELDS.has(field)) {
+    if (ARC_RECORD_FIELDS.has(field)) {
+      const acts = (Array.isArray(value) ? value : [])
+        .map((a) => ({
+          // A title that numbers itself is numbered twice: the arc numbers acts.
+          title: said(a?.title).replace(/^act\s+([0-9]+|[ivxlc]+)\s*[:.\-–—]\s*/i, ''),
+          summary: said(a?.summary),
+          beats: (Array.isArray(a?.beats) ? a.beats : []).map(said).filter(Boolean),
+        }))
+        .filter((a) => a.title)
+        .slice(0, MOST_ACTS);
+      if (acts.length) kept[field] = acts;
+    } else if (ARC_LIST_FIELDS.has(field)) {
       const list = Array.isArray(value) ? value.map((v) => String(v).trim()).filter(Boolean) : [];
       if (list.length) kept[field] = list;
     } else if (typeof value === 'string' && value.trim()) {

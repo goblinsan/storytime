@@ -1567,8 +1567,16 @@ async function answerArcRequest(draft) {
     const { prompt, asked } = act
       ? buildArcActPrompt({ ...asking, act })
       : buildArcPrompt({ ...asking, events, siblings });
-    const proposed = checkArcAnswer(extractJson(await runAgent(prompt)), asked);
-    if (!proposed) throw new Error('the answer held none of the fields asked for');
+    const answer = extractJson(await runAgent(prompt));
+    const proposed = checkArcAnswer(answer, asked);
+    if (!proposed) {
+      // Asked only for the acts an arc is missing, an empty list is an answer:
+      // the acts it has already carry it. Said as that, not as a failure to write.
+      if (asked.length === 1 && asked[0] === 'acts' && acts.length && Array.isArray(answer?.acts)) {
+        throw new Error(`it proposed no new acts; the ${acts.length} ${acts.length === 1 ? 'act' : 'acts'} it has may already carry the arc`);
+      }
+      throw new Error('the answer held none of the fields asked for');
+    }
 
     await db.run(`
       UPDATE generated_drafts
