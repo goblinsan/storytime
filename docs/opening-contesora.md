@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after four reviews.** September 2026. Codex's
+Status: **draft plan, revised after five reviews.** September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -51,8 +51,12 @@ flowchart LR
   Desk -. "same shared core and migrations;<br/>a universe moves between tiers as one file" .- Worker
 ```
 
-Free and invited users run the same code. The only difference is where the
-database lives. The paid tier is only an outline: nothing in it gets built until
+Free and invited users share the same domain and query core and the same
+migrations. They differ in where the database lives (PGlite on the author's
+computer, or the operator's Postgres), in how they authenticate (a per-install
+local token, or accounts and sessions), in where pictures are stored, in how
+agents run (directly on the author's computer, or through the operator's agent
+worker and capability broker), and in which host capabilities exist. The paid tier is only an outline: nothing in it gets built until
 paying users exist.
 
 ## What ties Contesora to one network today
@@ -211,15 +215,54 @@ checked in under `docs/`:
        membership check in the same statement as the read or write, not in a
        separate query before it. That's one statement, safe under pooling, and
        no gap between check and use.
-     - **Database privileges limit the blast radius.** Separate roles:
-       - *public app role:* tenant tables only, with no `TRUNCATE`, no DDL, and
-         no access to accounts, sessions, invites, credentials or audit tables;
-       - *auth role:* accounts, sessions and invites;
-       - *agent worker role:* described below;
-       - *migration role:* DDL, used only by the deployment job.
+     - **Database privileges limit the blast radius.** The roles, and exactly how
+       each request reaches what it needs:
+
+       | Role | Used by | Grants |
+       | --- | --- | --- |
+       | `app_owner` | nobody at runtime | Owns every table and the security-definer functions below. Can't log in. |
+       | `app_migrator` | the deployment job only | DDL on the schema. |
+       | `app_public` | the public Worker's cache-disabled Hyperdrive configuration, and Express during the transition | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tenant content tables. `SELECT` only on `shared_characters` and `shared_bestiary`. `EXECUTE` on `auth.resolve_session`, `app.can_access`, `app.manage_membership` and `app.audit`. No privileges on `accounts`, `sessions`, `invites`, `universe_members`, `credentials` or `audit_events`. No `TRUNCATE`, no DDL. |
+       | `app_auth` | sign-in, sign-out, invite and account routes, through a second cache-disabled configuration | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on `accounts`, `sessions` and `invites`. `EXECUTE` on `app.audit`. Nothing on tenant content. |
+       | `app_editions` | the cacheable configuration | `SELECT` on published-edition tables only. |
+       | `app_worker` | the agent worker | `SELECT` on tenant content tables and `UPDATE` on `generated_drafts`, both under row-level security with transaction-local context. `EXECUTE` on the capability broker's claim-verification function. Nothing on `credentials`. |
+       | `app_broker` | the capability broker only | `SELECT` on `credentials`, `SELECT` on `generated_drafts` claim columns, `INSERT` on model-call cost records. |
+
+       How the public role does its job without reading the protected tables:
+       - *Sessions:* `auth.resolve_session(token_hash)`, a security-definer
+         function, returns only the matching live session's user and session
+         ID, or nothing. One statement per request, safe under pooling. The
+         role can never list sessions.
+       - *Membership checks in the same statement:* repository SQL filters with
+         `app.can_access($user, $universe, 'read' | 'write' | 'owner')`, a
+         `STABLE` security-definer function over `universe_members`, in the
+         same `WHERE` clause as the read or write.
+       - *Managing members:* `app.manage_membership(actor, universe, user, role)`
+         checks the actor is an owner, changes the row and writes the audit
+         event, all inside the function.
+       - *Audit:* `app.audit(...)` inserts only; nobody but the operator reads
+         audit events.
+       - *Global records:* shared characters and bestiary are readable by the
+         public role and writable only by `app_migrator` (operator curation).
+       - *Function hygiene:* every security-definer function pins its
+         `search_path`, is owned by `app_owner`, and has `EXECUTE` revoked from
+         `PUBLIC` and granted only to the roles listed.
+
+       Desk runs PGlite as a single local owner. Roles don't apply there; its
+       boundary is the local security model (item 8).
 
        A missed tenant query in the public role can expose writing, but never
-       sessions, credentials or keys.
+       sessions, memberships, credentials or audit history.
+     - **Grants are tested against the real flow,** not asserted:
+       - a catalog test compares actual privileges (`pg_class` and `pg_proc`
+         ACLs, and function owners and `search_path`) with a checked-in
+         expected-grants file;
+       - an integration test connects as each role against a migrated database
+         and runs the whole request flow: sign in (`app_auth`), resolve the
+         session and read and write tenant data (`app_public`), add a member,
+         claim and answer a request (`app_worker` and `app_broker`);
+       - every forbidden operation is attempted and must fail with PostgreSQL's
+         permission error (`42501`).
      - **Tests cover every query path**, not every route: each repository
        method, list endpoints, deletes, moves between universes, exports, and
        background jobs, each for an owner, a member, a stranger and no
@@ -253,24 +296,36 @@ checked in under `docs/`:
    - *One front door:* the Worker receives every request and owns the routing
      table. Each route group is marked as served by the Worker or forwarded to
      Express, and the table is the single source of truth.
-   - *Sessions:* an opaque session ID in the cookie, backed by a server-side
-     session row both runtimes read. Revocation and logout delete the row, so
-     they take effect in both runtimes on the next request. Stateless signed
-     tokens can't be revoked that way.
-   - *Cookie signing:* HMAC with a key ring (current plus previous keys),
-     stored as a Worker secret and in Express's environment. Rotation adds a
-     key, re-signs cookies on use, then retires the old key. The procedure is
-     rehearsed.
-   - *Forwarded identity:* the Worker validates the session, then forwards to
-     Express with a signed identity header: user, session, method, path and a
-     timestamp, valid for seconds. Express accepts identity only from that
-     header, strips any client-supplied copy, and rejects stale or replayed
-     signatures. The tunnel accepts connections only from the Worker, through
-     an Access service token, so Express is never reachable directly.
+   - *Sessions (decided): a random opaque ID, not signed.* The cookie holds 256
+     random bits. The database stores only its SHA-256 hash, resolved through
+     `auth.resolve_session`. Nothing is derived from the cookie's contents, so
+     there's nothing to sign and no signing key to rotate. Revocation and
+     logout delete the row, so they take effect in both runtimes on the next
+     request. Session IDs rotate on sign-in and on privilege changes.
+   - *Forwarded identity:* the Worker resolves the session, then forwards to
+     Express with a signed identity header, HMAC-SHA-256 over:
+     - a key ID, the user and the session;
+     - the method, the path and query, and a hash of the body;
+     - a timestamp (accepted within 30 seconds);
+     - a random request ID, used once.
+
+     Express rejects a stale timestamp and any request ID it has already seen
+     within the window. The replay cache holds seen IDs for the window, in
+     memory while Express is one process, or in a shared store with a unique
+     constraint if it's ever more than one. The check applies to every
+     forwarded request, and is mandatory for writes. Express accepts identity
+     only from this header, and strips any client-supplied copy. The signing
+     keys are a key ring addressed by key ID, stored as a Worker secret and in
+     Express's environment; rotation adds a key, switches signing to it, then
+     retires the old one after the window. The tunnel accepts connections only
+     from the Worker, through an Access service token, so Express is never
+     reachable directly.
    - *Tests:* sign in through one runtime and use the session in the other;
      revoke or log out through each and confirm both refuse the next request; a
-     forged, replayed or stale identity header is rejected; a direct request to
-     Express that bypasses the Worker is refused.
+     forged header is rejected; replaying a valid header within its window is
+     rejected; changing the body, path or method under a valid signature is
+     rejected; a stale header is rejected; key rotation works across the
+     window; a direct request to Express that bypasses the Worker is refused.
 
    **Scoped data access.** Child records resolve their universe on the server,
    never from a client-supplied `projectId`.
@@ -306,7 +361,15 @@ checked in under `docs/`:
      forgery).
    - Users never choose an environment-variable name or an arbitrary network
      endpoint.
-   - Outbound calls go through a capability broker. The same rules apply to
+   - **The capability broker** is a separate process on the operator's network,
+     and the only holder of the key-encryption key and of database access to
+     `credentials` (`app_broker`). A user's key is used there, never handed
+     out. The agent worker asks the broker to make a model call for a request it
+     has claimed. The broker verifies the claim and its generation, checks
+     quotas, decrypts the key in memory, calls the provider, records the cost,
+     and returns the answer. Keys never reach the agent worker, Express or the
+     Worker.
+   - Outbound calls go through the capability broker. The same rules apply to
      every server-side fetch: image-source checks, media fetches (`keepImage`),
      and gateway-api's `savePicture` download links. Today `savePicture` checks
      only the host name, not the address it resolves to. The rules:
@@ -352,7 +415,8 @@ checked in under `docs/`:
    fresh. The rules:
    - Every private, authenticated read uses a Hyperdrive configuration with
      caching disabled. Caching is set per configuration, so the Worker binds
-     two: one cache-disabled for private data, one cacheable.
+     separate configurations: cache-disabled ones for private data and
+     sign-in, and a cacheable one for public editions (phase 3 lists all three).
    - Only public editions and immutable, content-addressed assets use the
      cacheable configuration.
    - No cached query relies on `current_setting()` or other session state as
@@ -391,10 +455,11 @@ checked in under `docs/`:
      and `GET /api/generated-drafts` lists across every universe when
      `projectId` is left out. The web process ends up doing neither. The worker's
      trust and race model:
-     - *Database role:* its own role. It may read the canon of the universe a
-       request belongs to, and write only that request's row (`generated_drafts`
-       payload and status). No access to accounts, sessions or credential tables
-       beyond decrypting the one key a request needs.
+     - *Database role:* `app_worker` (item 1). It reads the canon of the
+       universe a request belongs to, and writes only that request's row
+       (`generated_drafts` payload and status). It has no access to accounts,
+       sessions or credentials. Model calls go through the capability broker
+       (item 4), which holds the keys.
      - *Tenant context:* row-level security, set transaction-locally per claimed
        request (item 1).
      - *Idempotency and fencing:*
@@ -421,19 +486,44 @@ checked in under `docs/`:
        exists. An in-flight answer to a deleted account is discarded.
      - *Quotas:* per-user limits on requests per day and on concurrent requests,
        enforced when a request is filed and again when it's claimed.
-     - *What the operator can see:* for invited users, the worker necessarily
-       assembles prompts containing their writing, and decrypts their API key
-       to call the model. So the operator can technically see both. The privacy
-       notice says so. Keys are encrypted at rest with a key only the worker
-       holds, never logged, and prompts aren't retained after answering. Desk
-       users' prompts and keys never leave their computer.
+     - *What the operator can see:* for invited users, the worker assembles
+       prompts containing their writing, and the broker decrypts their API key
+       to call the model. Both run on the operator's hardware, so the operator
+       can technically see both. The privacy notice says so. Keys are encrypted
+       at rest with a key only the broker holds, and prompts aren't retained
+       after answering. Desk users' prompts and keys never leave their
+       computer.
+     - *Redaction, tested.* "Never logged" covers every place data can land,
+       not just application logs:
+       - Worker logs and log pushes, Express and broker request logs, and tunnel
+         logs;
+       - error reports, traces and spans;
+       - crash dumps and heap snapshots (core dumps disabled for the broker and
+         worker);
+       - model-provider error bodies that echo headers or prompts;
+       - audit events.
+
+       Loggers write only allowlisted fields, never whole requests, headers or
+       provider responses. The test seeds a canary API key and a canary sentence
+       of writing, runs the full flow including failure paths (a provider 401
+       that echoes the request, a thrown exception, a timeout, a crash), then
+       scans every log sink, report and dump for either canary. Any match fails.
 10. **Deletion contract.** What deleting an account removes, keeps, and for how
    long:
    - **Database rows,** including rows that outlive their universe today:
      `assets` sets its `project_id` to null on delete instead of cascading.
-   - **Media-store objects.** Pictures are content-addressed, so two accounts
-     can share one file. A file is deleted only when nothing references it;
-     alternatively, each account gets its own namespace.
+   - **Media-store objects (decided): a namespace per account.** Pictures stay
+     content-addressed, but the key is the account plus the hash, so
+     deduplication happens only within an account. There are two reasons:
+     - Global deduplication lets one user learn whether another has already
+       stored an exact picture. Today the store answers "already in storage"
+       for a known hash, which would become a cross-account signal.
+     - Deleting an account becomes deleting its prefix, with no reference
+       counting across accounts.
+
+     The operator's existing pictures migrate into the operator's namespace.
+     Public editions copy pictures into a separate public namespace, deleted
+     with the edition.
    - **Published editions,** and purging their CDN caches.
    - **Pending agent requests,** which are cancelled so a background job can't
      recreate data.
@@ -512,9 +602,10 @@ writing session works exactly as it does today.
 
 **Done when**, before the first non-operator account is created:
 
-- The cross-account test matrix runs against the full public surface, not just
-  `/api`: every API alias, pictures and reference files through every alias,
-  public editions, static assets, the app fallback and health endpoints. Private
+- The cross-account test matrix runs against the full public surface present
+  in phase 2, not just `/api`: every API alias, pictures and reference files
+  through every alias, static assets, the app fallback and health endpoints.
+  Public editions don't exist yet; phase 5 has its own publication test. Private
   pictures and reference files can't be fetched by a stranger or without a
   session through any path.
 - For every route in the slice, the matrix covers reads,
@@ -526,8 +617,13 @@ writing session works exactly as it does today.
 - The privacy notice is published, and consent is recorded before the account
   is created.
 - The outbound-broker tests pass for image-source checks and `savePicture`.
-- The repository guard test passes, and the database roles are in place: the
-  public role can't read sessions, credentials or audit tables.
+- The repository guard test passes. The grants catalog test and the per-role
+  integration test pass against a migrated database, with every forbidden
+  operation failing with a permission error.
+- The redaction test passes: no canary key or canary writing appears in any log,
+  report, trace or dump.
+- The forwarded-identity replay tests pass (once Express and Workers run side
+  by side).
 - Migrations run only as a deployment job, and agent answering runs as the
   private operator worker, with its per-universe access tested.
 - Account deletion follows the deletion contract, verified by a test that
@@ -554,11 +650,15 @@ writing session works exactly as it does today.
   storage and image generation become *host capabilities* that each host
   (Workers, Desk, the operator's network) supplies.
 - **A database interface, not a driver swap.** Today `server/db.js` is built on
-  `pg.Pool`, with migrations read from the filesystem. The core gets a small
-  interface (query, transaction, migrate), implemented over `pg` via Hyperdrive
+  `pg.Pool`, with migrations read from the filesystem. The core's runtime
+  interface is query and transaction only, implemented over `pg` via Hyperdrive
   and over PGlite's own client. PGlite's client API differs: callback
-  transactions, and a separate `exec` for multi-statement SQL. Migrations are
-  bundled into code, so no host needs a migrations folder.
+  transactions, and a separate `exec` for multi-statement SQL.
+- **Migration is a separate capability, by build boundary.** A migration runner
+  lives in its own module, which only the deployment job and Desk import.
+  Migrations are bundled into those two, so no host needs a migrations folder.
+  A build test fails if the Worker bundle contains the runner or any migration
+  SQL, and the Worker's database roles can't run DDL anyway.
 - **Private networking, in detail.** Hyperdrive reaches the operator's Postgres
   through **Workers VPC** (Cloudflare's recommended path; Tunnel is the
   alternative, and requires an Access service token).
@@ -569,8 +669,13 @@ writing session works exactly as it does today.
   - Defined failure behavior: when the database is unreachable, the app shows a
     clear "can't reach the library right now" state with retry, never a blank
     page or a half-saved edit.
-- **Two Hyperdrive configurations.** One cache-disabled, for every private
-  read and all writes. One cacheable, for public editions and immutable assets.
+- **Three Hyperdrive configurations**, each connecting as one database role
+  (phase 0.5 item 1):
+  - cache-disabled as `app_public`, for private reads and writes;
+  - cache-disabled as `app_auth`, for sign-in and account routes;
+  - cacheable as `app_editions`, for public editions and immutable assets
+    (phase 5).
+
   This follows the phase 0.5 cache rules.
 - **Migrations as a deployment job** that runs once per release, never in a
   Worker.
@@ -647,9 +752,19 @@ without the token is refused, and an unapproved executable never runs.
   Worker at `/read/<author>/<work>`. Republishing adds an edition, and old links
   keep working. Per-author size and publish-rate limits keep this inside R2's free storage
   and operation quotas. An account-wide budget and circuit breaker tracks R2's
-  storage, write and read quotas separately. At a threshold it pauses new
-  publishing before the free tier is exceeded, while existing editions keep
-  serving.
+  storage, write and read quotas separately:
+  - *Storage or writes near the limit:* new publishing pauses; existing
+    editions keep serving.
+  - *Reads near the limit:* pausing publishing doesn't stop reads, so editions
+    serve from the Workers Cache API with long cache lifetimes. Versioned
+    edition keys make that safe, and a cache hit costs no R2 read.
+  - *Reads at the limit:* cache misses get a "temporarily unavailable, back
+    soon" page with a retry time until the monthly quota resets. That's
+    temporary withdrawal, not throttling and not paid overage. The operator is
+    alerted, and paying for overage is an explicit operator decision, never
+    automatic.
+  - *Publication test:* phase 5 has its own test for publishing, unpublishing,
+    cache purge, the public namespace, and each circuit-breaker state.
 - Other note apps (Notion, Google Docs) use the same bundle format, as they're
   asked for.
 
@@ -853,6 +968,19 @@ before revising.
 | SSRF protections need concrete rules. | Phase 0.5 item 4: scheme and port, blocked address ranges, DNS rebinding, per-hop redirect checks, size and type caps, tests for both fetch paths; phase 2 acceptance |
 | The privacy disclosure must come before the first friend; deletion wording is too absolute. | Phase 2: notice and recorded consent before any non-operator account; deletion "initiates deletion according to the contract"; phase 5 updates the notice for public content |
 | Smaller: the 66-author figure is theoretical (practical ~40 and ~56); Cache API hits avoid Hyperdrive, misses don't; edition cache versioning and purge; inventory beyond the router table; an account-wide R2 circuit breaker; a Review 4 log entry. | Cost table and notes; risks; phase 3 query budget and edition caching; phase 0.5 item 2; phase 5 |
+
+### Review 5: Codex, September 2026
+
+The verdict: close. The previous six issues are addressed; three
+implementation and security blockers remain before phase 2. Each citation was
+checked against this document's text before revising.
+
+| Finding | Addressed in |
+| --- | --- |
+| The role model conflicts with authentication and membership: the public role can't read sessions or members, yet must resolve sessions and check membership in the same statement, and read global records. | Phase 0.5 item 1: a role table with exact grants; security-definer functions `auth.resolve_session`, `app.can_access`, `app.manage_membership` and `app.audit`; read-only global tables; a grants catalog test and a per-role integration test that expects permission errors |
+| The cookie design mixes opaque IDs with signing, and the forwarded identity header can be replayed within its window. | Phase 0.5 item 1: decided on an unsigned random opaque ID stored hashed; the identity header gains a single-use request ID with a replay cache, a body hash, and key IDs for rotation; replay, tamper and rotation tests |
+| Credential access and operational logging are underspecified. | Phase 0.5 item 4: the capability broker, sole holder of keys, which makes the model call itself; item 9: a canary-based redaction test across logs, reports, traces, dumps and provider responses |
+| Smaller: decide the media namespace; phase 2 mentions editions; `migrate` on the runtime interface; R2 read overage; the "only difference is the database" claim. | Deletion contract (a namespace per account, with the deduplication-oracle reason); phase 2 acceptance and a phase 5 publication test; phase 3 build boundary; phase 5 circuit-breaker states; the three-tiers description |
 
 ### Measurements
 
