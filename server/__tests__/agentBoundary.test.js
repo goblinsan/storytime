@@ -43,3 +43,17 @@ process.stdin.on('end', () => console.log(JSON.stringify({ cwd: process.cwd() })
     expect(answer.cwd).toBe(process.cwd());
   });
 });
+
+describe('how long an agent run may take', () => {
+  it('allows a full review with tools, not the old 150 seconds', async () => {
+    const { agentTimeoutMs } = await import('../canonAgent.js');
+    delete process.env.CONTESORA_AGENT_TIMEOUT_MS;
+    expect(agentTimeoutMs()).toBe(15 * 60_000);
+    process.env.CONTESORA_AGENT_TIMEOUT_MS = '1234';
+    try {
+      expect(agentTimeoutMs()).toBe(1234);
+    } finally {
+      delete process.env.CONTESORA_AGENT_TIMEOUT_MS;
+    }
+  });
+});

@@ -65,11 +65,12 @@ router.post('/ask', async (req, res) => {
   });
 
   try {
-    const answer = String(await runAgent(prompt, { timeoutMs: 150_000 })).trim();
+    const answer = String(await runAgent(prompt)).trim();
     if (!answer) throw new Error('the agent said nothing');
     return res.json({ answer });
   } catch (error) {
-    return res.status(502).json({ error: `No answer: ${error.message}` });
+    console.warn(`collaborate ask: ${error.message}`);
+    return res.status(502).json({ error: error.message });
   }
 });
 
@@ -98,9 +99,10 @@ router.post('/propose-records', async (req, res) => {
 
   let proposed;
   try {
-    proposed = extractJson(await runAgent(prompt, { timeoutMs: 150_000 }));
+    proposed = extractJson(await runAgent(prompt));
   } catch (error) {
-    return res.status(502).json({ error: `No proposal: ${error.message}` });
+    console.warn(`collaborate propose-records: ${error.message}`);
+    return res.status(502).json({ error: error.message });
   }
   const existing = [...index.names.values()].map((n) => String(n).toLowerCase());
   const kept = checkNewRecords(proposed, { kinds, existing });
@@ -263,10 +265,11 @@ router.post('/propose-changes', async (req, res) => {
     const raw = await runAgent(buildChangePlanPrompt({
       kind, record, parts: parts.map((p) => ({ ...p, words: Number(p.words) || 0 })), thread: turns,
       request: typeof now === 'string' ? now : '', selfFields,
-    }), { timeoutMs: 150_000 });
+    }));
     plan = checkChangePlan(extractJson(raw), { kind, numbers: parts.map((p) => p.number), selfFields });
   } catch (error) {
-    return res.status(502).json({ error: `No plan: ${error.message}` });
+    console.warn(`collaborate propose-changes: ${error.message}`);
+    return res.status(502).json({ error: error.message });
   }
 
   const talk = turns.slice(-10).map((t) => `${t.role === 'agent' ? 'You' : 'Author'}: ${t.text}`).join('\n');

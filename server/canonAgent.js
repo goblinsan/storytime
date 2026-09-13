@@ -266,7 +266,17 @@ export function agentArgs(command = agentCommand()) {
   return [bin, [...rest, ...added]];
 }
 
-export function runAgent(prompt, { command = agentCommand(), timeoutMs = 180_000 } = {}) {
+/**
+ * How long one agent run may take before it is stopped.
+ *
+ * With its tools the agent pulls what a question needs -- every chapter of a
+ * work, the dossier, the canon -- and a real review of five chapters runs past
+ * two and a half minutes. The old 150-second limit killed it seconds before it
+ * answered. `CONTESORA_AGENT_TIMEOUT_MS` overrides.
+ */
+export const agentTimeoutMs = () => Number(env('AGENT_TIMEOUT_MS')) || 15 * 60_000;
+
+export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs() } = {}) {
   return new Promise((resolve, reject) => {
     const [bin, args] = agentArgs(command);
     const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });

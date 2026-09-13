@@ -1846,7 +1846,7 @@ export const editorialApi = {
     about: { kind: string; id: string; fields?: string[]; thread: CollaborateTurn[]; question: string },
     signal?: AbortSignal,
   ): Promise<{ answer: string }> {
-    return request('POST', '/collaborate/ask', { signal, body: about }) as Promise<{ answer: string }>;
+    return request('POST', '/collaborate/ask', { signal, body: about, details: true }) as Promise<{ answer: string }>;
   },
 
   /**
@@ -1857,7 +1857,7 @@ export const editorialApi = {
     about: { kind: string; id: string; thread: CollaborateTurn[]; request?: string },
     signal?: AbortSignal,
   ): Promise<{ projectId: string; asked: PlannedChange[] }> {
-    return request('POST', '/collaborate/propose-changes', { signal, body: about }) as Promise<
+    return request('POST', '/collaborate/propose-changes', { signal, body: about, details: true }) as Promise<
       { projectId: string; asked: PlannedChange[] }>;
   },
 
@@ -1866,7 +1866,7 @@ export const editorialApi = {
     about: { kind: string; id: string; thread: CollaborateTurn[]; request?: string },
     signal?: AbortSignal,
   ): Promise<{ projectId: string; records: OfferedRecord[]; dropped?: Array<{ name: string; why: string }> }> {
-    return request('POST', '/collaborate/propose-records', { signal, body: about }) as Promise<
+    return request('POST', '/collaborate/propose-records', { signal, body: about, details: true }) as Promise<
       { projectId: string; records: OfferedRecord[]; dropped?: Array<{ name: string; why: string }> }>;
   },
 
@@ -1875,7 +1875,7 @@ export const editorialApi = {
     records: Array<{ kind: string; id: string; name: string; brief: string; ties?: OfferedRecord['ties'] }>,
     thread: CollaborateTurn[], signal?: AbortSignal,
   ): Promise<{ filed: number; tied: number; missing: string[] }> {
-    return request('POST', '/collaborate/write', { signal, body: { records, thread } }) as Promise<
+    return request('POST', '/collaborate/write', { signal, body: { records, thread }, details: true }) as Promise<
       { filed: number; tied: number; missing: string[] }>;
   },
 

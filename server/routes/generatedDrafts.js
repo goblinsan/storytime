@@ -1755,8 +1755,7 @@ async function answerWorkRequest(draft) {
       ...ctx, fields, brief: draft.payload?.brief,
       previous: draft.payload?.previous, note: draft.payload?.note, revise: draft.payload?.revise,
     });
-    // A chapter takes a minute or two to write; the default is sized for fields.
-    const raw = await runAgent(prompt, asked.includes('content') ? { timeoutMs: 480_000 } : undefined);
+    const raw = await runAgent(prompt);
     const proposed = readWorkAnswer(raw, asked);
     if (!proposed) throw new Error('the answer held none of the fields asked for');
     // The prose it revised, kept with the proposal, so what the revision
