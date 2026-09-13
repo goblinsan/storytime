@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { editorialApi, type CanonRequest, type MediaAsset, type PanelImagePrompt, type PanelImageSettings, type WorkPanel } from '../api';
 import { transferredFiles } from '../panelImport';
+import { mediaUrl } from '../mediaUrl';
 
 type ImagePayload = {
   proposed?: Partial<PanelImagePrompt> & { images?: string[]; prompt?: string; negative?: string };
@@ -99,7 +100,7 @@ export default function PanelArtwork({ panel, universeId, asked, pictures, busy,
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="panel-artwork__file"
         aria-label={`Upload image for panel ${panel.panelNumber}`} disabled={busy}
         onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void onImport(files); e.target.value = ''; }} />
-      {pictures[0] && <img className="editorial-board__art" src={pictures[0].url} alt={`Artwork for panel ${panel.panelNumber}`} />}
+      {pictures[0] && <img className="editorial-board__art" src={mediaUrl(pictures[0].url)} alt={`Artwork for panel ${panel.panelNumber}`} />}
       <p>{busy ? 'Importing…' : 'Drop an image here, or select this area and paste.'}</p>
       <small>PNG, JPEG, WebP or GIF · up to 32 MB · one image at a time</small>
     </div>
@@ -137,7 +138,7 @@ export default function PanelArtwork({ panel, universeId, asked, pictures, busy,
         </p>
         {payload.failed && <p role="alert">Drawing failed: {payload.failed.reason || 'No image returned.'}</p>}
         {generated && <div className="editorial-board__candidates">{(payload.proposed?.images ?? []).map((url, i) => <figure className="editorial-board__candidate" key={url}>
-          <img src={url} alt={`Panel ${panel.panelNumber}, candidate ${i + 1}`} loading="lazy" />
+          <img src={mediaUrl(url)} alt={`Panel ${panel.panelNumber}, candidate ${i + 1}`} loading="lazy" />
           <figcaption><button type="button" className="editorial-button editorial-button--secondary" disabled={acting || busy}
             onClick={() => void action(async () => {
               const kept = await editorialApi.keepPanelPicture(universeId, panel.id, url);

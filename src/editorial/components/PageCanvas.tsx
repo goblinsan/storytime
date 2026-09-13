@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react';
 import type { MediaAsset, WorkPage } from '../api';
 import { transferredFiles } from '../panelImport';
 import { artworkStyle, framesFor, letteringOf, LETTERING_NAMES, PAGE_FORMATS, type PageDesign } from '../pageDesign';
+import { mediaUrl } from '../mediaUrl';
 
 export default function PageCanvas({ page, design, pictures, selected, preview = false, miniature = false,
   onSelect, onPointerDown, onKeyDown, onTextPointerDown, onTextKeyDown, canvasRef, onImport,
@@ -43,7 +44,7 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect?.(panel.id); }
               else onKeyDown?.(e, panel.id);
             }}>
-            {art ? <img src={art.url} alt={miniature ? '' : panel.description} draggable={false}
+            {art ? <img src={mediaUrl(art.url)} alt={miniature ? '' : panel.description} draggable={false}
               style={artworkStyle(frame)} /> :
               <div className="page-canvas__placeholder">
                 <span className="page-canvas__ghost-number">{String(panel.panelNumber).padStart(2, '0')}</span>

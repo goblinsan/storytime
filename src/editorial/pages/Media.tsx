@@ -8,6 +8,7 @@ import Surface from '../components/Surface';
 import SurfaceMasthead from '../components/SurfaceMasthead';
 import { universeSectionPath, type UniverseSection } from '../paths';
 import CopyPicture from '../components/CopyPicture';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * Every picture this universe holds, at a size you can look across.
@@ -151,7 +152,7 @@ function Viewer({
           opened window-tall with the picture floating in the middle. */}
       <div className="editorial-viewer__body">
         <div className="editorial-viewer__stage">
-          <img className="editorial-viewer__image" src={asset.url} alt={nameOf(asset)} />
+          <img className="editorial-viewer__image" src={mediaUrl(asset.url)} alt={nameOf(asset)} />
         </div>
 
         <div className="editorial-viewer__detail">
@@ -358,7 +359,7 @@ export default function Media() {
               >
                 <img
                   className="editorial-thumb__image"
-                  src={asset.url}
+                  src={mediaUrl(asset.url)}
                   alt=""
                   loading="lazy"
                 />

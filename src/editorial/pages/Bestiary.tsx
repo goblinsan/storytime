@@ -16,6 +16,7 @@ import NewRecord from '../components/NewRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
 import PlaceSelect from '../components/PlaceSelect';
 import CopyPicture from '../components/CopyPicture';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * What lives here, and where you would meet it.
@@ -712,7 +713,7 @@ function Detail({
         <ul className="editorial-placepics">
           {pictures.map((pic) => (
             <li key={pic.id} className="editorial-placepics__item">
-              <img src={pic.url} alt={pic.title || creature.name} />
+              <img src={mediaUrl(pic.url)} alt={pic.title || creature.name} />
               <span className="editorial-placepics__caption"><CopyPicture url={pic.url} /></span>
             </li>
           ))}
@@ -726,7 +727,7 @@ function Detail({
             <div className="editorial-drawn__sheet">
               {images.map((url) => (
                 <figure className="editorial-drawn__item" key={url}>
-                  <img src={url} alt={`A candidate picture of ${creature.name}`} />
+                  <img src={mediaUrl(url)} alt={`A candidate picture of ${creature.name}`} />
                   <figcaption>
                     <button
                       type="button"

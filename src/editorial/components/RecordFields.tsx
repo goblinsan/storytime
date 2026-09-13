@@ -5,6 +5,7 @@ import { IMAGE_REQUEST } from '../api';
 import type { CanonRequest, CanonRow } from '../api';
 import { CANON_FIELDS, CANON_PARTS, readField, text } from '../canonFields';
 import RecordSections, { type RecordSpec } from './RecordSections';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * What the canon records about a person, including what it does not.
@@ -149,7 +150,7 @@ function ImageProposal({
           <figure className="editorial-preview" key={url}>
             <img
               className="editorial-preview__image"
-              src={url}
+              src={mediaUrl(url)}
               // What it is a picture of, which is the only thing a reader who
               // cannot see it needs. "Preview 1" describes its position in a
               // row they are not looking at.

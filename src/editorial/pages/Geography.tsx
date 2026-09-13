@@ -17,6 +17,7 @@ import { DeleteCanon } from '../components/DeleteRecord';
 import Proposal from '../components/Proposal';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
 import CopyPicture from '../components/CopyPicture';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * A place, as you would meet it.
@@ -580,7 +581,7 @@ function Drawn({
       <div className="editorial-drawn__sheet">
         {images.map((url) => (
           <figure className="editorial-drawn__item" key={url}>
-            <img src={url} alt={`A candidate ${kind}`} />
+            <img src={mediaUrl(url)} alt={`A candidate ${kind}`} />
             <figcaption>
               <button
                 type="button"
@@ -759,7 +760,7 @@ function Hero({
       <figure className="editorial-hero__frame">
         <img
           className="editorial-hero__image"
-          src={showing.url}
+          src={mediaUrl(showing.url)}
           alt={titleOf(showing.title, place.name)}
         />
         <figcaption className="editorial-hero__caption">
@@ -830,7 +831,7 @@ function Hero({
               aria-label={titleOf(pic.title, `Picture ${i + 1} of ${place.name}`)}
               onClick={() => setAt(i)}
             >
-              <img src={pic.url} alt="" />
+              <img src={mediaUrl(pic.url)} alt="" />
             </button>
           ))}
         </div>
@@ -954,7 +955,7 @@ function MapShelf({
                 className="editorial-button editorial-mapshelf__item"
                 onClick={() => onOpen(m.id)}
               >
-                <img src={m.url} alt="" className="editorial-mapshelf__thumb" />
+                <img src={mediaUrl(m.url)} alt="" className="editorial-mapshelf__thumb" />
                 <span className="editorial-mapshelf__name">
                   {m.purpose || `Map ${i + 1}`}
                 </span>
@@ -2466,7 +2467,7 @@ function Candidates({
           <div className="editorial-candidates" key={row.id}>
             {images.map((url) => (
               <figure className="editorial-candidates__item" key={url}>
-                <img src={url} alt="A candidate picture of this place" />
+                <img src={mediaUrl(url)} alt="A candidate picture of this place" />
                 <figcaption>
                   <button
                     type="button"
@@ -2497,7 +2498,7 @@ function Candidates({
           <div className="editorial-candidates" key={row.id}>
             {images.map((url) => (
               <figure className="editorial-candidates__item" key={url}>
-                <img src={url} alt="A candidate map" />
+                <img src={mediaUrl(url)} alt="A candidate map" />
                 <figcaption>
                   <button
                     type="button"

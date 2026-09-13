@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * Put a kept picture on the clipboard, so it can be pasted somewhere else.
@@ -40,7 +41,7 @@ export default function CopyPicture({ url, label = 'Copy picture' }: { url: stri
 }
 
 async function asPng(url: string): Promise<Blob> {
-  const response = await fetch(url, { credentials: 'same-origin' });
+  const response = await fetch(mediaUrl(url), { credentials: 'same-origin' });
   if (!response.ok) throw new Error(`could not read the picture (${response.status})`);
   const blob = await response.blob();
   if (blob.type === 'image/png') return blob;

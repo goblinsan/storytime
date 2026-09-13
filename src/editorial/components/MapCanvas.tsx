@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MapPin } from '../api';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * A drawing with places on it.
@@ -248,7 +249,7 @@ export default function MapCanvas({
       ) : (
         <img
           className="editorial-mapcanvas__image"
-          src={url}
+          src={mediaUrl(url)}
           alt={alt}
           draggable={false}
           onError={() => setBroken(true)}

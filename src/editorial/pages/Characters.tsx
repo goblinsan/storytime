@@ -17,6 +17,7 @@ import NewRecord from '../components/NewRecord';
 import RecordTitle from '../components/RecordTitle';
 import { DeleteCanon } from '../components/DeleteRecord';
 import CopyPicture from '../components/CopyPicture';
+import { mediaUrl } from '../mediaUrl';
 
 type Tier = 'principal' | 'supporting' | 'background';
 const TIERS: Tier[] = ['principal', 'supporting', 'background'];
@@ -214,7 +215,7 @@ function Portrait({ assets, of }: { assets: MediaAsset[]; of: string }) {
     <figure className="editorial-record__portrait">
       <img
         className="editorial-portrait"
-        src={current.url}
+        src={mediaUrl(current.url)}
         alt={describe(current)}
         onError={() => setBroken((was) => new Set(was).add(current.id))}
       />
@@ -231,7 +232,7 @@ function Portrait({ assets, of }: { assets: MediaAsset[]; of: string }) {
             >
               <img
                 className="editorial-portrait"
-                src={asset.url}
+                src={mediaUrl(asset.url)}
                 alt=""
                 aria-hidden="true"
                 loading="lazy"

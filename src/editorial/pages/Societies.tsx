@@ -16,6 +16,7 @@ import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import NewRecord from '../components/NewRecord';
 import CopyPicture from '../components/CopyPicture';
+import { mediaUrl } from '../mediaUrl';
 
 /**
  * Who holds power here, and who they hold it against.
@@ -532,7 +533,7 @@ function Detail({
         <ul className="editorial-placepics">
           {pictures.map((pic) => (
             <li key={pic.id} className="editorial-placepics__item">
-              <img src={pic.url} alt={pic.title || `The mark of ${faction.name}`} />
+              <img src={mediaUrl(pic.url)} alt={pic.title || `The mark of ${faction.name}`} />
               <span className="editorial-placepics__caption"><CopyPicture url={pic.url} /></span>
             </li>
           ))}
@@ -546,7 +547,7 @@ function Detail({
             <div className="editorial-drawn__sheet">
               {images.map((url) => (
                 <figure className="editorial-drawn__item" key={url}>
-                  <img src={url} alt={`A candidate mark for ${faction.name}`} />
+                  <img src={mediaUrl(url)} alt={`A candidate mark for ${faction.name}`} />
                   <figcaption>
                     <button
                       type="button"
