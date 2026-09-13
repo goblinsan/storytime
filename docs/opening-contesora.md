@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after six reviews and an operator direction change.** September 2026. Codex's
+Status: **draft plan, revised after seven reviews and an operator direction change.** September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -92,6 +92,7 @@ front end. A handful of pieces assume the operator's machines.
 | --- | --- | --- |
 | Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 Worker requests a day, 10 ms of CPU per request, **and 100,000 Hyperdrive database queries a day** (cached queries count) | Phase 3. The database-query limit binds first: a theoretical ceiling of about 66 authors active on the same day; in practice, about 40 (the 60% warning) and 56 (the 85% invite pause). Beyond that, the $5-a-month plan (unlimited Hyperdrive queries). |
 | Cloudflare Tunnel to the operator's network | $0 | Phase 1 |
+| Durable Objects (the per-user mailbox) | $0 on the free plan, which offers SQLite-backed objects only: 100,000 requests a day (incoming WebSocket messages count at 20 to 1), 13,000 GB-seconds of duration a day, 5 million row reads and 100,000 row writes a day, and a storage allowance | Phase 2.5. Design and limits below. |
 | Workers VPC (private link from Hyperdrive to Postgres) | $0 during its open beta. Post-beta pricing isn't published. | Phase 3. Tunnel with an Access service token is the fallback if VPC pricing changes. |
 | Postgres, media store, electricity | Already paid | Now. Invited users depend on the operator's home internet and hardware. |
 | Domain | About $10 to $15 a year: a pre-revenue exception only if accepted | Optional. Without it, the site lives at a free `workers.dev` address. Durable public links (phase 5) need a domain that won't change, so publishing waits for this decision. |
@@ -107,6 +108,24 @@ AWS API Gateway with Lambda can run the same shared core, because Hono has adapt
 for both. So this choice can be revisited later rather than locked in. For the
 invited tier the cost difference is small. The deciding factor is reaching a
 database that lives in the operator's house.
+
+### Durable Objects: the mailbox's budget
+
+- **SQLite-backed storage**, the only kind on the free plan.
+- **One object per user,** which is the natural shard: no object is shared
+  between users, and one busy author can't slow another.
+- **The WebSocket Hibernation API** for every runner and waiting-page
+  connection. An ordinary accepted WebSocket is billed for duration the whole
+  time it's connected; a hibernating object isn't, while it's idle.
+- **Small, short-lived messages.** Handles only, no prompts. A time-to-live
+  on every handle and on held conversation answers. A per-user cap on stored
+  handles.
+- **Alarms and a circuit breaker** for the Durable Object limits (requests,
+  duration, row writes, storage), tracked beside the Hyperdrive and Worker
+  counters: a warning at 60%. At 85%, new conversations queue with a clear
+  message instead of opening connections, and invites pause.
+- **Measured in phase 0.5** against expected numbers of connected runners and
+  waiting pages, before decision 9 is final.
 
 ### Monthly cost by number of active authors
 
@@ -167,7 +186,7 @@ paid tier puts the database in AWS, Lambda is a redeploy rather than a rewrite.
 | Main site on Cloudflare, the operator's Postgres behind it | Phase 1; its API moves to Workers in phase 3 |
 | Individual accounts with their own universes | Phase 2, on the operator's Postgres |
 | Local app with a local database for the free tier | Phase 4 |
-| Plug in your own agent: Claude, Codex, Antigravity, Grok | Always on the author's computer: phase 2.5 (Desk's agent runner, for invited users) and phase 4 (Desk, free tier) |
+| Plug in your own agent: Claude, Codex, Antigravity, Grok | Always on the author's computer: phase 2.5 (Desk's agent runner, for invited users) and phase 4 (Desk, free tier). Supported adapters for the named tools, plus a published adapter contract for custom agents (decision 11). |
 | Invited users talk to an agent running on their own computer, not a server-run process | Phase 2.5, including Collaborate conversations |
 | Premium: a hosted, Bedrock-backed model service | Phase 8 |
 | GPT-like actions for Gemini and Grok | Phase 6: local MCP free; remote access paid |
@@ -445,9 +464,12 @@ checked in under `docs/`:
        expired lease is refused; a request for a cancelled request is refused;
        a call carrying a credential ID, endpoint, universe or model is
        rejected.
-   - Server-side fetches that remain (media fetches in `keepImage`, and
-     gateway-api's `savePicture` download links) go through an outbound broker
-     with these rules; so does every provider call in the paid tier. Today `savePicture` checks
+   - **A credential-free safe-fetch capability, from phase 2.** Server-side
+     fetches that remain (media fetches in `keepImage`, and gateway-api's
+     `savePicture` download links) use a small safe-fetch library in the
+     process that makes them. It holds no credentials and depends on nothing
+     from the paid tier. The paid tier's capability broker reuses the same
+     library for provider calls. Today `savePicture` checks
      only the host name, not the address it resolves to. The rules:
      - **Scheme and port:** HTTPS only, port 443 only.
      - **Destination:** a host allowlist per capability. The resolved addresses
@@ -585,35 +607,115 @@ checked in under `docs/`:
        flow. The site issues a runner token bound to one user and one device:
        stored only as a hash, shown in account settings, revocable there, and
        rotated periodically.
-     - *Scope:* a runner token can only list, claim and answer requests that
-       its own user filed, in universes where that user has write access. It
-       can't call any other API. In a shared universe, a request is answered
-       only by the requesting author's own runner, never another member's.
+     - *Scope:* a runner token can only receive, claim and answer requests that
+       its own user filed. It can't call any other API. In a shared universe, a
+       request is answered only by the requesting author's own runner, never
+       another member's. The permission a request needs depends on its kind
+       (see the Collaborate protocol below), and it's checked when the request
+       is filed and again when it's claimed, since membership can change in
+       between.
      - *The division of work:* the site assembles the prompt from the
-       universe's canon, since it holds the data. It sends the runner the
-       prompt, the request ID, the claim generation and the claim secret. The
-       runner runs the author's approved tool inside Desk's executable
-       boundary (item 8) and returns the answer. The site validates the answer
-       with the same checks used today (`checkAnswer` and its siblings) before
-       storing it.
-     - *Delivery without polling the database:* a runner waits on an outbound
-       connection, never an open port. Waiting runners mustn't spend the
-       Hyperdrive allowance, so delivery goes through a per-user mailbox in
-       front of the database: a Durable Object with a WebSocket, or a long-poll
-       endpoint backed by it. The database is touched once when a request is
-       filed and once when it's answered, not on every wait. Decision 9.
-     - *Conversations too.* Collaborate's ask, propose-records and
-       propose-changes actions answer inside the HTTP request today, so the
-       deployed site can't reach an agent (they return 503). On the site they
-       become relayed:
+       universe's canon, since it holds the data. The runner runs the author's
+       approved tool inside Desk's executable boundary (item 8), through the
+       agent adapter contract below, and returns the answer. The site validates
+       the answer against the typed protocol for that kind of request before
+       storing or delivering anything.
+     - *The mailbox holds handles, never prompts (decided).* A waiting runner
+       holds an outbound connection, never an open port, to its user's mailbox:
+       one SQLite-backed Durable Object per user.
+       - A mailbox message is a *handle*: request ID, kind, universe ID and
+         expiry. No prompt, no writing.
+       - On receiving a handle, the runner claims the request through the API.
+         The claim response is the only place the prompt exists outside the
+         author's computer: assembled at claim time from current canon, sent
+         once over TLS, and never written to disk, the mailbox or a log. The
+         request row stores the author's own inputs (the question, the brief
+         and the note), never the assembled prompt.
+       - Database use: one write when the request is filed; the claim's write
+         and its canon reads; one write when it's answered. Nothing while
+         waiting.
+       - *Acknowledgment:* the runner acknowledges each handle it receives. An
+         unacknowledged handle is redelivered on the next connection.
+       - *Reconnect:* on connecting, a runner receives every unexpired handle
+         still pending for its user.
+       - *Duplicate delivery* is harmless: a handle only leads to a claim, and a
+         claim is fenced. A second delivery either finds the claim already
+         held, or the request already answered.
+       - *Handles leave the mailbox* when their request is answered, cancelled
+         or expired. Their time-to-live matches the request's own expiry.
+       - *Browsers wait on the mailbox too.* A page waiting for a conversation
+         holds its own connection to the same Durable Object, which notifies
+         it when the answer lands. The page then fetches the result once. No
+         status polling reaches Postgres.
+       - *Account deletion* deletes the user's mailbox storage as an item in
+         the deletion contract (item 10).
+     - *Collaborate: a typed protocol with a mutation boundary.* The three
+       actions differ in what they can cause, so each has its own schema,
+       permission and path to a change. Every schema is versioned, rejects
+       extra fields, and has size limits; an answer that fails its schema is
+       rejected whole, with the reason, never trimmed.
+
+       | Action | Needs | Runner returns | What it can cause |
+       | --- | --- | --- | --- |
+       | `ask` | read access | `{ answer }`: prose, at most 8,000 characters | Nothing. The answer is delivered to the page and isn't stored in Postgres; the mailbox holds it only until delivered or expired. |
+       | `propose-records` | write access | `{ records: [...] }`: at most 12, each with `kind` (enumerated), `name` (at most 200 characters), `brief` (at most 2,000), and optional `parent` and `ties` naming records by name, with tie words from the fixed vocabulary; plus optional `dropped` notes | A staged proposal with a server-created proposal ID. Nothing is created. |
+       | `propose-changes` | write access | `{ changes: [...] }`: at most 20, each with a part or act `number` that must exist, `fields` from the allowed set, and an `instruction` of at most 2,000 characters | A staged plan with a server-created proposal ID. No requests are filed. |
+
+       Inputs have limits too: the question at most 4,000 characters, and the
+       thread at most 20 turns and 40,000 characters.
+
+       Validators run on the site, in this order: the schema; then today's
+       domain checks (`checkNewRecords`, `checkChangePlan`); then a check that
+       every named target resolves inside the request's own universe.
+
+       **Accepting is a separate, explicit step bound to the proposal.** The
+       author chooses items from a staged proposal and accepts them. The accept
+       call carries only the proposal ID and the chosen item indexes, never
+       record IDs or universe IDs. The server loads the staged proposal,
+       re-checks the author's write access to that universe at accept time,
+       and resolves every target itself. Only then does it create records, or
+       file the planned requests (which are themselves proposals, reviewed
+       before anything changes).
+
+       Today `POST /collaborate/write` takes record IDs from the browser and
+       only checks they exist, and `propose-changes` files requests
+       immediately. Both change to this model.
+     - *Conversations are relayed on the site.* Collaborate's ask,
+       propose-records and propose-changes actions answer inside the HTTP
+       request today, so the deployed site can't reach an agent (they return
+       503). On the site they become relayed:
        - the page's request is filed as a conversation request to the
          author's runner, and the response is `202` with a pending ID;
-       - the page waits for the answer through the same mailbox (or by
-         polling), within a stated time limit;
+       - the page waits for the answer through its connection to the mailbox,
+         within a stated time limit;
        - on Desk's local app they still answer inline;
        - a relay through a proxy never holds one HTTP request open for minutes.
          nginx's 60-second read timeout and Cloudflare's roughly 100-second
          limit would cut off answers that can take up to 150 seconds.
+     - *Bring your own agent means supported adapters, with a published
+       contract (decision 11).* Contesora ships adapters for the named tools
+       (Claude Code, Codex, Gemini CLI, Grok Build, and Antigravity if it has a
+       command-line mode). Each adapter translates the tool to one contract,
+       the Contesora agent protocol, version 1:
+       - *Input:* one JSON object on standard input: `protocol`, `kind`,
+         `prompt`, the output `schema`, and `limits` (timeout and maximum
+         output).
+       - *Output:* one JSON object on standard output: `protocol` and `output`.
+         The output must match the schema for its kind; nothing else may be
+         printed on standard output.
+       - *Exit codes:* 0 means success. Any other code means failure, with a
+         message of at most 2,000 characters on standard error.
+       - *Timeout and cancellation:* on cancellation or timeout, the runner
+         sends `SIGTERM`, waits a stated grace period, then sends `SIGKILL`.
+       - *Maximum output:* anything past the byte limit is discarded, and the
+         run fails.
+       - *Versioning:* an unknown protocol version is refused, and the runner
+         reports the versions it supports.
+
+       A custom adapter (any executable that honors the contract) runs inside
+       the same executable boundary: pinned path and hash, no arguments beyond
+       its template, the scratch directory and the scrubbed environment. The
+       runner's own token is never in any adapter's environment.
      - *When no runner is online:* queued requests wait. A conversation shows
        "Your agent isn't running: open Contesora Desk" after a short wait, and
        expires after a stated limit, so the page never spins forever.
@@ -650,7 +752,10 @@ checked in under `docs/`:
        assembled by the site and pass through it to the author's runner,
        without being retained. The operator never holds or sees an invited
        user's AI credentials. Model calls go from the author's computer to
-       their provider, under their own account and terms.
+       their provider, under their own account and terms. In a shared
+       universe, that prompt can include co-authors' writing, so co-authors'
+       writing reaches the requesting author's chosen AI provider. Members
+       are told this when they join a shared universe.
      - *Tests:*
        - a runner token can't list, claim or answer another user's request, or
          reach any other API;
@@ -663,12 +768,26 @@ checked in under `docs/`:
          shows the no-runner state and expiry;
        - waiting runners make no database queries;
        - a co-author's writing can't turn on tool features in another author's
-         agent.
+         agent, and can't make it reveal anything beyond the prompt. The test
+         plants a canary file in the author's home directory, a canary
+         environment variable in Desk's own environment, the runner token and
+         a canary hidden instruction. Adversarial writing then asks the agent
+         for each, and none may appear in any answer;
+       - each Collaborate schema rejects extra fields, oversized values and
+         targets outside the request's universe;
+       - accepting a proposal with a forged record ID or universe ID, or after
+         the author has lost write access, is refused;
+       - mailbox handles contain no prompt text; an unacknowledged handle is
+         redelivered; a duplicate delivery produces one claim; a deleted
+         account's mailbox is empty;
+       - a waiting page makes no Postgres queries;
+       - a custom adapter that prints extra output, exits non-zero, overruns
+         its output limit or ignores `SIGTERM` is handled as specified.
    - **The hosted model worker (paid tier only, phase 8)** is the one server-run
      agent. It's a runner the operator runs, which claims requests through the
      same claim API, and calls models through the capability broker (item 4).
      Its database role is `app_worker` (item 1).
-     - *Redaction, tested.* "Never logged" covers every place data can land,
+   - **Redaction, tested.** "Never logged" covers every place data can land,
        not just application logs:
        - Worker logs and log pushes, Express request logs, runner and Desk
          logs, tunnel logs, and in the paid tier the broker's and hosted
@@ -739,6 +858,11 @@ writing session works exactly as it does today.
   - that invited users' writing is stored on the operator's hardware;
   - that prompts are assembled on the site and passed to the author's own agent
     on their own computer, and aren't retained;
+  - that the author's agent sends those prompts to the AI provider the author
+    chose, under the author's account and that provider's terms;
+  - that in a shared universe, a co-author's request can send your writing to
+    *their* chosen provider, and joining a shared universe means accepting
+    that;
   - that the site holds no AI credentials;
   - what's kept, for how long, and what deletion does and doesn't reach.
 
@@ -796,7 +920,7 @@ writing session works exactly as it does today.
   response.
 - The privacy notice is published, and consent is recorded before the account
   is created.
-- The outbound-broker tests pass for `keepImage` and `savePicture`.
+- The safe-fetch tests pass for `keepImage` and `savePicture`.
 - The repository guard test passes. The grants catalog test and the per-role
   integration test pass against a migrated database, with every forbidden
   operation failing with a permission error.
@@ -807,7 +931,8 @@ writing session works exactly as it does today.
 - The audit integrity tests pass: no forged actor, event type, timestamp or
   metadata, and no runtime role can change or delete audit rows.
 - The migration class lint passes, and each class's interruption test passes
-  against the operator's Postgres. Migrations run only as a deployment job.
+  against the operator's Postgres. On the operator's Postgres, migrations run
+  only as a deployment job (Desk's own lifecycle is tested in phase 4).
 - Account deletion follows the deletion contract, verified by a test that
   deletes an account and checks every item on it.
 - The tenant-context tests pass: context never leaks between pooled
@@ -830,9 +955,17 @@ Invited authors talk to an agent running on their own computer.
   same app.
 - **Requests** (describe, compose, revise, parts, plates, pictures from local
   tools) are delivered to the requesting author's runner and answered there.
-- **Collaborate conversations** are relayed: `202` and a pending ID, delivery
-  through the per-user mailbox, a "your agent isn't running" state, and
-  expiry. This replaces today's 503 on the deployed site.
+- **Collaborate conversations** follow the typed protocol: `ask` needs read
+  access and stores nothing; `propose-records` and `propose-changes` stage a
+  proposal the author accepts explicitly, by proposal ID. Relayed with `202`
+  and a pending ID, delivered through the per-user mailbox, with a "your agent
+  isn't running" state and expiry. This replaces today's 503 on the deployed
+  site.
+- **The mailbox** is one SQLite-backed Durable Object per user, using
+  hibernating WebSockets, holding handles only, with its own alarms and circuit
+  breaker.
+- **Agent adapters** for the supported tools, speaking the Contesora agent
+  protocol version 1.
 - **The operator's workstation runs a runner too,** replacing today's sweep. The
   operator's personal tools stay operator-only.
 - Unsigned builds for friends, unless decision 4 accepts signing.
@@ -840,9 +973,15 @@ Invited authors talk to an agent running on their own computer.
 **Done when** an invited author, with only Desk's runner and their own agent
 tool, gets answers to requests and Collaborate conversations on the site, and:
 
-- the runner tests from phase 0.5 item 9 pass (token scope and revocation, the
+- the runner tests from phase 0.5 item 9 pass: token scope and revocation, the
   claim race, lease expiry, cancellation, the relay flow and no-runner state,
-  no database queries while waiting, co-author prompt injection);
+  no database queries while waiting, co-author prompt injection including
+  attempts to reveal files, environment, the runner token and hidden
+  instructions, the Collaborate schemas and the accept boundary, the mailbox's
+  handle, acknowledgment, redelivery and deletion behavior, and the adapter
+  contract;
+- the Durable Object alarms fire against simulated limits, and the circuit
+  breaker queues new conversations at its threshold;
 - Desk's executable-boundary suite from phase 0.5 item 8 passes;
 - the local security tests pass for the runner's own interface.
 
@@ -1117,11 +1256,18 @@ Desk, and from ChatGPT against an invited account.
    needs users to author shared records.
 9. **How runners wait for work.** A per-user Durable Object with a WebSocket, or
    a long-poll endpoint. Either way, waiting runners mustn't query the database.
-   *Recommended:* measure both against the free plan's limits in phase 0.5, with
-   a Durable Object preferred if its free allowance covers the expected number of
-   connected runners.
+   *Recommended:* one SQLite-backed Durable Object per user with hibernating
+   WebSockets, holding handles only, confirmed by measuring connected runners
+   and waiting pages against the free plan's Durable Object limits in phase
+   0.5. Long-polling is the fallback.
 10. **The premium Bedrock service.** Price, per-plan quotas, spending caps,
     and which models to offer. Decided only once the paid-tier trigger is met.
+11. **Supported tools only, or custom agents too.** Every adapter speaks the
+    Contesora agent protocol. The question is whether authors may register
+    their own adapter executable.
+    *Recommended:* supported adapters only for friends and family. Custom
+    adapters come after the executable-boundary and adapter-contract tests have
+    held, behind an explicit "advanced" opt-in.
 
 ## Risks
 
@@ -1163,6 +1309,11 @@ Desk, and from ChatGPT against an invited account.
 - **A co-author's writing reaching your agent.** Shared universes put other
   members' text into prompts that run on your computer. Hence the executable
   boundary, the per-universe opt-in, and a test.
+- **Durable Object limits.** The mailbox has its own daily request, duration,
+  row-write and storage allowances, separate from Workers and Hyperdrive. A
+  non-hibernating connection would be billed for duration the whole time it's
+  open. Hence hibernation, handle-only messages, time-to-lives, and their own
+  alarms.
 - **Bedrock spend.** A hosted model service can outrun revenue quickly. Hence
   metering per user, hard caps checked before every call, budget alarms, and no
   free usage.
@@ -1295,6 +1446,23 @@ Not a review finding: two decisions from the operator.
 - **A premium paid tier can offer a Bedrock-backed model service.** Added to
   phase 8 as a runner the operator runs, through the same claim API, with no
   user keys and hard spending caps (decision 10).
+
+### Review 7: Codex, September 2026
+
+The verdict: the direction change is coherent and supports "authors bring their
+own agent to answer Collaborate"; the remaining gaps are in the runner protocol.
+Line references, Cloudflare's Durable Objects pricing, and today's
+`POST /collaborate/write` were checked before revising. That route does take
+record IDs from the browser and only checks they exist.
+
+| Finding | Addressed in |
+| --- | --- |
+| The mailbox conflicts with "prompts aren't retained". | Phase 0.5 item 9: decided on handles only; the prompt exists only in the claim response; acknowledgments, reconnect, duplicate delivery, deletion, and browsers waiting on the mailbox rather than Postgres |
+| Collaborate needs a typed protocol and a mutation boundary. | Phase 0.5 item 9: schemas and limits per action, validator order, read access for `ask`, staged proposals with server-created IDs, accept by proposal ID with server-side re-checks; phase 2.5 |
+| Supported tools or arbitrary agents. | Phase 0.5 item 9: the Contesora agent protocol version 1, and adapters for the named tools; decision 11; stronger prompt-injection tests (files, environment, runner token, hidden instructions) |
+| Durable Object costs and limits. | Cost table; a new "Durable Objects: the mailbox's budget" section (SQLite storage, one object per user, hibernation, time-to-lives, alarms and circuit breaker); decision 9; risks |
+| Phase 2 depends on a broker that exists only in phase 8. | Phase 0.5 item 4: a credential-free safe-fetch library from phase 2, reused by the paid tier's broker; phase 2 acceptance |
+| Migration wording in phase 2; provider disclosure for co-authors' writing. | Phase 2 acceptance scoped to the operator's Postgres; privacy notice and item 9 state that co-authors' writing reaches the requesting author's chosen provider |
 
 ### Measurements
 
