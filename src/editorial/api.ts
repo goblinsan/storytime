@@ -590,6 +590,8 @@ export interface PlannedChange {
   title: string;
   fields: string[];
   instruction: string;
+  /** The requests filed for it, so their progress can be followed. */
+  requests?: string[];
 }
 
 /** Every kind of record that can be deleted from an editorial surface. */
@@ -861,6 +863,11 @@ export const editorialApi = {
    * character and which fields are wanted, and `proposed` arrives later. They
    * cannot drift apart because there is nothing to keep in step.
    */
+  /** One request, as it stands now: waiting, answered, put in force or refused. */
+  async getCanonRequest(id: string, signal?: AbortSignal): Promise<CanonRequest> {
+    return request('GET', `/generated-drafts/${encodeURIComponent(id)}`, { signal }) as Promise<CanonRequest>;
+  },
+
   async listCanonRequests(projectId: string, signal?: AbortSignal): Promise<CanonRequest[]> {
     const rows = await request<CanonRequest[]>(
       'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}&status=generated`, { signal },

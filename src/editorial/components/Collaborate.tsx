@@ -82,6 +82,44 @@ export default function Collaborate({
   const [made, setMade] = useState<Array<{ name: string; kind: string; path: string }> | null>(null);
   const [passedOver, setPassedOver] = useState<string[]>([]);
   const [sent, setSent] = useState<{ projectId: string; asked: PlannedChange[] } | null>(null);
+  // Where each asked-for change stands, by request id. The new prose lands on
+  // the chapter itself, not in this panel, so without this the panel said
+  // "asked" and never said it was done or where to look.
+  const [progress, setProgress] = useState<Record<string, 'writing' | 'ready' | 'in force' | 'refused'>>({});
+
+  useEffect(() => {
+    const ids = (sent?.asked ?? []).flatMap((c) => c.requests ?? []);
+    if (!ids.length) return undefined;
+    const stop = new AbortController();
+    const stateOf = (r: { status: string; payload: { proposed?: unknown } }) => {
+      if (r.status === 'accepted') return 'in force' as const;
+      if (r.status === 'rejected') return 'refused' as const;
+      return r.payload?.proposed ? 'ready' as const : 'writing' as const;
+    };
+    const look = async () => {
+      const seen = await Promise.all(ids.map((id) => editorialApi.getCanonRequest(id, stop.signal)
+        .then((r) => [id, stateOf(r)] as const).catch(() => null)));
+      if (stop.signal.aborted) return;
+      const next = Object.fromEntries(seen.filter((x): x is NonNullable<typeof x> => x !== null));
+      setProgress(next);
+      // Keep looking while any is still being written or waiting to be put in force.
+      if (ids.some((id) => next[id] === 'writing' || next[id] === 'ready' || next[id] === undefined)) {
+        timer = setTimeout(look, 5000);
+      }
+    };
+    let timer = setTimeout(look, 0);
+    return () => { stop.abort(); clearTimeout(timer); };
+  }, [sent]);
+
+  /** One line for a change's requests, taken together. */
+  const standing = (c: PlannedChange) => {
+    const states = (c.requests ?? []).map((id) => progress[id]);
+    if (!states.length) return null;
+    if (states.some((s) => s === undefined || s === 'writing')) return 'writing';
+    if (states.some((s) => s === 'ready')) return 'ready';
+    if (states.every((s) => s === 'refused')) return 'refused';
+    return 'in force';
+  };
   const [failed, setFailed] = useState<string | null>(null);
   const id = useId();
   const box = useRef<HTMLSpanElement>(null);
@@ -353,7 +391,9 @@ export default function Collaborate({
           {sent && about && (
             <div className="editorial-collaborate__offer">
               <p className="editorial-collaborate__lead">
-                Asked for these changes. Each arrives as a proposal to put in force, send back or refuse:
+                {sent.asked.some((c) => standing(c) === 'writing')
+                  ? 'The agent is writing these now. Each one appears on its own page as a proposal to review, then put in force, send back or refuse:'
+                  : 'Written. Open each to review the new version on its page, then put it in force, send it back or refuse it:'}
               </p>
               <ul className="editorial-collaborate__offers">
                 {sent.asked.map((c) => (
@@ -374,6 +414,34 @@ export default function Collaborate({
                       <span className="editorial-collaborate__kind">{c.fields.map((f) => fieldWords(f, c.number, about.kind)).join(', ')}</span>
                     </span>
                     <span className="editorial-collaborate__choice-detail">{c.instruction}</span>
+                    {(() => {
+                      const state = standing(c);
+                      if (!state) return null;
+                      const where = about.kind === 'arc'
+                        ? `${universeSectionPath(sent.projectId, 'arcs')}?open=${encodeURIComponent(about.id)}`
+                        : `${universeSectionPath(sent.projectId, 'works')}?open=${encodeURIComponent(c.id)}`;
+                      return (
+                        <span className="editorial-collaborate__choice-detail" role="status">
+                          {state === 'writing' && 'Writing…'}
+                          {state === 'ready' && (
+                            <>
+                              {'Ready to review. '}
+                              <Link className="editorial-link" to={where}>
+                                {c.number === 0 ? 'Open it' : `Open ${c.title}`}
+                              </Link>
+                              {' to see the new version and put it in force.'}
+                            </>
+                          )}
+                          {state === 'in force' && (
+                            <>
+                              {'Put in force. '}
+                              <Link className="editorial-link" to={where}>See it</Link>
+                            </>
+                          )}
+                          {state === 'refused' && 'Refused or not written. Open the page to see why.'}
+                        </span>
+                      );
+                    })()}
                   </li>
                 ))}
               </ul>
@@ -445,7 +513,7 @@ export default function Collaborate({
               <button
                 type="button"
                 className="editorial-link"
-                onClick={() => { setThread([]); setOffer(null); setMade(null); setSent(null); setFailed(null); }}
+                onClick={() => { setThread([]); setOffer(null); setMade(null); setSent(null); setProgress({}); setFailed(null); }}
               >
                 Start over
               </button>

@@ -281,15 +281,20 @@ router.post('/propose-changes', async (req, res) => {
       talk && `This comes from a conversation with the author about "${record.name}":\n${talk}`,
     ].filter(Boolean).join('\n\n').slice(0, 8000);
     const filed = [];
+    const requests = [];
     for (const field of change.fields) {
       const payload = kind === 'work'
         ? { workId: target.id, fields: [field], brief, ...(field === 'content' ? { revise: true } : {}) }
         : { arcId: id, ...(change.number === 0 ? {} : { actId: target.id }), fields: [field], brief };
-      if (await fileRequest({ projectId: record.projectId, artifactType: kind === 'work' ? WORK_CANON_REQUEST : ARC_CANON_REQUEST, payload })) {
+      const created = await fileRequest({ projectId: record.projectId, artifactType: kind === 'work' ? WORK_CANON_REQUEST : ARC_CANON_REQUEST, payload });
+      if (created) {
         filed.push(field);
+        requests.push(created.id);
       }
     }
-    if (filed.length) asked.push({ id: target.id, number: change.number, title: target.title, fields: filed, instruction: change.instruction });
+    // The request ids travel back so the panel can say when each is written,
+    // and send the author to it: the new prose appears on the chapter itself.
+    if (filed.length) asked.push({ id: target.id, number: change.number, title: target.title, fields: filed, instruction: change.instruction, requests });
   }
   return res.json({ projectId: record.projectId, asked });
 });
