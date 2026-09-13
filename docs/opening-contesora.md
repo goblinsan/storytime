@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after five reviews.** September 2026. Codex's
+Status: **draft plan, revised after six reviews.** September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -192,7 +192,9 @@ checked in under `docs/`:
    Examples today: `readerReview.js` derives the universe from a work,
    `maps.js` from a place, `generatedDrafts.js` lists drafts with an optional
    `projectId`, and `imageSources.js` updates a source by its id alone.
-   It includes three designs, each executable and tested:
+   It includes four designs, each executable and tested: tenant context,
+   authentication protocol, mixed-runtime authentication, and scoped data
+   access.
 
    **Tenant context.** Hyperdrive pools connections per transaction and resets
    them between uses, so a session `SET` doesn't carry over to the next query.
@@ -222,11 +224,12 @@ checked in under `docs/`:
        | --- | --- | --- |
        | `app_owner` | nobody at runtime | Owns every table and the security-definer functions below. Can't log in. |
        | `app_migrator` | the deployment job only | DDL on the schema. |
-       | `app_public` | the public Worker's cache-disabled Hyperdrive configuration, and Express during the transition | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tenant content tables. `SELECT` only on `shared_characters` and `shared_bestiary`. `EXECUTE` on `auth.resolve_session`, `app.can_access`, `app.manage_membership` and `app.audit`. No privileges on `accounts`, `sessions`, `invites`, `universe_members`, `credentials` or `audit_events`. No `TRUNCATE`, no DDL. |
-       | `app_auth` | sign-in, sign-out, invite and account routes, through a second cache-disabled configuration | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on `accounts`, `sessions` and `invites`. `EXECUTE` on `app.audit`. Nothing on tenant content. |
+       | `app_public` | the public Worker's cache-disabled Hyperdrive configuration, and Express during the transition | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tenant content tables. `SELECT` only on `shared_characters` and `shared_bestiary`. `EXECUTE` on `auth.resolve_session`, `app.can_access`, `app.manage_membership` and `app.record_event`. No `EXECUTE` on any function that takes an actor ID. No privileges on `accounts`, `sessions`, `invites`, `universe_members`, `credentials` or `audit_events`. No `TRUNCATE`, no DDL. |
+       | `app_auth` | sign-in, sign-out, invite and account routes, through a second cache-disabled configuration | `EXECUTE` only, on the `auth.*` operations: `begin_magic_link`, `consume_magic_link`, `complete_oauth`, `create_session`, `revoke_session`, `create_invite`, `redeem_invite` and `delete_account`. No table privileges at all. Each function writes its own audit event. Nothing on tenant content. |
        | `app_editions` | the cacheable configuration | `SELECT` on published-edition tables only. |
        | `app_worker` | the agent worker | `SELECT` on tenant content tables and `UPDATE` on `generated_drafts`, both under row-level security with transaction-local context. `EXECUTE` on the capability broker's claim-verification function. Nothing on `credentials`. |
-       | `app_broker` | the capability broker only | `SELECT` on `credentials`, `SELECT` on `generated_drafts` claim columns, `INSERT` on model-call cost records. |
+       | `app_broker` | the capability broker only | `SELECT` on `credentials`, `SELECT` on `generated_drafts` claim columns (including the claim secret's hash), `INSERT` on model-call cost records. |
+       | `app_retention` | the operator's retention job | `DELETE` on `audit_events` older than the retention window, through one function. The only role that can remove audit rows. |
 
        How the public role does its job without reading the protected tables:
        - *Sessions:* `auth.resolve_session(token_hash)`, a security-definer
@@ -237,13 +240,34 @@ checked in under `docs/`:
          `app.can_access($user, $universe, 'read' | 'write' | 'owner')`, a
          `STABLE` security-definer function over `universe_members`, in the
          same `WHERE` clause as the read or write.
-       - *Managing members:* `app.manage_membership(actor, universe, user, role)`
-         checks the actor is an owner, changes the row and writes the audit
-         event, all inside the function.
-       - *Audit:* `app.audit(...)` inserts only; nobody but the operator reads
-         audit events.
+       - *Managing members:* `app.manage_membership(session_hash, universe,
+         user, role)` takes the caller's hashed session token, not an actor ID.
+         It resolves the actor itself, checks the actor is an owner, changes
+         the row and writes the audit event, all inside the function. Code in
+         the public role can't name someone else as the actor, because there's
+         no actor parameter to pass.
+       - *Audit events can't be forged.*
+         - Privileged events (membership, sign-in, invites, credentials,
+           deletion) are written only inside the security-definer function
+           that performs the action. Nothing else can write them.
+         - The only generic entry point, `app.record_event(session_hash,
+           event_type, metadata)`, derives the actor from the session. It
+           accepts only an enumerated set of self-actor event types (for
+           example, "exported a universe"). It sets the timestamp to the
+           server's clock, ignoring any the caller sends. It validates metadata
+           against a per-type schema, with an allowlist of keys and a size cap.
+         - `audit_events` is append-only for every runtime role: no `UPDATE`,
+           `DELETE` or `TRUNCATE`. Only `app_retention` removes rows past the
+           retention window. Only the operator reads them.
        - *Global records:* shared characters and bestiary are readable by the
          public role and writable only by `app_migrator` (operator curation).
+       - *Why sign-in is functions too:* `app_auth` could have had direct table
+         access, since sign-in routes touch nothing else. Reducing it to
+         functions means a bug in a sign-in route can't read or rewrite other
+         users' accounts, sessions or invites. It can only perform the
+         operation it called, with that operation's checks. It's a separate
+         role from `app_public`, so a leak in the content routes can't mint
+         sessions.
        - *Function hygiene:* every security-definer function pins its
          `search_path`, is owned by `app_owner`, and has `EXECUTE` revoked from
          `PUBLIC` and granted only to the roles listed.
@@ -262,7 +286,11 @@ checked in under `docs/`:
          session and read and write tenant data (`app_public`), add a member,
          claim and answer a request (`app_worker` and `app_broker`);
        - every forbidden operation is attempted and must fail with PostgreSQL's
-         permission error (`42501`).
+         permission error (`42501`);
+       - audit integrity: no runtime role can write an event with a forged
+         actor, an event type outside its set, a client-chosen timestamp, or
+         disallowed metadata keys, and every runtime role's `UPDATE`, `DELETE`
+         and `TRUNCATE` on `audit_events` fails.
      - **Tests cover every query path**, not every route: each repository
        method, list endpoints, deletes, moves between universes, exports, and
        background jobs, each for an owner, a member, a stranger and no
@@ -369,6 +397,30 @@ checked in under `docs/`:
      quotas, decrypts the key in memory, calls the provider, records the cost,
      and returns the answer. Keys never reach the agent worker, Express or the
      Worker.
+   - **How the worker proves itself to the broker:** two independent checks, so
+     a compromised local process can't borrow someone's key.
+     - *Transport:* the broker listens only on a Unix domain socket on the
+       worker's host, owned by the broker's own operating-system user with mode
+       `0660`. Only the worker's service group can open it. The broker also
+       checks the connecting process's user ID through the kernel's peer
+       credentials, and refuses anything but the worker's service user. No
+       TCP listener exists.
+     - *A request-scoped capability:* claiming a request generates a random
+       claim secret. The claim row stores its hash with the generation, and the
+       worker keeps the secret only in memory. A broker call carries exactly
+       three things: the request ID, the claim generation and the claim secret.
+       The broker checks the secret against the stored hash, the generation
+       against the current claim, the lease, and that the request is still
+       pending.
+     - *Nothing else is trusted from the caller.* The user, universe,
+       credential, provider, endpoint, model and prompt inputs all come from the
+       verified claim row and the universe it belongs to. A call that includes
+       any of those fields is rejected outright, not ignored.
+     - *Tests:* a connection from another operating-system user is refused; a
+       missing, wrong or reused claim secret is refused; a stale generation or
+       expired lease is refused; a request for a cancelled request is refused;
+       a call carrying a credential ID, endpoint, universe or model is
+       rejected.
    - Outbound calls go through the capability broker. The same rules apply to
      every server-side fetch: image-source checks, media fetches (`keepImage`),
      and gateway-api's `savePicture` download links. Today `savePicture` checks
@@ -429,10 +481,38 @@ checked in under `docs/`:
    - Each install generates a random bearer token, required on every browser
      API call and every MCP request.
    - Origin checks and CSRF protection, with no `cors()` wildcard.
-   - Agent commands run only from an allowlist of executables, and only after
-     the author has approved each tool once.
+   - **Agent commands run inside a narrow executable boundary,** not just an
+     allowlist. Today `server/canonAgent.js` splits a configured command string
+     and spawns it without a shell; Desk tightens every part of that:
+     - *Pinned executables:* each supported tool is recorded by absolute path
+       and SHA-256 hash when the author approves it. A changed binary (an
+       update, or a swapped symlink) needs approval again before it runs.
+     - *No shell:* processes start with an argument vector, never through a
+       shell.
+     - *Fixed argument schemas:* Desk builds each tool's arguments from a
+       per-tool template, with enumerated values only (for example, the model
+       name and the output format). Neither the agent, the author's writing nor
+       a request can add arguments. The prompt travels on standard input, never
+       in `argv`.
+     - *Dangerous features off:* where a tool offers switches to disable its
+       own file-writing, shell or tool-use abilities, the template sets them.
+       Flags that turn those back on aren't in the schema.
+     - *Working directory:* a fresh, empty, Desk-owned scratch directory per
+       request, deleted afterwards. Never the author's workspace, and no path
+       from a request is ever joined into it.
+     - *Scrubbed environment:* only an allowlist of variables is passed (a
+       fixed `PATH`, `HOME`, locale, and the tool's own documented
+       sign-in location). No inherited tokens or secrets.
+     - *Limits:* a timeout, an output size cap, and one process per request.
    - A test suite proves that a web page on another origin can't read from or
      write to a running Desk.
+   - An executable-boundary test suite proves:
+     - shell metacharacters in a prompt arrive as literal text;
+     - an unexpected or unlisted argument is rejected before spawning;
+     - an alternate path, a symlink swap or a hash mismatch refuses to run;
+     - the child can't read or write outside its scratch directory through
+       any path Desk supplies;
+     - the child's environment contains no variable outside the allowlist.
 9. **Process lifecycles.**
    - **Migrations:** the same migration files, with two lifecycles:
      - *Remote Postgres (the invited tier):* one operator-run deployment job,
@@ -446,9 +526,29 @@ checked in under `docs/`:
        progress, so an interrupted migration either resumes or restores the
        snapshot on next start. It refuses to open a database newer than the
        app.
+     - *Migration classes.* The migration audit classifies every migration,
+       and each new migration declares its class in a manifest:
+       - *Transactional* (the default): all its statements run in one
+         transaction. Recovery is automatic: an interrupted run rolls back and
+         reruns.
+       - *Non-transactional:* statements PostgreSQL won't run inside a
+         transaction, or that shouldn't hold one open. Examples:
+         `CREATE INDEX CONCURRENTLY`, some `ALTER TYPE ... ADD VALUE`,
+         extension changes, and large batched backfills. Each one sits alone in
+         its own migration, is written to be safely re-runnable (`IF NOT
+         EXISTS`, a batch checkpoint), and documents its recovery (for example,
+         drop an invalid index and retry). Desk snapshots before running one;
+         the remote job requires operator confirmation.
+       - *Per-host variants:* where PGlite and the operator's Postgres need
+         different statements (PGlite has no concurrent index builds), the
+         migration carries both, selected by host.
+       - *A lint* fails the build if a migration contains a known
+         non-transactional statement but is classed as transactional, so a
+         future `CONCURRENTLY` can't silently break the runner's assumptions.
      - *Tests:* a fresh install; upgrading from each released schema version;
-       killing the process mid-migration and recovering; two Desk processes
-       starting together; and opening a newer database with an older app.
+       killing the process mid-migration and recovering, for each class; two
+       Desk processes starting together; opening a newer database with an older
+       app; and the lint catching an unclassed non-transactional statement.
    - **Agent answering:** a private operator worker, a separate process and
      deployment from the public site. Today `server/index.js` runs migrations
      and starts the request sweep in the same process that serves the web app,
@@ -624,6 +724,17 @@ writing session works exactly as it does today.
   report, trace or dump.
 - The forwarded-identity replay tests pass (once Express and Workers run side
   by side).
+- The broker authentication tests pass: peer-credential refusal, the claim
+  secret, generation and lease checks, and rejection of caller-supplied
+  credential, endpoint, universe or model fields.
+- The audit integrity tests pass: no forged actor, event type, timestamp or
+  metadata, and no runtime role can change or delete audit rows.
+- The migration class lint passes, and each class's interruption test passes
+  against the operator's Postgres.
+
+Desk's executable-boundary tests gate phase 4, not phase 2. Invited users'
+agents call models through the broker with API keys, and never start local
+executables.
 - Migrations run only as a deployment job, and agent answering runs as the
   private operator worker, with its per-universe access tested.
 - Account deletion follows the deletion contract, verified by a test that
@@ -687,9 +798,10 @@ writing session works exactly as it does today.
 - **Edition caching can't rely on invalidation,** since Hyperdrive doesn't
   invalidate cached reads after writes. Each published edition gets a versioned
   URL and cache key, so a new edition is a new key and needs no purge.
-  Unpublishing and takedowns explicitly purge that edition's keys in the Cache
-  API and at the edge, and the edition's database reads use the cache-disabled
-  configuration.
+  Unpublishing, takedowns and account deletion follow the phase 5 edition state
+  model. The Worker checks state at the origin, so correctness doesn't depend
+  on purges, and purges only bound how long an edge or browser copy survives.
+  Edition state reads use the cache-disabled configuration.
 - **PGlite compatibility, proven rather than assumed.**
   - An audit of the 45 migrations and every query for Postgres features PGlite
     lacks.
@@ -727,8 +839,11 @@ test passes on both Postgres and PGlite.
 
 **Done when** someone with no account installs Desk, writes a chapter with their
 own agent, and exports it, all offline except the agent's own connection. And the
-local security tests pass: a page on another origin can't reach Desk, a request
-without the token is refused, and an unapproved executable never runs.
+local security tests pass: a page on another origin can't reach Desk, and a
+request without the token is refused. And the executable-boundary suite from
+phase 0.5 item 8 passes: shell metacharacters, unexpected arguments, alternate
+paths and hash mismatches, access outside the scratch directory, and the
+scrubbed environment.
 
 > **Anyone, free:** download Desk. The operator's costs don't grow with the
 > number of users.
@@ -742,15 +857,40 @@ without the token is refused, and an unapproved executable never runs.
   stated conflict rules.
 - **Before anything is public:** terms of service, the privacy notice updated
   for public content (it has existed since phase 2), a copyright and takedown
-  process, a report link on every edition, moderation
-  tools for the operator, and deletion semantics. Unpublishing replaces an
-  edition with a withdrawal notice; account deletion removes editions;
-  takedowns are logged.
+  process, a report link on every edition, moderation tools for the operator,
+  and the edition state model below. Takedowns are logged.
+- **Edition states.** One state model, with exact responses.
+
+  | State | How it's reached | Edition page | Its pictures |
+  | --- | --- | --- | --- |
+  | Current | published, and the latest | `200`, the edition | `200` |
+  | Superseded | a newer edition was published | `200`, the edition, with "a newer edition exists" linking to it | `200` |
+  | Withdrawn | the author unpublished it | `410 Gone`, a withdrawal notice with no content, `noindex` | `410` |
+  | Taken down | the operator acted on a report or legal request | `410 Gone`, "removed following a report", no content, `noindex` | `410`, and deleted from R2 |
+  | Author deleted | the author's account was deleted | `410 Gone`, "no longer available", with no author name, `noindex` | `410`, and deleted with the account's public namespace |
+  | Never existed | an unknown address | `404` | `404` |
+
+  - *"Old links keep working" means superseded editions only.* A withdrawn,
+    taken-down or deleted edition's link returns its `410` notice. Withdrawal
+    notices are kept as small tombstone records, so links answer `410`, not
+    `404`.
+  - *The origin decides, not the cache.* The Worker checks the edition's state
+    on every uncached request, pictures included; there's no public bucket
+    URL, and R2 is never reachable directly. Correctness never depends on a
+    purge succeeding.
+  - *Purges bound the residue.* On any transition to a `410` state, the
+    Worker purges the edition's page and picture keys from the Cache API and
+    the edge, retrying with an alert on failure. Edge copies expire within a
+    stated edge lifetime even if every purge fails. Browsers get short cache
+    lifetimes on edition pages and pictures, so a reader's browser can show a
+    withdrawn edition only within that lifetime.
+  - *What can't be recalled:* copies a reader already saved, screenshots, or
+    any cache outside Cloudflare. The withdrawal flow says so.
 - **Publishing:** an optional sign-in lets Desk publish an *edition*, a frozen
   copy of the text, plates and pictures. Its pictures are copied into a public
   namespace, separate from private media. It goes to R2 and is served by the
-  Worker at `/read/<author>/<work>`. Republishing adds an edition, and old links
-  keep working. Per-author size and publish-rate limits keep this inside R2's free storage
+  Worker at `/read/<author>/<work>`. Republishing adds an edition, and links
+  to superseded editions keep working (see the state model). Per-author size and publish-rate limits keep this inside R2's free storage
   and operation quotas. An account-wide budget and circuit breaker tracks R2's
   storage, write and read quotas separately:
   - *Storage or writes near the limit:* new publishing pauses; existing
@@ -763,8 +903,9 @@ without the token is refused, and an unapproved executable never runs.
     temporary withdrawal, not throttling and not paid overage. The operator is
     alerted, and paying for overage is an explicit operator decision, never
     automatic.
-  - *Publication test:* phase 5 has its own test for publishing, unpublishing,
-    cache purge, the public namespace, and each circuit-breaker state.
+  - *Publication test:* phase 5 has its own test for publishing, each edition
+    state and its exact responses (pages and pictures), a simulated purge
+    failure, the public namespace, and each circuit-breaker state.
 - Other note apps (Notion, Google Docs) use the same bundle format, as they're
   asked for.
 
@@ -981,6 +1122,21 @@ checked against this document's text before revising.
 | The cookie design mixes opaque IDs with signing, and the forwarded identity header can be replayed within its window. | Phase 0.5 item 1: decided on an unsigned random opaque ID stored hashed; the identity header gains a single-use request ID with a replay cache, a body hash, and key IDs for rotation; replay, tamper and rotation tests |
 | Credential access and operational logging are underspecified. | Phase 0.5 item 4: the capability broker, sole holder of keys, which makes the model call itself; item 9: a canary-based redaction test across logs, reports, traces, dumps and provider responses |
 | Smaller: decide the media namespace; phase 2 mentions editions; `migrate` on the runtime interface; R2 read overage; the "only difference is the database" claim. | Deletion contract (a namespace per account, with the deduplication-oracle reason); phase 2 acceptance and a phase 5 publication test; phase 3 build boundary; phase 5 circuit-breaker states; the three-tiers description |
+
+### Review 6: Codex, September 2026
+
+The verdict: the strongest revision so far, with no conceptual P0 architecture
+problem left; make five items explicit before phase 2. Each citation was checked
+against this document's text before revising.
+
+| Finding | Addressed in |
+| --- | --- |
+| Authenticate the broker itself, and reject caller-supplied credential, endpoint or universe fields. | Phase 0.5 item 4: a Unix socket with a kernel peer-credential check, a request-scoped claim secret bound to the generation, all parameters derived from the claim row, and tests; phase 2 acceptance |
+| Narrow Desk's executable capability beyond an allowlist. | Phase 0.5 item 8: pinned paths and hashes, no shell, fixed argument schemas with the prompt on stdin, dangerous features off, a scratch working directory, a scrubbed environment, limits and tests; phase 4 acceptance (it gates phase 4, since invited users never start executables) |
+| Make audit events non-forgeable. | Phase 0.5 item 1: privileged events written only inside the acting function; `app.record_event` derives the actor from the session, with enumerated types, server timestamps and metadata schemas; append-only for runtime roles, with an `app_retention` role; tests; phase 2 acceptance |
+| Clarify migration transactionality. | Phase 0.5 item 9: transactional and non-transactional classes, per-host variants, a lint, and interruption tests per class |
+| Separate cache purge guarantees from publication semantics. | Phase 5 edition state table with exact responses for pages and pictures; origin state checks so correctness doesn't depend on purges; purges bound the residue; phase 3 and phase 5 tests |
+| Smaller: the design count; `app_auth`'s broad table grants; tests in the done-when list. | Four designs; `app_auth` reduced to `auth.*` functions, with the reason; phase 2 acceptance |
 
 ### Measurements
 
