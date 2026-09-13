@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after three reviews; conditionally approved.** September 2026. Codex's
+Status: **draft plan, revised after four reviews.** September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -76,7 +76,7 @@ front end. A handful of pieces assume the operator's machines.
 
 | Item | Cost | When it starts |
 | --- | --- | --- |
-| Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 Worker requests a day, 10 ms of CPU per request, **and 100,000 Hyperdrive database queries a day** (cached queries count) | Phase 3. The database-query limit binds first: about 66 authors active on the same day. Beyond that, the $5-a-month plan (unlimited Hyperdrive queries). |
+| Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 Worker requests a day, 10 ms of CPU per request, **and 100,000 Hyperdrive database queries a day** (cached queries count) | Phase 3. The database-query limit binds first: a theoretical ceiling of about 66 authors active on the same day; in practice, about 40 (the 60% warning) and 56 (the 85% invite pause). Beyond that, the $5-a-month plan (unlimited Hyperdrive queries). |
 | Cloudflare Tunnel to the operator's network | $0 | Phase 1 |
 | Workers VPC (private link from Hyperdrive to Postgres) | $0 during its open beta. Post-beta pricing isn't published. | Phase 3. Tunnel with an Access service token is the fallback if VPC pricing changes. |
 | Postgres, media store, electricity | Already paid | Now. Invited users depend on the operator's home internet and hardware. |
@@ -115,9 +115,11 @@ How these were measured and estimated:
 - **Per author:** an active author views about 40 screens and makes about 60
   edits (about 5 queries each) on each active day, and is active 15 days a
   month. That's about 380 requests and 1,500 database queries per active day.
-- **The free-plan ceiling** is set by database queries, not requests: 100,000
-  a day is about 66 authors active on the same day (Worker requests would allow
-  about 263).
+- **The free-plan ceiling** is set by database queries, not requests. Every
+  query counts, cached or not. 100,000 a day is a *theoretical* ceiling of about
+  66 authors active on the same day (Worker requests would allow about 263). The
+  *practical* thresholds are lower: the 60% warning fires at about 40 authors in
+  a day, and the 85% invite pause at about 56.
 - **Lambda:** Node on Arm, 512 MB, billed about 150 ms per request. Lambda bills
   while it waits on a database across the internet; Workers bills CPU only,
   assumed 4 ms.
@@ -193,13 +195,35 @@ checked in under `docs/`:
    Row-level security that reads a session setting can silently lose its
    context. The design picks a pattern per database role and proves it:
    - *Public Worker role (invited users):* every private query carries the
-     authenticated user and universe as bound parameters, through scoped
-     helpers. A guard test fails if any route queries a tenant table outside the
-     helpers. Row-level security isn't relied on for this role, and isn't
-     enabled as a generic backstop, because its context can't be guaranteed
-     under transaction pooling without a transaction per request. That
+     authenticated user and universe as bound parameters. Row-level security
+     isn't used for this role, because its context can't be guaranteed under
+     transaction pooling without a transaction per request, and that
      transaction would add about three statements to every request against
-     Hyperdrive's daily allowance.
+     Hyperdrive's daily allowance. Without that backstop, one missed query is a
+     full cross-account leak, so the design makes a missed query hard to write
+     and limits what it can reach:
+     - **A repository layer is the only access to tenant tables.** Route
+       modules never import the database client. A guard test fails the build
+       if any module outside the repository layer references the database
+       client or a tenant table name. That includes dynamic SQL: repositories
+       build it only from fixed fragments, never from request input.
+     - **Every repository method takes the caller's identity** and applies the
+       membership check in the same statement as the read or write, not in a
+       separate query before it. That's one statement, safe under pooling, and
+       no gap between check and use.
+     - **Database privileges limit the blast radius.** Separate roles:
+       - *public app role:* tenant tables only, with no `TRUNCATE`, no DDL, and
+         no access to accounts, sessions, invites, credentials or audit tables;
+       - *auth role:* accounts, sessions and invites;
+       - *agent worker role:* described below;
+       - *migration role:* DDL, used only by the deployment job.
+
+       A missed tenant query in the public role can expose writing, but never
+       sessions, credentials or keys.
+     - **Tests cover every query path**, not every route: each repository
+       method, list endpoints, deletes, moves between universes, exports, and
+       background jobs, each for an owner, a member, a stranger and no
+       session.
    - *Operator agent worker role:* a separate, narrowly scoped role with
      row-level security. Each claimed request runs in one short transaction
      that first sets the tenant with `set_config(..., true)` (transaction-local,
@@ -224,6 +248,30 @@ checked in under `docs/`:
    - Audit events are recorded for sign-in, sign-out, invite created and
      redeemed, membership changes, credential changes and account deletion.
 
+   **Mixed-runtime authentication (for phase 3, when Express and Workers run side
+   by side).**
+   - *One front door:* the Worker receives every request and owns the routing
+     table. Each route group is marked as served by the Worker or forwarded to
+     Express, and the table is the single source of truth.
+   - *Sessions:* an opaque session ID in the cookie, backed by a server-side
+     session row both runtimes read. Revocation and logout delete the row, so
+     they take effect in both runtimes on the next request. Stateless signed
+     tokens can't be revoked that way.
+   - *Cookie signing:* HMAC with a key ring (current plus previous keys),
+     stored as a Worker secret and in Express's environment. Rotation adds a
+     key, re-signs cookies on use, then retires the old key. The procedure is
+     rehearsed.
+   - *Forwarded identity:* the Worker validates the session, then forwards to
+     Express with a signed identity header: user, session, method, path and a
+     timestamp, valid for seconds. Express accepts identity only from that
+     header, strips any client-supplied copy, and rejects stale or replayed
+     signatures. The tunnel accepts connections only from the Worker, through
+     an Access service token, so Express is never reachable directly.
+   - *Tests:* sign in through one runtime and use the session in the other;
+     revoke or log out through each and confirm both refuse the next request; a
+     forged, replayed or stale identity header is rejected; a direct request to
+     Express that bypasses the Worker is refused.
+
    **Scoped data access.** Child records resolve their universe on the server,
    never from a client-supplied `projectId`.
 2. **Route and resource inventory.** Every externally reachable path, not just
@@ -233,8 +281,11 @@ checked in under `docs/`:
    `/storytime/media-files`). There are also static assets, the single-page app
    fallback and health endpoints. For each: the resource it touches, how its
    universe is derived, read or write, and which surface it belongs to.
-   - The inventory is generated from the app's router table, not written by
-     hand, so a new mount can't be missed.
+   - The inventory is generated from the app itself, not written by hand, so a
+     new mount can't be missed. It covers the router table and everything around
+     it: middleware and the order it runs in, static mounts, the single-page app
+     fallback, health endpoints, the MCP endpoint, and proxy behavior (forwarded
+     headers, the Worker-to-Express forwarding, trusted proxies).
    - The public deployment serves at the domain root and drops the
      `/storytime` aliases. Tests still prove neither alias bypasses a check.
 3. **Surface map.** Four surfaces, each route assigned to exactly one:
@@ -255,10 +306,32 @@ checked in under `docs/`:
      forgery).
    - Users never choose an environment-variable name or an arbitrary network
      endpoint.
-   - Outbound calls go through a capability broker with a host allowlist,
-     timeouts and response-size limits. The same rules apply to server-side
-     media fetches (`keepImage`) and to gateway-api's `savePicture` download
-     links.
+   - Outbound calls go through a capability broker. The same rules apply to
+     every server-side fetch: image-source checks, media fetches (`keepImage`),
+     and gateway-api's `savePicture` download links. Today `savePicture` checks
+     only the host name, not the address it resolves to. The rules:
+     - **Scheme and port:** HTTPS only, port 443 only.
+     - **Destination:** a host allowlist per capability. The resolved addresses
+       are checked, and any loopback (`127.0.0.0/8`, `::1`), private
+       (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local
+       and cloud-metadata (`169.254.0.0/16`, `fe80::/10`), carrier-grade NAT
+       (`100.64.0.0/10`), unspecified, multicast or IPv4-mapped IPv6 address is
+       refused. Decimal, octal and other IP-literal encodings are normalized
+       before checking.
+     - **DNS rebinding:** resolve once, validate, then connect to that validated
+       address, keeping the host name for TLS verification. There's no second
+       lookup that could return a different address.
+     - **Redirects:** followed manually, at most three hops, and every hop gets
+       the full scheme, port, allowlist and address checks again.
+     - **Size, type and time:** a connect timeout and a total timeout. The
+       response streams with a hard byte cap (32 MB for pictures) that aborts
+       on overflow, and a content-type allowlist confirmed by sniffing the
+       bytes.
+     - **Tests, for both image-source checks and `savePicture`:** a private and a
+       metadata address; a host that resolves public and then private
+       (rebinding); a redirect to a private address; IPv6 and encoded-IP
+       literals; a non-443 port; an oversized body; and a mislabeled content
+       type.
 5. **Export bundle specification, version 1.** A logical bundle, not a
    database dump. PGlite documents its data-directory dumps as intended only
    for re-import into PGlite. The bundle holds:
@@ -297,10 +370,21 @@ checked in under `docs/`:
    - A test suite proves that a web page on another origin can't read from or
      write to a running Desk.
 9. **Process lifecycles.**
-   - **Migrations:** a single deployment job the operator runs, never server or
-     Worker startup. Today `server/index.js` runs `migrate()` on boot. Workers
-     start many isolates at once, and every migration statement would count
-     against Hyperdrive's daily allowance.
+   - **Migrations:** the same migration files, with two lifecycles:
+     - *Remote Postgres (the invited tier):* one operator-run deployment job,
+       never server or Worker startup. Today `server/index.js` runs `migrate()`
+       on boot. Workers start many isolates at once, and every migration
+       statement would count against Hyperdrive's daily allowance.
+     - *Desk (PGlite):* the local app migrates on first run and on upgrade,
+       because there's no operator. It holds a lock, so two Desk processes
+       can't migrate at once. It snapshots the database folder before
+       migrating, and applies each migration in a transaction. It records
+       progress, so an interrupted migration either resumes or restores the
+       snapshot on next start. It refuses to open a database newer than the
+       app.
+     - *Tests:* a fresh install; upgrading from each released schema version;
+       killing the process mid-migration and recovering; two Desk processes
+       starting together; and opening a newer database with an older app.
    - **Agent answering:** a private operator worker, a separate process and
      deployment from the public site. Today `server/index.js` runs migrations
      and starts the request sweep in the same process that serves the web app,
@@ -313,10 +397,24 @@ checked in under `docs/`:
        beyond decrypting the one key a request needs.
      - *Tenant context:* row-level security, set transaction-locally per claimed
        request (item 1).
-     - *Idempotency:* the claim is one conditional write keyed to the request's
-       round, as today, plus a lease. The answer is written back only if the
-       claim is still held and the request is still pending. Two workers can
-       never both write an answer.
+     - *Idempotency and fencing:*
+       - Each claim increments a claim generation number: a fencing token.
+         The write-back succeeds only if the generation still matches and the
+         request is still pending. A worker whose lease has expired can never
+         write.
+       - The worker renews its lease on a heartbeat while it waits on the model.
+         If renewal fails (it lost the lease, or the request was cancelled), it
+         aborts the model call immediately.
+       - Leases outlast the model call's own timeout, so a slow but healthy call
+         isn't handed to a second worker. Retries are bounded, with backoff.
+       - Every model call is recorded against the request, with its cost.
+       - This minimizes duplicate provider calls; it can't make them
+         impossible. A call already sent can't be recalled when a worker is cut
+         off mid-flight, which is why the calls are counted.
+       - *Tests:* a worker crash mid-call; lease expiry during a call (the
+         late answer is refused, and the retry's answer wins); a retry after
+         expiry; cancellation during a call (renewal fails, the call is
+         aborted, nothing is written); and two workers claiming at once.
      - *Deletion and cancellation:* deleting an account or universe marks its
        pending requests cancelled. The write-back checks, in the same
        statement, that the request is still pending and its universe still
@@ -368,6 +466,12 @@ writing session works exactly as it does today.
 - Users, sign-in (email magic link plus Google), and invite codes.
 - The authentication protocol from phase 0.5, in full. CORS restricted to the
   app's own origin.
+- **A privacy notice and explicit consent before any non-operator account.**
+  The notice says plainly that invited users' writing is stored on the
+  operator's hardware; that the agent worker assembles their prompts and uses
+  their API key, so the operator can technically see both; what's kept and for
+  how long; and what deletion does and doesn't reach. Consent is recorded with
+  the notice's version, and asked again when it changes.
 - **Scoped data access,** following the phase 0.5 tenant-context design: the
   authenticated user and universe are bound parameters on every private query,
   through helpers. Child records resolve their universe on the server, never
@@ -384,8 +488,10 @@ writing session works exactly as it does today.
 - **Image sources and agent keys** move to per-user encrypted credentials and
   the outbound broker. `credentialEnv` and user-chosen endpoints are retired for
   invited users.
-- **Export and import** implement bundle version 1, and deleting an account
-  deletes its data (the published-edition rules come in phase 5). The same
+- **Export and import** implement bundle version 1. Deleting an account
+  initiates deletion according to the deletion contract. Backups, audit
+  records, shared media and public copies each follow their own retention
+  there. Published-edition rules come in phase 5. The same
   bundle later moves a universe to Desk.
 - Agents for invited users: their own API key, used through the broker by the
   request answering already running on the operator's network (claim-and-sweep
@@ -417,6 +523,11 @@ writing session works exactly as it does today.
   member, a stranger and no session.
 - The cache safety test passes: no user receives another user's cached
   response.
+- The privacy notice is published, and consent is recorded before the account
+  is created.
+- The outbound-broker tests pass for image-source checks and `savePicture`.
+- The repository guard test passes, and the database roles are in place: the
+  public role can't read sessions, credentials or audit tables.
 - Migrations run only as a deployment job, and agent answering runs as the
   private operator worker, with its per-universe access tested.
 - Account deletion follows the deletion contract, verified by a test that
@@ -466,8 +577,14 @@ writing session works exactly as it does today.
 - **Query budget.** Hyperdrive's free plan counts every database query,
   cached or not, against 100,000 a day. Cut redundant statements first (the
   universe record is 8 queries and fetched twice per screen). Use the Workers
-  Cache API for immutable reads, which never touch Hyperdrive. Otherwise move
-  to the $5 plan.
+  Cache API for immutable reads: cache hits avoid Hyperdrive, but misses still
+  query the database. Otherwise move to the $5 plan.
+- **Edition caching can't rely on invalidation,** since Hyperdrive doesn't
+  invalidate cached reads after writes. Each published edition gets a versioned
+  URL and cache key, so a new edition is a new key and needs no purge.
+  Unpublishing and takedowns explicitly purge that edition's keys in the Cache
+  API and at the edge, and the edition's database reads use the cache-disabled
+  configuration.
 - **PGlite compatibility, proven rather than assumed.**
   - An audit of the 45 migrations and every query for Postgres features PGlite
     lacks.
@@ -518,8 +635,9 @@ without the token is refused, and an unapproved executable never runs.
 - **Obsidian:** Desk writes a universe into a vault folder, one Markdown file
   per record with links between them. Export first, then two-way sync with
   stated conflict rules.
-- **Before anything is public:** terms of service, a privacy notice, a
-  copyright and takedown process, a report link on every edition, moderation
+- **Before anything is public:** terms of service, the privacy notice updated
+  for public content (it has existed since phase 2), a copyright and takedown
+  process, a report link on every edition, moderation
   tools for the operator, and deletion semantics. Unpublishing replaces an
   edition with a withdrawal notice; account deletion removes editions;
   takedowns are logged.
@@ -528,7 +646,10 @@ without the token is refused, and an unapproved executable never runs.
   namespace, separate from private media. It goes to R2 and is served by the
   Worker at `/read/<author>/<work>`. Republishing adds an edition, and old links
   keep working. Per-author size and publish-rate limits keep this inside R2's free storage
-  and operation quotas.
+  and operation quotas. An account-wide budget and circuit breaker tracks R2's
+  storage, write and read quotas separately. At a threshold it pauses new
+  publishing before the free tier is exceeded, while existing editions keep
+  serving.
 - Other note apps (Notion, Google Docs) use the same bundle format, as they're
   asked for.
 
@@ -620,7 +741,8 @@ Desk, and from ChatGPT against an invited account.
   but when the database server or the home internet is down, invited users can't
   write. Desk users are unaffected.
 - **The free plan's limits.** Hyperdrive's 100,000 database queries a day
-  binds before Worker requests, at about 66 authors active in a day. Separately,
+  binds before Worker requests: a theoretical 66 authors active in a day, with
+  the warning at about 40 and invites pausing at about 56. Separately,
   10 ms of CPU per request is tight for assembling large responses. The first
   dollars would likely be the $5 Workers plan.
 - **Authorization is retrofit, not greenfield.** The app was built with no
@@ -715,6 +837,22 @@ documentation before this revision.
 | The private agent worker needs a trust and race model, and a real process split (`server/index.js` still migrates and sweeps in the web process). | Yes | Phase 0.5 item 9; phase 2 bullet and acceptance |
 | "No recurring bill" contradicts the domain and signing fees; Workers VPC is free only during its beta. | Partly: the pricing page states "free during the open beta" without an explicit note that terms may change. | "The rule"; cost table; decisions 4 and 6; risks |
 | Minor: the artifact count, secondary pricing sources, full-surface acceptance. | Yes | Phase 0.5 intro; Sources; phase 2 acceptance |
+
+### Review 4: Codex, September 2026
+
+The verdict: substantially stronger, and the earlier P0s are addressed, but hold
+phase 2 for six issues. Each citation was checked against this document's text
+before revising.
+
+| Finding | Addressed in |
+| --- | --- |
+| The migration policy conflicts with Desk, which has no operator: "same migrations" isn't "same lifecycle". | Phase 0.5 item 9: separate remote and Desk lifecycles, with locking, snapshots, recovery and upgrade tests |
+| Mixed Express/Workers authentication: shared cookie signing, rotation, revocation, forwarded identity, route ownership, cross-runtime tests. | Phase 0.5 item 1: mixed-runtime authentication |
+| The public role has no RLS backstop, so one missed query is a full leak. | Phase 0.5 item 1: repository layer as the only access, same-statement membership checks, split database roles, tests per query path; phase 2 acceptance |
+| Leases prevent conflicting writes, but not duplicate model calls. | Phase 0.5 item 9: claim generation as a fencing token, lease renewal and abort, bounded retries, per-call cost records, crash, expiry and cancellation tests. The plan states that duplicates are minimized, not made impossible. |
+| SSRF protections need concrete rules. | Phase 0.5 item 4: scheme and port, blocked address ranges, DNS rebinding, per-hop redirect checks, size and type caps, tests for both fetch paths; phase 2 acceptance |
+| The privacy disclosure must come before the first friend; deletion wording is too absolute. | Phase 2: notice and recorded consent before any non-operator account; deletion "initiates deletion according to the contract"; phase 5 updates the notice for public content |
+| Smaller: the 66-author figure is theoretical (practical ~40 and ~56); Cache API hits avoid Hyperdrive, misses don't; edition cache versioning and purge; inventory beyond the router table; an account-wide R2 circuit breaker; a Review 4 log entry. | Cost table and notes; risks; phase 3 query budget and edition caching; phase 0.5 item 2; phase 5 |
 
 ### Measurements
 
