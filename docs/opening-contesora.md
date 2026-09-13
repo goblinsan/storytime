@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after seven reviews and an operator direction change.** September 2026. Codex's
+Status: **draft plan, revised after seven reviews and two operator direction changes.** The operator's own use comes first (see below). September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -19,6 +19,48 @@ The author's own agent tool (Claude Code, Codex, Gemini CLI, Grok Build) runs
 in Contesora Desk, under their own subscription. The site never starts an agent
 process for a user and never holds their AI credentials; it only hands a
 prompt to that author's own agent and receives the answer.
+
+## Your own use comes first
+
+Contesora exists first so the operator can create story-based media. It's
+likely that nobody else will ever use it. So these rules outrank everything
+else in this plan:
+
+1. **The operator's instance always works.** No phase may degrade the
+   operator's own ability to use Contesora and its tooling: the full-toolset
+   local agent, Collaborate, agent requests, the studio, the reader, the GPT
+   actions, and the operator's personal tools.
+2. **Multi-user hardening goes in the public deployment profile, never
+   silently in the operator's instance.** Logins, accept steps, staging,
+   removed routes, retired credentials, restricted agents and changed process
+   lifecycles all apply to what other people use. The operator's local
+   instance keeps running as it does today, unless the operator approves a
+   change.
+3. **Anything that touches the operator's setup needs explicit approval
+   first:** a change that removes capability, adds friction, changes the
+   operator's schema or data, or alters how the local server or agent runs.
+   The approval request says what could get worse, and how to roll it back.
+4. **Every step is checked against the operator's own flows** before and after
+   it lands, not only against the new users' tests.
+5. **Sharing never takes priority.** If a phase can't be done without cost to
+   the operator's use, it waits or it's dropped.
+
+### Steps in this plan that touch the operator's setup
+
+Each of these needs the operator's explicit approval before it starts:
+
+| Step | What it would change for the operator | Default if not approved |
+| --- | --- | --- |
+| Phase 0: splitting personal tools into a profile | A refactor of the code the operator runs every day | Don't split; the public build excludes those routes another way |
+| Phase 1: the Cloudflare front door | How the deployed site is reached | The deployed site stays as it is; localhost is untouched either way |
+| Phase 2: accounts, ownership and database roles | Schema changes to the database the operator's local instance also uses; any login or ownership check | The operator's local instance runs without login as the implicit owner of everything, on unchanged queries |
+| Phase 2: the web server no longer migrates on start or sweeps | How the operator's local server starts and answers requests | Applies to the public deployment only |
+| Phase 2: operator-only routes removed, `credentialEnv` retired | Features the operator uses | Removed from the public deployment only |
+| Phase 2.5: the operator's workstation runs a runner instead of the sweep | How the operator's agent requests get answered | The sweep keeps running as today |
+| Phase 2.5: Collaborate's staged proposals and accept step | An extra step in the operator's Collaborate flow | The operator's instance keeps today's direct flow |
+| Phase 3: routes ported to Hono, the database interface, bundled migrations | The code behind every screen the operator uses | Each route group lands only after the operator's flows pass on it |
+| The executable boundary (no shell, fixed arguments, scratch directory) | The local agent's tools | Applies to Desk for other users only. The operator's agent keeps its full toolset with permission prompts bypassed |
+| The Bedrock tier, if ever built | Nothing, unless the operator opts in | Not used by the operator's instance |
 
 ## The rule
 
@@ -1463,6 +1505,16 @@ record IDs from the browser and only checks they exist.
 | Durable Object costs and limits. | Cost table; a new "Durable Objects: the mailbox's budget" section (SQLite storage, one object per user, hibernation, time-to-lives, alarms and circuit breaker); decision 9; risks |
 | Phase 2 depends on a broker that exists only in phase 8. | Phase 0.5 item 4: a credential-free safe-fetch library from phase 2, reused by the paid tier's broker; phase 2 acceptance |
 | Migration wording in phase 2; provider disclosure for co-authors' writing. | Phase 2 acceptance scoped to the operator's Postgres; privacy notice and item 9 state that co-authors' writing reaches the requesting author's chosen provider |
+
+### Direction change: operator priority, September 2026
+
+The operator's continued personal use of Contesora is the top priority, and it's
+likely nobody else will ever use the site. Any step that would degrade the
+operator's use needs explicit approval, and features for others can't come at
+its expense. This follows a regression on 2026-09-13: stripping the local
+agent's tools for safety broke Collaborate's ability to read prose. It was
+restored in `878808e`. Added as "Your own use comes first", with a table of
+every step that touches the operator's setup.
 
 ### Measurements
 
