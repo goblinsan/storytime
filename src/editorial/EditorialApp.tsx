@@ -2,7 +2,11 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import EditorialShell from './EditorialShell';
 import NotFound from './components/NotFound';
 import SurfaceBoundary from './components/SurfaceBoundary';
-import LegacyRedirect from './LegacyRedirect';
+import LegacyRedirect, { RetiredPrefixRedirect, UniverseTabRedirect } from './LegacyRedirect';
+import { RETIRED_EDITORIAL_BASE } from './paths';
+
+/** The retired prefix as a route segment: relative, like every path in this tree. */
+const RETIRED = RETIRED_EDITORIAL_BASE.replace(/^\//, '');
 import Dashboard from './pages/Dashboard';
 import Universes from './pages/Universes';
 import Library from './pages/Library';
@@ -26,17 +30,22 @@ import Reader from './pages/Reader';
 import Board from './pages/Board';
 
 /**
- * The editorial route tree.
+ * The editorial route tree, which is the whole site since cutover.
  *
- * Paths are relative to wherever this tree is mounted, which is the single
- * place the /editorial prefix is applied (see src/editorial/paths.ts and
- * docs/editorial-ux-rebuild.md section 2.2.2). Cutover moves the mount; nothing
- * in this file changes.
+ * Paths are relative to wherever this tree is mounted (see
+ * src/editorial/paths.ts and docs/editorial-ux-rebuild.md section 2.2.2).
+ * Everything the legacy shell and the pre-cutover /editorial prefix answered
+ * to is redirected below rather than left to 404.
  */
 export default function EditorialApp() {
   const location = useLocation();
   return (
     <Routes>
+      {/* Before cutover. Outside the shell, so the redirect is immediate and
+          no surface mounts on the way through. */}
+      <Route path={`${RETIRED}/*`} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
+      <Route path={RETIRED} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
+
       {/* The reader is full-viewport with its own minimal header, so it sits
           outside the shell rather than inside the content region. */}
       <Route
@@ -59,7 +68,7 @@ export default function EditorialApp() {
         <Route path="search" element={<Search />} />
         <Route path="compendium" element={<Compendium />} />
 
-        <Route path="universes/:id" element={<UniverseDashboard />} />
+        <Route path="universes/:id" element={<UniverseTabRedirect><UniverseDashboard /></UniverseTabRedirect>} />
         <Route path="universes/:id/direction" element={<Direction />} />
         <Route path="universes/:id/encyclopedia" element={<Encyclopedia />} />
         <Route path="universes/:id/characters" element={<Characters />} />
@@ -76,8 +85,16 @@ export default function EditorialApp() {
         {/* Legacy URLs, kept working across cutover. See section 2.3. */}
         <Route path="stories" element={<LegacyRedirect target="dashboard" />} />
         <Route path="stories/:id" element={<LegacyRedirect target="universe" />} />
+        <Route path="projects" element={<LegacyRedirect target="universes" />} />
+        <Route path="projects/:id" element={<LegacyRedirect target="universe" />} />
         <Route path="create" element={<LegacyRedirect target="universe-new" />} />
+        <Route path="create/:id" element={<LegacyRedirect target="universe" />} />
         <Route path="reader/:id" element={<LegacyRedirect target="reader" />} />
+        {/* Tools was a launcher grid into the legacy tab views, which the lens
+            navigation replaces; drafts are reviewed under Direction now. */}
+        <Route path="tools" element={<LegacyRedirect target="dashboard" />} />
+        <Route path="drafts" element={<LegacyRedirect target="dashboard" />} />
+        <Route path="drafts/:id" element={<LegacyRedirect target="dashboard" />} />
 
         <Route path="*" element={<NotFound />} />
       </Route>

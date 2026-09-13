@@ -113,6 +113,10 @@ export interface CanonRequest {
   };
   createdAt?: string;
   updatedAt?: string;
+  /** Set on a harness draft: whether it passed the consistency gate, and what failed it. */
+  gateResult?: { ok: boolean; violations?: Array<{ code?: string; path?: string; message?: string }> };
+  modelName?: string;
+  dashboardTaskId?: string;
 }
 
 export interface EncyclopediaCatalog {
@@ -1017,6 +1021,26 @@ export const editorialApi = {
       signal,
       body: { payload: { ...rest, previous: proposed, note } },
     }) as Promise<CanonRequest>;
+  },
+
+  /**
+   * What the dashboard harness drafted for a universe and is waiting on.
+   *
+   * The harness writes drafts of its own kinds -- a campaign bundle, a family
+   * lineage, a history expansion -- that no surface proposes, so no surface
+   * shows. Every request a surface files ends in `_request`; everything else is
+   * the harness. Reviewed on the legacy /drafts page until cutover.
+   */
+  async listHarnessDrafts(projectId: string, signal?: AbortSignal): Promise<CanonRequest[]> {
+    const rows = await request<CanonRequest[]>(
+      'GET', `/generated-drafts?projectId=${encodeURIComponent(projectId)}&status=generated`, { signal },
+    );
+    return (rows ?? []).filter((row) => !row.artifactType.endsWith('_request'));
+  },
+
+  /** Accept a harness draft into canon: the server writes what it holds into the records. */
+  async promoteDraft(draftId: string, signal?: AbortSignal): Promise<unknown> {
+    return request('POST', `/generated-drafts/${encodeURIComponent(draftId)}/promote`, { signal, body: {}, details: true });
   },
 
   /**

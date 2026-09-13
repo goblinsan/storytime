@@ -45,7 +45,16 @@ The workspace shell (`.editorial-shell`) provides a restrained editorial environ
 
 ### 2.2 Canonical Route Tree
 
-Every editorial route is mounted under the `/editorial` prefix. This is not
+> **Cutover happened on 12 September 2026.** `EDITORIAL_BASE` is `''`, the
+> editorial tree is the whole site, and the legacy shell is deleted. Build
+> against the **post-cutover** column below. Every URL in the current column,
+> and anything else under `/editorial`, redirects to the same page without the
+> prefix, keeping its query and anchor (`RetiredPrefixRedirect`). A first
+> cutover on 6 September was reverted the same day because the rebuild was not
+> yet good enough to replace the working app; the rest of this section is kept
+> as the record of how the two coexisted until then.
+
+Every editorial route was mounted under the `/editorial` prefix. This is not
 decoration: `src/App.tsx` already routes `/universes/:storyId` to the legacy
 `CreateProject` page and `/stories` to `Projects`, so the new tree cannot take
 the root while the legacy shell is mounted. The prefix is how the two apps
@@ -306,6 +315,17 @@ StoryTime replaces flat entity listings with purpose-built editorial lenses:
 ---
 
 ## 8. Cutover & Legacy Retirement Criteria
+
+> **Done, 12 September 2026** (storytime tasks 1013 and 1014). The 59 legacy
+> files were chosen by reachability from `src/main.tsx` and each was checked for
+> importers, tests included, before deletion; `src/types/story.ts` is kept as
+> task 1014 instructs, though nothing imports it. Legacy URLs (`/stories`,
+> `/projects`, `/create`, `/tools`, `/drafts`, `/reader/:id`, `?tab=`) redirect
+> to the lens that replaced them. What `/drafts` reviewed -- the dashboard
+> harness's own draft kinds -- is reviewed under Direction as *Harness drafts*.
+> A source guard (`server/__tests__/editorialNoLiteralPrefix.test.js`) now fails
+> the build on any route prefix spelled outside `paths.ts`: the render-based
+> check missed a hardcoded `/editorial/search` link on the Encyclopedia.
 
 Completion of Milestone #132 requires full cutover and total removal of legacy UI.
 

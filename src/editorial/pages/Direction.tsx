@@ -540,6 +540,70 @@ function Proposal({
   );
 }
 
+/**
+ * What the dashboard harness drafted for this universe and is waiting on.
+ *
+ * Every other proposal is shown where it belongs -- a character's on the
+ * character. These are the harness's own kinds of draft, which belong to no
+ * one surface, and until cutover they were reviewed on a legacy page of their
+ * own. A draft that failed its consistency gate says what failed it: "rejected"
+ * alone tells an author nothing about what to change.
+ */
+function HarnessDrafts({ universeId }: { universeId: string }) {
+  const drafts = useAsync((signal) => editorialApi.listHarnessDrafts(universeId, signal), [universeId]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const rows = drafts.data ?? [];
+
+  const act = async (row: CanonRequest, accept: boolean) => {
+    setBusy(row.id);
+    setFailed(null);
+    try {
+      if (accept) await editorialApi.promoteDraft(row.id);
+      else await editorialApi.resolveCanonRequest(row.id, 'rejected');
+      drafts.retry();
+    } catch (e) {
+      setFailed(`${accept ? 'Not accepted' : 'Not refused'}: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setBusy(null); }
+  };
+
+  return (
+    <section className="editorial-band">
+      <div className="editorial-section-header">
+        <h2 className="editorial-section-title">Harness drafts</h2>
+      </div>
+      {drafts.status === 'error' ? (
+        <ErrorState title="Could not read the harness drafts" error={drafts.error} onRetry={drafts.retry} />
+      ) : rows.length === 0 ? (
+        <p className="editorial-rail__note">
+          {drafts.status === 'loading' ? 'Reading the queue…' : 'Nothing from the harness is waiting. Accepting one writes it into canon.'}
+        </p>
+      ) : (
+        <ul className="editorial-placelist">
+          {rows.map((row) => {
+            const violations = row.gateResult?.violations ?? [];
+            return (
+              <li key={row.id} className="editorial-placelist__item">
+                <span className="editorial-placelist__name">{row.artifactType.replace(/_/g, ' ')}</span>
+                <span className="editorial-placelist__meta">
+                  {[row.modelName, row.dashboardTaskId ? `task ${row.dashboardTaskId}` : null,
+                    row.createdAt ? new Date(row.createdAt).toLocaleDateString() : null].filter(Boolean).join(' · ')}
+                  {row.gateResult?.ok === false && ` · failed its gate: ${violations.slice(0, 2).map((v) => v.message ?? v.code).join('; ')}`}
+                </span>
+                <button type="button" className="editorial-button editorial-button--secondary" disabled={busy === row.id}
+                  onClick={() => void act(row, true)}>{busy === row.id ? 'Working…' : 'Accept into canon'}</button>
+                <button type="button" className="editorial-link editorial-link--muted" disabled={busy === row.id}
+                  onClick={() => void act(row, false)}>Refuse</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {failed && <span className="editorial-field__failed" role="alert">{failed}</span>}
+    </section>
+  );
+}
+
 export default function Direction() {
   const { id: universeId = '' } = useParams();
   // The head carries the universe, like every other surface in this nav,
@@ -669,6 +733,8 @@ export default function Direction() {
       />
 
       <Autonomy mode={autonomyMode} onChange={(next) => save({ autonomyMode: next })} />
+
+      <HarnessDrafts universeId={universeId} />
     </Surface>
   );
 }

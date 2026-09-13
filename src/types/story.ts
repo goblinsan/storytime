@@ -1,3 +1,11 @@
+/**
+ * Legacy canon types.
+ *
+ * Retired with the rest of the legacy shell at cutover (12 September 2026) but
+ * preserved by name in storytime task 1014. Nothing imports it; the editorial
+ * frontend has its own types in src/editorial/types.ts. Delete it once that
+ * preserve instruction is revisited.
+ */
 // ── Map / World Grid ─────────────────────────────────────────────────
 export type MapLevel = 0 | 1 | 2 | 3;
 
@@ -253,7 +261,7 @@ export interface FamilyTreeLineage {
   principalCharacterId: string;
   memberCount: number;
   members: FamilyTreeMember[];
-  d3Tree?: any;
+  d3Tree?: unknown;
 }
 
 export interface FamilyTreeResponse {

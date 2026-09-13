@@ -6,7 +6,7 @@ import { useEncyclopedia } from '../useEncyclopedia';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import { CANON_FIELDS, gapsIn, text } from '../canonFields';
-import { universeSectionPath } from '../paths';
+import { searchPath, universeSectionPath } from '../paths';
 import type { UniverseSection } from '../paths';
 import SurfaceMasthead from '../components/SurfaceMasthead';
 
@@ -237,7 +237,7 @@ export default function Encyclopedia() {
       <SurfaceMasthead
         title={text(data.project as CanonRow, 'title') || 'Encyclopedia'}
         action={(
-          <Link className="editorial-link" to={`/editorial/search?q=&universe=${encodeURIComponent(universeId)}`}>
+          <Link className="editorial-link" to={`${searchPath()}?q=&universe=${encodeURIComponent(universeId)}`}>
             Search everything
           </Link>
         )}

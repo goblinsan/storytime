@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import EditorialApp from '../EditorialApp';
+import { legacyTabSection } from '../legacyRoutes';
 import {
   EDITORIAL_BASE,
   compendiumPath,
@@ -13,6 +14,7 @@ import {
   universePath,
   universeSectionPath,
   universesPath,
+  withoutRetiredBase,
   type UniverseSection,
 } from '../paths';
 
@@ -185,8 +187,42 @@ describe('the tree owns no literal prefix', () => {
     }
   });
 
-  it('does not claim the legacy /universes/:storyId route', () => {
-    const hrefs = linkTargets(renderAt(dashboardPath()));
-    expect(hrefs.some((h) => h.startsWith('/universes'))).toBe(false);
+  it('owns /universes/:id now that cutover has happened', () => {
+    // Before cutover this asserted the opposite: the tree had to stay off
+    // /universes because the legacy CreateProject page served it.
+    expect(renderAt(universePath(U))).toContain('data-surface="universe-dashboard"');
+    expect(universePath(U)).toBe(`/universes/${U}`);
+  });
+});
+
+/**
+ * Where the site's old addresses go.
+ *
+ * A <Navigate> acts in an effect, which a static render never runs, so the
+ * redirects themselves are proven in a browser. What is tested here is every
+ * decision they make, which is all of their logic.
+ */
+describe('addresses from before cutover', () => {
+  it('sends anything under the retired /editorial prefix to the same page without it', () => {
+    expect(withoutRetiredBase('/editorial')).toBe(dashboardPath());
+    expect(withoutRetiredBase('/editorial/')).toBe(dashboardPath());
+    expect(withoutRetiredBase(`/editorial/universes/${U}/works`)).toBe(universeSectionPath(U, 'works'));
+    expect(withoutRetiredBase(`/editorial/universes/${U}/read/w-1`)).toBe(readerPath(U, 'w-1'));
+    // Only the prefix itself: a path that merely starts with the word is untouched.
+    expect(withoutRetiredBase('/editorials')).toBe('/editorials');
+    expect(withoutRetiredBase(universePath(U))).toBe(universePath(U));
+  });
+
+  it('maps the tab a legacy universe link named onto its lens, and ignores one that is gone', () => {
+    expect(legacyTabSection('characters')).toBe('characters');
+    expect(legacyTabSection('Derivatives')).toBe('works');
+    expect(legacyTabSection('nonsense')).toBeNull();
+    expect(legacyTabSection(null)).toBeNull();
+  });
+
+  it('renders no surface on the way through a redirect', () => {
+    for (const path of ['/editorial', `/editorial/universes/${U}`, '/stories', '/projects', '/tools', '/drafts']) {
+      expect(renderAt(path), path).not.toContain('data-surface=');
+    }
   });
 });

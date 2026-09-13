@@ -10,7 +10,29 @@
  * src/editorial/ may contain the literal string '/editorial'.
  */
 
-export const EDITORIAL_BASE = '/editorial';
+/**
+ * Cutover, 12 September 2026: the editorial tree owns the root. Before cutover
+ * this was '/editorial' so the rebuild could be reachable while the legacy shell
+ * still served '/'. Everything is built from the builders below, so flipping
+ * this constant is the whole move. (A first cutover on 6 September was reverted
+ * the same day because the rebuild was not yet good enough to replace the app.)
+ */
+export const EDITORIAL_BASE = '';
+
+/**
+ * Where the tree lived before cutover. Months of bookmarks, shared reader
+ * links and a custom GPT's saved links point under it, so the router takes
+ * anything beneath it and sends it to the same place without the prefix.
+ */
+export const RETIRED_EDITORIAL_BASE = '/editorial';
+
+/** The current address of a URL written under the retired prefix. */
+export const withoutRetiredBase = (pathname: string): string => {
+  if (pathname !== RETIRED_EDITORIAL_BASE && !pathname.startsWith(`${RETIRED_EDITORIAL_BASE}/`)) return pathname;
+  const rest = pathname.slice(RETIRED_EDITORIAL_BASE.length);
+  // Both builders are declared below; this only runs once the module has loaded.
+  return rest && rest !== '/' ? join(EDITORIAL_BASE, rest) : dashboardPath();
+};
 
 export type UniverseSection =
   | 'direction'
