@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import { Router } from 'express';
 import db from '../db.js';
 import { proseParagraphs, readPages } from '../workPages.js';
@@ -88,11 +89,14 @@ function parseJsonSafe(val, fallback) {
 }
 
 function toArtifact(row) {
+  // Which server is answering is bookkeeping between servers, not part of the
+  // ask: a client that reads a payload back gets the payload it wrote.
+  const { answering: _answering, ...payload } = parseJsonSafe(row.payload, {}) ?? {};
   return {
     id: row.id,
     projectId: row.project_id,
     artifactType: row.artifact_type,
-    payload: parseJsonSafe(row.payload, {}),
+    payload,
     status: row.status,
     dashboardProjectId: row.dashboard_project_id,
     dashboardTaskId: row.dashboard_task_id,
@@ -1919,7 +1923,59 @@ async function answerPanelImageRequest(draft) {
   }
 }
 
-function announce(draft) {
+/**
+ * Who is answering a request, so two servers never answer one twice.
+ *
+ * Two Contesoras share one database: the one deployed on the gateway, which
+ * the Custom GPT reaches, and the one on the workstation, which is the only
+ * one that can run the agent (it needs the signed-in `claude` command). A
+ * request used to be answered only in the process that received it -- so one
+ * filed through the gateway was attempted where the agent cannot run, and
+ * failed. Now the deployed server leaves requests alone (CONTESORA_CANON_AGENT
+ * =off) and an agent-capable server claims them, whether it received them or
+ * swept them up.
+ *
+ * A claim is one conditional write, so of two servers racing for a request
+ * exactly one wins. It is keyed to the ask's round -- what was asked, and any
+ * note it was sent back with -- so a request sent back for revision can be
+ * claimed again, and it goes stale after fifteen minutes so a server that died
+ * mid-answer does not hold a request forever.
+ */
+const SERVER_ID = `${hostname()}:${process.pid}`;
+const CLAIM_STALE_MINUTES = 15;
+const VOLATILE = new Set(['proposed', 'failed', 'answering', 'submitted']);
+
+const roundOf = (payload) => createHash('sha256').update(JSON.stringify(
+  Object.fromEntries(Object.entries(payload ?? {}).filter(([k]) => !VOLATILE.has(k))),
+)).digest('hex').slice(0, 16);
+
+export async function claimAnswer(draft) {
+  const answering = { by: SERVER_ID, at: new Date().toISOString(), round: roundOf(draft.payload) };
+  const { changes } = await db.run(`
+    UPDATE generated_drafts
+    SET payload = jsonb_set(payload, '{answering}', ?::jsonb)
+    WHERE id = ? AND status = 'generated'
+      AND payload->'proposed' IS NULL
+      AND (payload->'answering' IS NULL
+        OR payload->'answering'->>'round' IS DISTINCT FROM ?
+        OR (payload->'answering'->>'at')::timestamptz < now() - make_interval(mins => ?))
+  `, JSON.stringify(answering), draft.id, answering.round, CLAIM_STALE_MINUTES);
+  if (changes !== 1) return false;
+  // Kept on the copy the handlers write back from, or the first write they
+  // make drops the claim and a sweep takes the request mid-answer.
+  draft.payload = { ...(draft.payload ?? {}), answering };
+  return true;
+}
+
+async function answerIfClaimed(draft) {
+  if (!agentEnabled() || !String(draft.artifactType ?? '').endsWith('_request')) return;
+  if (draft.status !== 'generated' || draft.payload?.proposed) return;
+  try {
+    if (!(await claimAnswer(draft))) return;
+  } catch (error) {
+    console.warn(`request ${draft.id}: could not claim it to answer: ${error.message}`);
+    return;
+  }
   void answerCanonRequest(draft);
   void answerImageRequest(draft);
   void answerSurveyRequest(draft);
@@ -1943,6 +1999,10 @@ function announce(draft) {
   void answerWorkPanelsRequest(draft);
   void answerWorkPlatesRequest(draft);
   void answerPanelImageRequest(draft);
+}
+
+function announce(draft) {
+  void answerIfClaimed(draft);
   const url = env('CANON_REQUEST_WEBHOOK');
   if (!url) return;
   const body = JSON.stringify({ event: 'draft.created', draft });
@@ -2153,5 +2213,54 @@ router.delete('/:id', async (req, res) => {
   if (result.changes === 0) return res.status(404).json({ error: 'Generated draft not found' });
   return res.status(204).end();
 });
+
+/**
+ * Requests filed on another server and never claimed -- the GPT's, filed
+ * through the gateway -- picked up by one that can answer them. Only the last
+ * day's, so a server started after a long gap does not wake a week of stale
+ * asks (and their image renders); only ones untouched for twenty seconds, so a
+ * request is not swept in the moment before the server that received it
+ * claims it.
+ */
+export const SWEEP_EVERY_MS = 30_000;
+
+export async function sweepRequests({ limit = 10 } = {}) {
+  if (!agentEnabled()) return 0;
+  const rows = await db.all(`
+    SELECT * FROM generated_drafts
+    WHERE status = 'generated'
+      AND artifact_type LIKE '%_request'
+      AND payload->'proposed' IS NULL
+      AND payload->'failed' IS NULL
+      AND created_at > now() - interval '24 hours'
+      AND updated_at < now() - interval '20 seconds'
+    ORDER BY created_at
+    LIMIT ?
+  `, limit);
+  let picked = 0;
+  for (const row of rows) {
+    const draft = toArtifact(row);
+    const { answering } = parseJsonSafe(row.payload, {}) ?? {};
+    if (answering?.round === roundOf(draft.payload)
+      && Date.parse(answering.at) > Date.now() - CLAIM_STALE_MINUTES * 60_000) continue;
+    picked += 1;
+    void answerIfClaimed(draft);
+  }
+  return picked;
+}
+
+export function startRequestSweep() {
+  if (!agentEnabled()) {
+    console.log('request sweep: off (CONTESORA_CANON_AGENT=off); another server answers requests');
+    return null;
+  }
+  const timer = setInterval(() => {
+    sweepRequests().then((n) => {
+      if (n) console.log(`request sweep: picked up ${n} request${n === 1 ? '' : 's'} filed elsewhere`);
+    }).catch((error) => console.warn(`request sweep failed: ${error.message}`));
+  }, SWEEP_EVERY_MS);
+  timer.unref();
+  return timer;
+}
 
 export default router;

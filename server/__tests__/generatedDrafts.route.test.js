@@ -559,5 +559,81 @@ describe('a draft can be created, and answered', () => {
     expect(read.body.payload.proposed).toEqual({ motivation: 'To be let alone.' });
     expect(read.body.status).toBe('generated');
   });
+
+  it('lets exactly one server claim a request, and claim it again once it is sent back', async () => {
+    // Two Contesoras share this database. Both hearing of one request must not
+    // mean two answers to it -- two model runs, and the second overwriting the
+    // first under the author.
+    process.env.CONTESORA_CANON_AGENT = 'off';
+    let id;
+    try {
+      const created = await request(app).post('/api/generated-drafts').send({
+        projectId,
+        artifactType: 'character_canon_request',
+        payload: { characterId: 'char-claim', fields: ['motivation'] },
+      });
+      id = created.body.id;
+      const row = await db.get(`SELECT payload->'answering' AS answering FROM generated_drafts WHERE id = ?`, id);
+      expect(row.answering, 'a server with the agent off claims nothing').toBeNull();
+    } finally {
+      delete process.env.CONTESORA_CANON_AGENT;
+    }
+    const { claimAnswer } = await import('../routes/generatedDrafts.js');
+    const draft = () => request(app).get(`/api/generated-drafts/${id}`).then((r) => r.body);
+
+    const first = await draft();
+    const won = await Promise.all([claimAnswer({ ...first }), claimAnswer({ ...first })]);
+    expect(won.filter(Boolean)).toHaveLength(1);
+    expect(await claimAnswer(await draft()), 'a claimed round is not claimed twice').toBe(false);
+
+    const sentBack = await draft();
+    await db.run(`UPDATE generated_drafts SET payload = ?::jsonb WHERE id = ?`,
+      JSON.stringify({ ...sentBack.payload, note: 'Shorter.' }), id);
+    expect(await claimAnswer(await draft()), 'a revision is a new round').toBe(true);
+  });
+
+  it('answers a request filed on a server that cannot answer it', async () => {
+    // The GPT files through the deployed Contesora, which has no agent; the
+    // workstation's sweeps it up. Filed with the agent off, as the deployed
+    // one is, then aged past the moment its own server would have claimed it.
+    process.env.CONTESORA_CANON_AGENT = 'off';
+    const character = await request(app).post('/api/characters').send({
+      projectId, name: 'Swept Subject', role: 'Pilot', background: 'Flew the long way round.',
+    });
+    let id;
+    try {
+      const created = await request(app).post('/api/generated-drafts').send({
+        projectId,
+        artifactType: 'character_canon_request',
+        payload: { characterId: character.body.id, fields: ['motivation', 'tendencies'] },
+      });
+      id = created.body.id;
+      const { sweepRequests } = await import('../routes/generatedDrafts.js');
+      expect(await sweepRequests(), 'a server with the agent off sweeps nothing').toBe(0);
+    } finally {
+      delete process.env.CONTESORA_CANON_AGENT;
+    }
+    await db.run(`UPDATE generated_drafts SET updated_at = now() - interval '1 minute' WHERE project_id = ?`, projectId);
+
+    process.env.CONTESORA_CANON_AGENT_COMMAND = stubCommand;
+    try {
+      const { sweepRequests } = await import('../routes/generatedDrafts.js');
+      expect(await sweepRequests({ limit: 1000 })).toBeGreaterThan(0);
+      const deadline = Date.now() + 8000;
+      let read;
+      do {
+        await new Promise((r) => setTimeout(r, 100));
+        read = await request(app).get(`/api/generated-drafts/${id}`);
+      } while (!read.body.payload?.proposed && Date.now() < deadline);
+      expect(read.body.payload.proposed).toEqual({
+        motivation: 'stubbed want', tendencies: 'stubbed tendency',
+      });
+      expect(read.body.payload.answering, 'the claim is not part of the ask').toBeUndefined();
+      const row = await db.get(`SELECT payload->'answering'->>'round' AS round FROM generated_drafts WHERE id = ?`, id);
+      expect(row.round, 'the answer keeps its claim').toBeTruthy();
+    } finally {
+      delete process.env.CONTESORA_CANON_AGENT_COMMAND;
+    }
+  });
 });
 
