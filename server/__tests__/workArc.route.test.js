@@ -61,6 +61,34 @@ describe('a work built from an arc', () => {
     await link(work, { arcId: arc });
   });
 
+  it('lets go of the acts of an arc its work has left, all the way down, and keeps the ones it has not', async () => {
+    const work = (await request(app).post('/api/derivatives').send({ projectId: P, type: 'illustrated_novel', title: 'Moves arcs' })).body.id;
+    await link(work, { arcId: arc });
+    const chapter = (await request(app).post(`/api/derivatives/surface/${work}/parts`).send({ title: 'Chapter 1', actId: acts[0] })).body.id;
+    const scene = (await request(app).post(`/api/derivatives/surface/${chapter}/parts`).send({ title: 'Scene 1', actId: acts[1] })).body.id;
+
+    // Linked again to the arc it already tells, nothing it tells is lost.
+    expect((await link(work, { arcId: arc })).body.actsReleased).toBe(0);
+    expect((await surface(chapter)).act?.id).toBe(acts[0]);
+
+    // Moved to another arc, the chapter and the scene inside it both stop
+    // claiming the old arc's acts -- or the old arc goes on listing them.
+    const harbor = (await request(app).post('/api/arcs').send({ projectId: P, title: 'Safe Harbor' })).body.id;
+    const moved = await link(work, { arcId: harbor });
+    expect(moved.status).toBe(200);
+    expect(moved.body.actsReleased).toBe(2);
+    expect((await surface(chapter)).act).toBeNull();
+    expect((await surface(scene)).act).toBeNull();
+    const old = (await request(app).get(`/api/arcs/${arc}`)).body;
+    expect(old.acts.flatMap((a) => a.parts ?? []).map((p) => p.id)).not.toContain(chapter);
+
+    // A part placed in an act of the new arc stays placed when the link is said again.
+    const harborAct = (await request(app).post(`/api/arcs/${harbor}/acts`).send({ title: 'Salvage Line' })).body.id;
+    await link(chapter, { actId: harborAct });
+    expect((await link(work, { arcId: harbor })).body.actsReleased).toBe(0);
+    expect((await surface(chapter)).act?.id).toBe(harborAct);
+  });
+
   it('refuses an arc from another universe', async () => {
     const other = (await request(app).post('/api/stories').send({ title: 'Elsewhere' })).body.id;
     const foreign = (await request(app).post('/api/arcs').send({ projectId: other, title: 'Not here' })).body.id;

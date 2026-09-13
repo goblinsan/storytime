@@ -301,6 +301,26 @@ router.patch('/surface/:id', async (req, res) => {
   typeof req.body?.adaptation === 'string', typeof req.body?.adaptation === 'string' ? req.body.adaptation.trim() : null,
   new Date().toISOString(), req.params.id);
 
+  // A work moved to another arc takes its parts with it, and a part that says
+  // it tells an act of the arc it has left is telling nobody's: it went on
+  // being listed under that act, on the other arc's page. So the acts that do
+  // not belong to the new arc are let go, all the way down, and a part is
+  // placed in an act of its new arc when there is one to place it in.
+  if (linking('arcId')) {
+    const { changes } = await db.run(`
+      WITH RECURSIVE tree AS (
+        SELECT id FROM derivative_works WHERE id = ?
+        UNION ALL
+        SELECT w.id FROM derivative_works w JOIN tree t ON w.parent_id = t.id
+      )
+      UPDATE derivative_works SET act_id = NULL, updated_at = ?
+      WHERE id IN (SELECT id FROM tree)
+        AND act_id IS NOT NULL
+        AND act_id NOT IN (SELECT id FROM arc_acts WHERE arc_id = ?)
+    `, req.params.id, new Date().toISOString(), req.body.arcId || '');
+    return res.json({ ok: true, actsReleased: changes });
+  }
+
   return res.json({ ok: true });
 });
 
