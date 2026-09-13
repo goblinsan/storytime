@@ -100,7 +100,14 @@ const worksLines = (works) => (works.length ? [
 // was wrong with it, so the same objection does not come back.
 const revisionLines = (previous, note) => (previous && note ? [
   'YOU ALREADY PROPOSED THIS, AND IT WAS SENT BACK:',
-  ...Object.entries(previous).map(([f, v]) => `  ${f}: ${Array.isArray(v) ? v.join(' | ') : String(v)}`),
+  // Proposed acts are records, and joined as strings they read back to the
+  // agent as "[object Object] | [object Object]": it was told its answer was
+  // wrong without being shown what its answer was.
+  ...Object.entries(previous).flatMap(([f, v]) => (ARC_RECORD_FIELDS.has(f) && Array.isArray(v)
+    ? [`  ${f}:`, ...v.map((a, i) => `    ${i + 1}. ${said(a?.title) || 'Untitled'}`
+      + `${said(a?.summary) ? `: ${said(a.summary)}` : ''}`
+      + `${Array.isArray(a?.beats) && a.beats.length ? ` Beats: ${a.beats.map(said).join(' | ')}` : ''}`)]
+    : [`  ${f}: ${Array.isArray(v) ? v.join(' | ') : String(v)}`])),
   '',
   `WHAT THEY SAID: ${note}`,
   '',

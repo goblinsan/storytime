@@ -101,3 +101,16 @@ describe('proposing the acts themselves', () => {
     expect(checkArcAnswer({ acts: many }, ['acts'])?.acts).toHaveLength(8);
   });
 });
+
+describe('sending proposed acts back', () => {
+  it('shows the agent the acts it proposed, not a list of objects', () => {
+    const { prompt } = buildArcPrompt({
+      ...base, acts: [], events: [], siblings: [], fields: ['acts'],
+      previous: { acts: [{ title: 'Salvage Line', summary: 'Taruc reaches the convoy.', beats: ['He runs.', 'He hides.'] }] },
+      note: 'Make Malakor teach him because he is impressed.',
+    });
+    expect(prompt).not.toContain('[object Object]');
+    expect(prompt).toContain('1. Salvage Line: Taruc reaches the convoy. Beats: He runs. | He hides.');
+    expect(prompt).toContain('WHAT THEY SAID: Make Malakor teach him because he is impressed.');
+  });
+});
