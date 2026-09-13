@@ -1,0 +1,364 @@
+# Opening Contesora
+
+Status: **draft plan, for review.** September 2026.
+
+Contesora works well on a home network for one author. This plan shares it with
+friends and family, then more widely, without spending real money until paying
+users can cover it:
+
+- **Free** users run Contesora on their own computers.
+- **Invited** users use a Cloudflare site backed by the operator's existing
+  Postgres.
+- **Paid** cloud infrastructure waits until subscriptions fund it.
+
+## The rule
+
+No recurring bill until paying users fund it. Everything before the paid tier
+runs on the author's own computer, the operator's existing hardware, or
+Cloudflare's free plan.
+
+The one engineering move that makes this possible: **one API core that runs in
+three places.** It runs:
+
+- in Cloudflare Workers, for the site;
+- inside Contesora Desk, on an author's computer;
+- on the operator's network, for the operator's own tools.
+
+## Three tiers, three homes
+
+```mermaid
+flowchart LR
+  subgraph Free["Free: costs the operator $0"]
+    Desk["Contesora Desk on the author's computer<br/>API core + the app at localhost<br/>PGlite (embedded Postgres)<br/>pictures on disk, Obsidian vault<br/>claude, codex, gemini, grok<br/>local ComfyUI, local MCP"]
+  end
+  subgraph Invited["Invited: Cloudflare free plan + the operator's hardware"]
+    Worker["Cloudflare Workers<br/>the app + API core<br/>published editions"]
+    Home["Operator's network<br/>Postgres<br/>media store<br/>agent answering, personal tools"]
+    Worker -->|"Hyperdrive, private tunnel"| Home
+  end
+  subgraph Paid["Paid, later: only when subscriptions cover it"]
+    Cloud["managed Postgres<br/>R2 storage with backup<br/>relay for remote access and remote assistants<br/>hosted agents, billing"]
+  end
+  Desk -. "same API core and migrations;<br/>a universe moves between tiers as one file" .- Worker
+```
+
+Free and invited users run the same code. The only difference is where the
+database lives. The paid tier is only an outline: nothing in it gets built until
+paying users exist.
+
+## What ties Contesora to one network today
+
+Most of Contesora is a normal web app: 174 API routes, 45 migrations, a React
+front end. A handful of pieces assume the operator's machines.
+
+| Piece | Today | Becomes |
+| --- | --- | --- |
+| Who can use it | Cloudflare Access in front of one shared site. Nothing in the database belongs to anyone. | Accounts. Every universe has an owner and members, checked on every route. |
+| The agent | Runs the `claude` command on the machine serving the app (`server/canonAgent.js` spawns it). | The author's own tool, run by Desk, or the author's own API key. |
+| Pictures | A single storage volume, through `contesora-media-store` (`CONTESORA_MEDIA_ORIGIN`). | The author's disk through Desk (free); the same store for invited users; R2 only in the paid tier. All behind the same storage interface (add a file, read it by its content hash). |
+| Image generation | ComfyUI on the operator's GPUs. | The author's own image API key (`image_sources` already has `openai` and `gemini` kinds), a picture drawn in their chat assistant and saved (works today through `savePicture`), or their own ComfyUI through Desk. |
+| GPT actions | gateway-api `/api/contesora`, one shared key. | Actions built into the API core, with per-user sign-in (OAuth) for invited accounts, and local MCP for Desk. |
+| Database | The operator's Postgres. | Unchanged for invited users; PGlite inside Desk for free users; managed Postgres only in the paid tier. |
+| Personal backing tools | Story harness, dashboard client, GPU leases, overnight and exploration runs, all built in. | Stay on the operator's network, behind a "personal" deployment profile, as clients of the operator's account. |
+
+## What costs money, and when
+
+| Item | Cost | When it starts |
+| --- | --- | --- |
+| Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 requests a day, 10 ms of CPU per request | Phase 1. The $5-a-month plan is only needed if Contesora outgrows those limits. |
+| Cloudflare Tunnel to the operator's network | $0 | Phase 1 |
+| Postgres, media store, electricity | Already paid | Now. Invited users depend on the operator's home internet and hardware. |
+| Domain | About $10 to $15 a year | Before public links ship (phase 5) |
+| Signing Desk so it installs without warnings | Apple Developer $99 a year; Windows signing certificates cost more | Phase 4. Friends can install unsigned builds; strangers mostly won't. |
+| Published editions | $0 within R2's free 10 GB, served by the Worker | Phase 5, with a per-author size limit |
+| AI | $0 to the operator: authors use their own subscription or key | Always |
+| Managed database, backed-up storage, relays, billing | Real and growing | Phase 8, once subscriptions cover them |
+
+## Workers or Lambda
+
+AWS API Gateway with Lambda can run the same API core, because Hono has adapters
+for both. So this choice can be revisited later rather than locked in. For the
+invited tier the cost difference is small. The deciding factor is reaching a
+database that lives in the operator's house.
+
+### Monthly cost by number of active authors
+
+| Active authors | API requests | Cloudflare Workers | Lambda + API Gateway | Lambda, lean |
+| --- | --- | --- | --- | --- |
+| 10 | 90 thousand | $0 | $0.09 | $0 |
+| 100 | 900 thousand | $0 | $0.90 | $0 |
+| 1,000 | 9 million | $5 | $23 | $5 |
+| 10,000 | 90 million | $36 | $363 | $267 |
+| Reaching the home Postgres | fixed | $0 (Hyperdrive with Tunnel or Workers VPC) | About $70 a month for a site-to-site VPN plus a NAT gateway, or $0 with a community Tailscale extension | same as the previous column |
+
+How these were estimated:
+
+- **Requests:** six Contesora screens loaded on the dev server made 8 to 19 API
+  calls each, about 12 on average. An active author is assumed to view about 40
+  screens and make about 60 edits on 15 days a month, which is roughly 9,000
+  requests a month.
+- **Lambda:** Node on Arm, 512 MB, billed about 150 ms per request. Lambda bills
+  while it waits on a database across the internet; Workers bills CPU only,
+  assumed 4 ms.
+- **Bandwidth:** about 200 MB per author per month, pictures included.
+- **"Lambda, lean":** swaps API Gateway for free Lambda Function URLs behind
+  CloudFront, whose always-free allowance absorbs the first 1 TB. The full Lambda
+  column pays for data leaving AWS beyond the free 100 GB.
+
+| Factor | Cloudflare Workers | API Gateway + Lambda |
+| --- | --- | --- |
+| The home database | Hyperdrive connects privately, pools connections and caches reads, all included free. | No built-in equivalent. A VPN plus NAT costs about $70 a month fixed; a userspace Tailscale extension is free but not an AWS product. Each Lambda instance opens its own database connections, so PgBouncer would run at home. |
+| Bandwidth | Free: Cloudflare doesn't charge for data sent out. | First 100 GB a month free, then $0.09 a GB, unless routed through CloudFront (first 1 TB free). |
+| What's billed | CPU time. Waiting on the database is free. | Wall-clock time, so slow round trips to the house are billed. |
+| Cold starts | Effectively none. | A few hundred milliseconds for Node after the function has been idle. |
+| Limits | Free plan: 100,000 requests a day, 10 ms of CPU per request. The $5 plan lifts both. | Up to 15 minutes and 10 GB of memory per call. Better for heavy jobs, which in this plan run in Desk or on the operator's network. |
+| Free tier that never expires | Workers free plan, including Hyperdrive. | Lambda: 1 million requests and 400,000 GB-seconds a month. API Gateway's free allowance lasts only 12 months; Function URLs are free. |
+| Paid tier later | Hyperdrive to any managed Postgres (Neon, PlanetScale, RDS). | Strong if the database moves to RDS in the same VPC: the connectivity problem disappears and round trips get cheaper. |
+
+**Recommendation:** Workers for the invited tier, because the database stays at
+home and Hyperdrive reaches it for free. Keep the API core on Hono, so if the
+paid tier puts the database in AWS, Lambda is a redeploy rather than a rewrite.
+
+## Requirements, placed
+
+| Requirement | Where |
+| --- | --- |
+| Main site on Cloudflare, the operator's Postgres behind it | Phase 1; its API moves to Workers in phase 3 |
+| Individual accounts with their own universes | Phase 2, on the operator's Postgres |
+| Local app with a local database for the free tier | Phase 4 |
+| Plug in your own agent: Claude, Codex, Antigravity, Grok | Phase 4 on Desk (their own tool, run directly); phase 2 for invited users |
+| GPT-like actions for Gemini and Grok | Phase 6: local MCP free; remote access paid |
+| Durable public links | Phase 5 |
+| Bring your own storage: Obsidian and note apps | Phase 5, through Desk |
+| Publish to book platforms, YouTube | Phase 7 |
+
+## The phases
+
+Each phase builds on the one before it. Effort is rough, for one developer
+working with Claude. Friends and family can be invited after phase 2, about 5 to
+7 weeks in. Anyone can use Desk for free after phase 4.
+
+### Phase 0: Groundwork (about 1 week)
+
+- Split the personal backing tools from the product. Story harness, dashboard
+  client, GPU leases, overnight and exploration runs go behind a "personal"
+  profile. It stays one codebase, not a fork.
+- Finish the off-site backup of the picture volume that's already owed, and
+  confirm the Postgres backups restore. Friends' writing will live on this
+  hardware, so a restore has to actually work.
+- Pick the domain.
+
+**Done when** the product runs with none of the personal services reachable, and
+a restore of Postgres and pictures into a scratch copy succeeds.
+
+### Phase 1: The Cloudflare front door (about 1 week)
+
+- The app's files served from Cloudflare Workers at the domain root, free plan.
+- The API reached through **Cloudflare Tunnel** from the operator's network to
+  today's Express server, unchanged. It's a stopgap that puts the site on
+  Cloudflare in days, not after a rewrite.
+- Nothing opens a port at home. Postgres stays where it is.
+- The current deploy host stops serving the public site; it remains the home for
+  the personal tools.
+
+**Done when** the site loads from Cloudflare on the domain, and a writing session
+works exactly as it does today.
+
+### Phase 2: Accounts on the operator's Postgres (3 to 4 weeks)
+
+- Users, sign-in (email magic link plus Google), and invite codes.
+- Universe owners and members. Every one of the 174 routes authorizes through
+  the universe it touches. A test lists every route and fails if one lacks an
+  ownership check.
+- The operator's universes migrate to the operator's account.
+- Export a universe as a single file, and delete an account, from day one. That
+  export file is also how a universe later moves to Desk.
+- Agents for invited users: their own API key, stored encrypted and used by the
+  request answering already running on the operator's network (claim-and-sweep
+  in `server/routes/generatedDrafts.js`). Or they draw in ChatGPT and save the
+  picture, which already works.
+
+**Done when** a second account can't read or write a single row of another's,
+proven over every route.
+
+> **Friends and family:** invite-only, on the operator's hardware, at no cost.
+> The home internet's uptime is their uptime.
+
+### Phase 3: One API core, moved to Cloudflare functions (4 to 6 weeks)
+
+- Routes move from Express to **Hono**, a web framework that runs unchanged on
+  Cloudflare Workers, Node and Bun. The move goes one group of routes at a time:
+  the Worker takes over each group as it's ready, and the tunnel keeps serving
+  the rest.
+- The core never touches the filesystem or runs programs itself. Agents, picture
+  storage and image generation become *host capabilities* that each host
+  (Workers, Desk, the operator's network) supplies.
+- In Workers, the database is the operator's Postgres through **Hyperdrive**,
+  connected privately (Workers VPC or Tunnel). It's included in the free plan.
+- The test suite runs against both real Postgres and **PGlite** (Postgres
+  compiled to WebAssembly). That proves the 45 migrations and every query will
+  work inside Desk before Desk exists.
+- Watch the free plan's 10 ms CPU per request. Heavy responses, like the review
+  dossier and the encyclopedia, get measured first.
+
+**Done when** the tunnel only carries database and picture traffic, and every
+test passes on both Postgres and PGlite.
+
+### Phase 4: Contesora Desk, the free tier (4 to 6 weeks)
+
+- A single app for macOS, Windows and Linux. It runs the same API core on Node
+  and serves the Contesora app at `localhost`, with no account and no internet
+  needed to write.
+- The database is **PGlite**, stored in a folder on disk. It's the same Postgres
+  dialect, so there's no second set of queries.
+- Agents run directly, the way the operator's workstation runs `claude` today:
+  Claude Code, Codex, Gemini CLI, Grok Build. Antigravity is included if it has a
+  command-line mode (to verify). Or the author's own API key.
+- Pictures in a folder, their own ComfyUI if they have one, EPUB export.
+- **Local MCP**, at no cost: Claude Desktop, Claude Code, Codex, Gemini CLI and
+  Grok Build connect to Desk on the same computer.
+- No backup, and the app says so plainly. Automatic snapshots to a folder the
+  author chooses, like a Dropbox or iCloud folder, are as close to backup as the
+  free tier gets.
+- Updates delivered from Cloudflare (free). Signed builds once strangers are the
+  audience.
+
+**Done when** someone with no account installs Desk, writes a chapter with their
+own agent, and exports it, all offline except the agent's own connection.
+
+> **Anyone, free:** download Desk. The operator's costs don't grow with the
+> number of users.
+
+### Phase 5: Desk and the site, connected (3 to 4 weeks)
+
+- A universe moves between Desk and an invited account as its export file, in
+  either direction.
+- **Obsidian:** Desk writes a universe into a vault folder, one Markdown file
+  per record with links between them. Export first, then two-way sync with
+  stated conflict rules.
+- **Publishing:** an optional sign-in lets Desk publish an *edition*, a frozen
+  copy of the text, plates and pictures. It goes to R2 and is served by the
+  Worker at `/read/<author>/<work>`. Republishing adds an edition, and old links
+  keep working. Per-author size limits keep this inside the free 10 GB.
+- Other note apps (Notion, Google Docs) use the same bundle format, as they're
+  asked for.
+
+**Done when** a free Desk user publishes an illustrated chapter that a stranger
+opens on a phone, while the author's computer is off.
+
+### Phase 6: Assistants (2 to 3 weeks)
+
+- One list of operations generates the OpenAPI schema, the MCP server and the
+  usage guide, and it ships in the API core. So Desk and the site offer the same
+  actions. (Today these live in gateway-api's `contesora*.ts`.)
+- **Local, free:** assistants running on the author's own computer connect to
+  Desk directly.
+- **Invited accounts:** ChatGPT (GPT actions or an MCP app), Claude connectors,
+  Gemini Enterprise agents and Grok (xAI remote MCP) connect to the site with
+  per-user sign-in, served from Workers.
+- **Remote assistants reaching a Desk:** ChatGPT, Gemini and Grok run in their
+  companies' clouds, so they can't see localhost. That needs a relay, which is
+  real infrastructure, so it belongs to the paid tier.
+
+**Done when** the GPT field guide's experiments pass from Claude Desktop against
+Desk, and from ChatGPT against an invited account.
+
+### Phase 7: Publish targets (rolling)
+
+- Built on the author's computer, at no cost to the operator: EPUB 3 and print
+  PDF with plates placed.
+- **Amazon KDP has no upload API**, so Desk builds a KDP-ready package and a
+  checklist. Draft2Digital gets a package too.
+- **YouTube** uploads use the author's own Google sign-in from Desk. They can't
+  be made public until Google has reviewed the app.
+
+### Phase 8: The paid tier, when it's funded (not scheduled)
+
+- **The trigger:** committed monthly subscriptions that cover the projected
+  infrastructure bill at least twice over. Measure demand with a waitlist and a
+  price before building anything.
+- **What it buys:** a managed database with point-in-time recovery; backed-up
+  storage; a relay for reaching a Desk from other devices and from ChatGPT or
+  Gemini; hosted agents; billing.
+- It also brings the obligations: terms and privacy policy, content reporting
+  and takedown, age requirements, abuse controls, practiced restores and an
+  outside security review.
+- Invited accounts on the operator's Postgres move here, or to Desk, with the
+  same export file.
+
+## Decisions needed
+
+1. **The local database.** PGlite keeps one Postgres dialect everywhere. SQLite
+   is more battle-tested, but would mean rewriting 45 migrations and every query
+   that uses JSONB or recursive CTEs.
+   *Recommended:* PGlite, confirmed by running the whole test suite on it in
+   phase 3 before committing.
+2. **How Desk is packaged.** A background service that opens the app in the
+   browser, or a desktop app with its own window.
+   *Recommended:* start as a background service with a menu-bar icon; add a
+   window later if people ask.
+3. **Which runtime Desk is built on.** Node, packaged as a single executable, or
+   Bun compiled into one binary. Both run the API core and PGlite.
+   *Recommended:* Node, matching the servers already running.
+4. **Code signing.** About $99 a year for Apple, more for Windows. Unsigned
+   builds are fine for friends.
+   *Recommended:* not until Desk goes to strangers (end of phase 4).
+5. **The paid-tier trigger.** What revenue number unlocks cloud spending, and
+   whether a waitlist with a price comes first.
+6. **The domain.** Needed before public links ship.
+
+## Risks
+
+- **The operator's hardware is the invited tier.** The deploy host froze in
+  September 2026 and needed a power-cycle. Tunnel and Workers keep the site up,
+  but when the database server or the home internet is down, invited users can't
+  write. Desk users are unaffected.
+- **The free plan's CPU limit.** 10 ms per request is plenty for database reads
+  but tight for assembling large responses. The first dollars would likely be
+  the $5 Workers plan.
+- **PGlite is young.** It's version 0.4 and single-connection, with connection
+  multiplexing added in March 2026. That's right for one author on one computer.
+  It's not a server database.
+- **Free means losable.** A dead laptop loses an author's universes unless they
+  export or snapshot, so the app has to make that obvious and easy.
+- **Remote assistants and Desk don't meet for free.** ChatGPT, Gemini and Grok
+  can reach invited accounts, but not a Desk, until the paid relay exists.
+- These platforms change monthly. Each phase should re-check its platform facts
+  before building.
+
+## Questions for review
+
+- Is the phase 1 tunnel stopgap worth doing, or should phase 3's Hono port come
+  first and move to Workers directly?
+- Is the "host capabilities" boundary (agents, storage, image generation)
+  complete, or is anything else in `server/` reaching the filesystem, child
+  processes or the local network?
+- Can every query in `server/` run on PGlite unchanged? The phase 3 test run is
+  the proof, but a read-through for Postgres features PGlite lacks would find
+  surprises earlier.
+- Does the per-route ownership check cover the cross-universe tables
+  (`shared_characters`, `shared_bestiary`) correctly?
+- Are the request-volume assumptions in the cost model reasonable?
+
+## Sources
+
+- [Hyperdrive with Workers VPC](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-private-database-vpc/)
+- [Hyperdrive private databases changelog](https://developers.cloudflare.com/changelog/post/2026-04-29-hyperdrive-vpc-private-databases/)
+- [Hyperdrive over Tunnel](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-private-database)
+- [Hyperdrive on free and paid plans](https://medium.com/@kmanoj296/cloudflare-hyperdrive-heres-what-you-need-to-know-f1b9dd77f441)
+- [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+- [Cloudflare free plan limits](https://eastondev.com/blog/en/posts/dev/20251201-cloudflare-pricing-compare/)
+- [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/)
+- [Lambda pricing in 2026](https://www.cloudzero.com/blog/lambda-pricing/)
+- [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/)
+- [API Gateway pricing guide](https://www.cloudzero.com/blog/aws-api-gateway-pricing/)
+- [API Gateway vs Function URLs](https://www.ac3.com.au/resources/a-comparison-between-amazon-api-gateway-and-lambda-function-urls)
+- [Lambda to an on-premises database over VPN](https://repost.aws/questions/QUwgKQ-Au5QHqriwzmvA58KQ/allow-lambda-function-connect-to-on-prem-db-via-site-to-site-vpn-connection)
+- [Tailscale Lambda extension](https://github.com/rehanvdm/tailscale-lambda-extension)
+- [What is PGlite](https://pglite.dev/docs/about)
+- [PGlite v0.4](https://electric.ax/blog/2026/03/25/announcing-pglite-v04)
+- [PGlite features](https://dev.co/databases/open-source/pglite)
+- [OpenAI: developer mode and MCP apps](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
+- [Gemini Enterprise Agent Platform](https://cloud.google.com/blog/products/ai-machine-learning/introducing-gemini-enterprise-agent-platform)
+- [xAI: Remote MCP tools](https://docs.x.ai/developers/tools/remote-mcp)
+- [KDP developer API question](https://www.kdpcommunity.com/s/question/0D5f400000FHT6ZCAX/kdp-distribution-developers-api?language=en_US)
