@@ -10,6 +10,10 @@ services:
       # Where an accepted picture is copied to. The path inside the container is
       # fixed, so nothing here depends on how the host chose to mount the volume.
       CONTESORA_MEDIA_DIR: /srv/contesora-media/media
+      # "off" where the container cannot run the agent (it has no signed-in
+      # `claude`): requests filed here wait for a server that can answer them,
+      # which claims and sweeps them from the shared database.
+      CONTESORA_CANON_AGENT: "${CONTESORA_CANON_AGENT:-}"
     volumes:
       # The storage volume, mounted on the host. Binding a path that is not
       # mounted gives an empty directory that is indistinguishable from working
