@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after two reviews.** September 2026. Codex's
+Status: **draft plan, revised after three reviews; conditionally approved.** September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -17,7 +17,10 @@ users can cover it:
 
 No recurring bill until paying users fund it. Everything before the paid tier
 runs on the author's own computer, the operator's existing hardware, or
-Cloudflare's free plan.
+Cloudflare's free plan. Two small fees are possible exceptions, each an explicit
+decision rather than an assumption: a domain, and code signing for Desk
+(decisions 4 and 6). Until they're accepted, the plan works without either: a
+`workers.dev` address and unsigned builds.
 
 The one engineering move that makes this possible: **one shared domain and query
 core, with a host adapter for each place it runs.** The same core serves:
@@ -75,9 +78,10 @@ front end. A handful of pieces assume the operator's machines.
 | --- | --- | --- |
 | Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 Worker requests a day, 10 ms of CPU per request, **and 100,000 Hyperdrive database queries a day** (cached queries count) | Phase 3. The database-query limit binds first: about 66 authors active on the same day. Beyond that, the $5-a-month plan (unlimited Hyperdrive queries). |
 | Cloudflare Tunnel to the operator's network | $0 | Phase 1 |
+| Workers VPC (private link from Hyperdrive to Postgres) | $0 during its open beta. Post-beta pricing isn't published. | Phase 3. Tunnel with an Access service token is the fallback if VPC pricing changes. |
 | Postgres, media store, electricity | Already paid | Now. Invited users depend on the operator's home internet and hardware. |
-| Domain | About $10 to $15 a year | Before public links ship (phase 5) |
-| Signing Desk so it installs without warnings | Apple Developer $99 a year; Windows signing certificates cost more | Phase 4. Friends can install unsigned builds; strangers mostly won't. |
+| Domain | About $10 to $15 a year: a pre-revenue exception only if accepted | Optional. Without it, the site lives at a free `workers.dev` address. Durable public links (phase 5) need a domain that won't change, so publishing waits for this decision. |
+| Signing Desk so it installs without warnings | Apple Developer $99 a year; Windows signing certificates cost more: a pre-revenue exception only if accepted | Optional. Unsigned builds work for friends. Strangers mostly won't install past the warnings, so a wide free release waits for this decision. |
 | Published editions | $0 within R2's free tier: 10 GB-month of storage, 1 million writes and 10 million reads a month, free egress | Phase 5, with per-author size and publish-rate limits |
 | AI | $0 to the operator: authors use their own subscription or key | Always |
 | Managed database, backed-up storage, relays, billing | Real and growing | Phase 8, once subscriptions cover them |
@@ -174,19 +178,65 @@ a restore of Postgres and pictures into a scratch copy succeeds.
 
 ### Phase 0.5: Tenancy and capability audit
 
-Nothing in phase 2 starts until this produces six written artifacts, checked in
-under `docs/`:
+Nothing in phase 2 starts until this produces the ten written artifacts below,
+checked in under `docs/`:
 
 1. **Authorization model.** Who can do what to which resource, and how a
    request's universe is derived when the route only names a child record.
    Examples today: `readerReview.js` derives the universe from a work,
    `maps.js` from a place, `generatedDrafts.js` lists drafts with an optional
    `projectId`, and `imageSources.js` updates a source by its id alone.
-   Decide between centralized scoped data-access helpers, Postgres row-level
-   security, or both. Recommended: both. Helpers are the normal path; row-level
-   security is the backstop that holds when a helper is forgotten.
-2. **Route and resource inventory.** All 174 routes: the resource each touches,
-   how its universe is derived, read or write, and which surface it belongs to.
+   It includes three designs, each executable and tested:
+
+   **Tenant context.** Hyperdrive pools connections per transaction and resets
+   them between uses, so a session `SET` doesn't carry over to the next query.
+   Row-level security that reads a session setting can silently lose its
+   context. The design picks a pattern per database role and proves it:
+   - *Public Worker role (invited users):* every private query carries the
+     authenticated user and universe as bound parameters, through scoped
+     helpers. A guard test fails if any route queries a tenant table outside the
+     helpers. Row-level security isn't relied on for this role, and isn't
+     enabled as a generic backstop, because its context can't be guaranteed
+     under transaction pooling without a transaction per request. That
+     transaction would add about three statements to every request against
+     Hyperdrive's daily allowance.
+   - *Operator agent worker role:* a separate, narrowly scoped role with
+     row-level security. Each claimed request runs in one short transaction
+     that first sets the tenant with `set_config(..., true)` (transaction-local,
+     like `SET LOCAL`), then does all its reads and writes. Its volume is low
+     enough that the extra statements don't matter.
+   - *Tests:* context set in one transaction is absent in the next pooled
+     query; a policy with missing context returns no rows and refuses writes
+     (fails closed); a parameter for one user can never read another's rows.
+
+   **Authentication protocol.** Acceptance criteria, not features:
+   - Magic-link tokens are random, stored only as hashes, single-use, and
+     expire within minutes.
+   - Google sign-in uses OAuth state, nonce and PKCE, and verifies the ID token.
+   - Session cookies are `Secure`, `HttpOnly` and `SameSite`. Sessions can be
+     revoked, and logout revokes the server-side session, not just the cookie.
+   - Invite codes expire, are single-use (or explicitly multi-use with a cap),
+     and replaying one fails.
+   - Sign-in, magic-link and invite endpoints are rate-limited. Their responses
+     are identical whether or not an account exists.
+   - Email delivery failures are reported to the user ("we couldn't send it,
+     try again") and logged, never silently dropped.
+   - Audit events are recorded for sign-in, sign-out, invite created and
+     redeemed, membership changes, credential changes and account deletion.
+
+   **Scoped data access.** Child records resolve their universe on the server,
+   never from a client-supplied `projectId`.
+2. **Route and resource inventory.** Every externally reachable path, not just
+   the 174 logical handlers. Today each API router is mounted twice (`/api` and
+   `/storytime/api`), as are reference files (`/reference`,
+   `/storytime/reference`) and pictures (`/media-files`,
+   `/storytime/media-files`). There are also static assets, the single-page app
+   fallback and health endpoints. For each: the resource it touches, how its
+   universe is derived, read or write, and which surface it belongs to.
+   - The inventory is generated from the app's router table, not written by
+     hand, so a new mount can't be missed.
+   - The public deployment serves at the domain root and drops the
+     `/storytime` aliases. Tests still prove neither alias bypasses a check.
 3. **Surface map.** Four surfaces, each route assigned to exactly one:
    - *Portable core*: domain logic and queries, with no filesystem, child
      processes or network access of its own.
@@ -251,11 +301,34 @@ under `docs/`:
      Worker startup. Today `server/index.js` runs `migrate()` on boot. Workers
      start many isolates at once, and every migration statement would count
      against Hyperdrive's daily allowance.
-   - **Agent answering:** a private operator worker, separate from the public
-     Worker. It has its own service identity and reads requests per universe,
-     never globally. Today the request sweep runs inside the web server, and
-     `GET /api/generated-drafts` lists across every universe when `projectId`
-     is left out.
+   - **Agent answering:** a private operator worker, a separate process and
+     deployment from the public site. Today `server/index.js` runs migrations
+     and starts the request sweep in the same process that serves the web app,
+     and `GET /api/generated-drafts` lists across every universe when
+     `projectId` is left out. The web process ends up doing neither. The worker's
+     trust and race model:
+     - *Database role:* its own role. It may read the canon of the universe a
+       request belongs to, and write only that request's row (`generated_drafts`
+       payload and status). No access to accounts, sessions or credential tables
+       beyond decrypting the one key a request needs.
+     - *Tenant context:* row-level security, set transaction-locally per claimed
+       request (item 1).
+     - *Idempotency:* the claim is one conditional write keyed to the request's
+       round, as today, plus a lease. The answer is written back only if the
+       claim is still held and the request is still pending. Two workers can
+       never both write an answer.
+     - *Deletion and cancellation:* deleting an account or universe marks its
+       pending requests cancelled. The write-back checks, in the same
+       statement, that the request is still pending and its universe still
+       exists. An in-flight answer to a deleted account is discarded.
+     - *Quotas:* per-user limits on requests per day and on concurrent requests,
+       enforced when a request is filed and again when it's claimed.
+     - *What the operator can see:* for invited users, the worker necessarily
+       assembles prompts containing their writing, and decrypts their API key
+       to call the model. So the operator can technically see both. The privacy
+       notice says so. Keys are encrypted at rest with a key only the worker
+       holds, never logged, and prompts aren't retained after answering. Desk
+       users' prompts and keys never leave their computer.
 10. **Deletion contract.** What deleting an account removes, keeps, and for how
    long:
    - **Database rows,** including rows that outlive their universe today:
@@ -293,11 +366,15 @@ writing session works exactly as it does today.
 ### Phase 2: Accounts on the operator's Postgres
 
 - Users, sign-in (email magic link plus Google), and invite codes.
-- CORS restricted to the app's own origin; sessions on every API call.
-- **Scoped data access,** following the phase 0.5 model. Every query that reads
-  or writes a universe's data goes through helpers that take the caller's
-  identity. Child records resolve their universe on the server, never from a
-  client-supplied `projectId`. Row-level security policies are the backstop.
+- The authentication protocol from phase 0.5, in full. CORS restricted to the
+  app's own origin.
+- **Scoped data access,** following the phase 0.5 tenant-context design: the
+  authenticated user and universe are bound parameters on every private query,
+  through helpers. Child records resolve their universe on the server, never
+  from a client-supplied `projectId`.
+- **The agent worker as a separate deployment,** with its own role, row-level
+  security and trust model (phase 0.5 item 9). The web server no longer migrates
+  on start or runs the sweep.
 - **Operator-only routes removed from the public deployment,** not just hidden:
   import scanning, exploration cycles, the composer, dashboard calls, local
   agents, ComfyUI checks.
@@ -329,7 +406,12 @@ writing session works exactly as it does today.
 
 **Done when**, before the first non-operator account is created:
 
-- The cross-account test matrix passes for every route in the slice: reads,
+- The cross-account test matrix runs against the full public surface, not just
+  `/api`: every API alias, pictures and reference files through every alias,
+  public editions, static assets, the app fallback and health endpoints. Private
+  pictures and reference files can't be fetched by a stranger or without a
+  session through any path.
+- For every route in the slice, the matrix covers reads,
   writes, deletes, moving a record to another universe, exports, list endpoints
   and background jobs (the request sweep, image generation), for an owner, a
   member, a stranger and no session.
@@ -339,6 +421,14 @@ writing session works exactly as it does today.
   private operator worker, with its per-universe access tested.
 - Account deletion follows the deletion contract, verified by a test that
   deletes an account and checks every item on it.
+- The tenant-context tests pass: context never leaks between pooled
+  transactions, missing context fails closed, and the agent worker can't read
+  or write outside the claimed request's universe.
+- The authentication acceptance criteria pass as tests: token reuse and expiry,
+  OAuth state and PKCE, cookie flags, revocation, invite replay, rate limits,
+  enumeration-safe responses and audit events.
+- The agent worker's race and cancellation tests pass: two workers claiming one
+  request produce one answer, and an answer to a deleted account is discarded.
 
 > **Friends and family:** invite-only, on the operator's hardware, at no cost.
 > The home internet's uptime is their uptime.
@@ -497,17 +587,27 @@ Desk, and from ChatGPT against an invited account.
    *Recommended:* start as a background service with a menu-bar icon; add a
    window later if people ask.
 3. **Which runtime Desk is built on.** Node, packaged as a single executable, or
-   Bun compiled into one binary. Both run the API core and PGlite.
+   Bun compiled into one binary. Both run the shared core and PGlite.
    *Recommended:* Node, matching the servers already running.
-4. **Code signing.** About $99 a year for Apple, more for Windows. Unsigned
-   builds are fine for friends.
-   *Recommended:* not until Desk goes to strangers (end of phase 4).
+4. **Code signing: a pre-revenue exception or not.** About $99 a year for
+   Apple, more for Windows. Unsigned builds work for friends; strangers mostly
+   won't install past the warnings.
+   *Recommended:* unsigned until revenue exists, which keeps the no-bill rule
+   and limits Desk to people who'll accept the warning.
 5. **The paid-tier trigger.** What revenue number unlocks cloud spending, and
    whether a waitlist with a price comes first.
-6. **The domain.** Needed before public links ship.
-7. **Scoped helpers, row-level security, or both.**
-   *Recommended:* both. Helpers keep queries readable; row-level security
-   catches the query that forgets.
+6. **The domain: a pre-revenue exception or not.** A free `workers.dev`
+   address works for everything except durable public links, which shouldn't
+   move later.
+   *Recommended:* stay on `workers.dev` through friends and family; accept the
+   domain as the single exception before phase 5 publishing, or defer publishing
+   until revenue.
+7. **Where row-level security applies.** Under Hyperdrive's transaction
+   pooling, RLS needs a transaction per request to hold its context, which costs
+   statements against the daily allowance.
+   *Recommended:* bound parameters through scoped helpers for the public role,
+   enforced by a guard test; row-level security with transaction-local context
+   for the low-volume agent worker role.
 8. **Shared characters and bestiary.** Product-global and read-only, or owned
    per user.
    *Recommended:* product-global and read-only for now, since nothing today
@@ -526,7 +626,15 @@ Desk, and from ChatGPT against an invited account.
 - **Authorization is retrofit, not greenfield.** The app was built with no
   access control, and resources are addressed by id throughout. A missed route
   exposes another author's writing, which is why phase 0.5 inventories every
-  route and phase 2 adds row-level security as a backstop.
+  route, and phase 2 enforces tenant parameters through helpers with a guard
+  test.
+- **Tenant context disappearing.** Hyperdrive resets pooled connections between
+  transactions, so identity held in a session setting can vanish mid-request.
+  Hence parameters on the public role, transaction-local context on the worker
+  role, and tests for both.
+- **Workers VPC is in open beta.** It's free now and post-beta pricing isn't
+  published; beta products can change. Tunnel with an Access service token is
+  the fallback.
 - **Cached reads leaking across accounts.** Hyperdrive caches by query shape and
   never invalidates after writes. A private read on the cacheable configuration
   could serve one author's data to another. Hence two configurations, and a
@@ -592,6 +700,22 @@ against the code and Cloudflare's caching documentation before this revision.
 Also changed at the operator's request: all time estimates removed. Phases end at
 tests, not dates.
 
+### Review 3: Codex, September 2026
+
+The verdict: conditionally approved. The remaining gate isn't architecture;
+it's making tenant context, authentication behavior and the private worker's
+permissions executable and testable. Checked against the code and Cloudflare's
+documentation before this revision.
+
+| Finding | Verified | Addressed in |
+| --- | --- | --- |
+| RLS needs a concrete transaction-context design: Hyperdrive pools per transaction, so session settings don't persist. (P0) | Yes ("How Hyperdrive works": connections are `RESET` between uses; Cloudflare also advises against long transactions) | Phase 0.5 item 1 tenant context; phase 2 acceptance; decision 7; risks |
+| Authentication is underspecified: token handling, OAuth state/nonce/PKCE, cookies, revocation, invite replay, rate limits, enumeration, email failures, audit. (P0) | Yes | Phase 0.5 item 1 authentication protocol; phase 2 acceptance |
+| Route aliases and non-API mounts: `/api` and `/storytime/api`, both reference paths, both media paths. | Yes (`app.js`) | Phase 0.5 item 2 (generated inventory of every reachable path); phase 2 acceptance covers the full public surface |
+| The private agent worker needs a trust and race model, and a real process split (`server/index.js` still migrates and sweeps in the web process). | Yes | Phase 0.5 item 9; phase 2 bullet and acceptance |
+| "No recurring bill" contradicts the domain and signing fees; Workers VPC is free only during its beta. | Partly: the pricing page states "free during the open beta" without an explicit note that terms may change. | "The rule"; cost table; decisions 4 and 6; risks |
+| Minor: the artifact count, secondary pricing sources, full-surface acceptance. | Yes | Phase 0.5 intro; Sources; phase 2 acceptance |
+
 ### Measurements
 
 Measured database queries per API call (one warm call each, the operator's
@@ -615,9 +739,7 @@ largest universe):
 - [Hyperdrive with Workers VPC](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-private-database-vpc/)
 - [Hyperdrive private databases changelog](https://developers.cloudflare.com/changelog/post/2026-04-29-hyperdrive-vpc-private-databases/)
 - [Hyperdrive over Tunnel](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-private-database)
-- [Hyperdrive on free and paid plans](https://medium.com/@kmanoj296/cloudflare-hyperdrive-heres-what-you-need-to-know-f1b9dd77f441)
 - [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
-- [Cloudflare free plan limits](https://eastondev.com/blog/en/posts/dev/20251201-cloudflare-pricing-compare/)
 - [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/)
 - [Lambda pricing in 2026](https://www.cloudzero.com/blog/lambda-pricing/)
 - [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/)
@@ -627,6 +749,8 @@ largest universe):
 - [Tailscale Lambda extension](https://github.com/rehanvdm/tailscale-lambda-extension)
 - [Hyperdrive pricing and limits](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
 - [Hyperdrive query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/)
+- [How Hyperdrive works (transaction pooling)](https://developers.cloudflare.com/hyperdrive/concepts/how-hyperdrive-works/)
+- [Workers VPC pricing](https://developers.cloudflare.com/workers-vpc/reference/pricing/)
 - [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 - [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
 - [PGlite API (data-directory dumps)](https://pglite.dev/docs/api)
