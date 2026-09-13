@@ -1,6 +1,9 @@
 # Opening Contesora
 
-Status: **draft plan, for review.** September 2026.
+Status: **draft plan, revised after review.** September 2026. The first review
+(Codex) found the security boundary, host-capability split and data portability
+under-specified; its findings are verified and addressed below, and the
+[review log](#review-log) says where.
 
 Contesora works well on a home network for one author. This plan shares it with
 friends and family, then more widely, without spending real money until paying
@@ -53,24 +56,26 @@ front end. A handful of pieces assume the operator's machines.
 
 | Piece | Today | Becomes |
 | --- | --- | --- |
-| Who can use it | Cloudflare Access in front of one shared site. Nothing in the database belongs to anyone. | Accounts. Every universe has an owner and members, checked on every route. |
+| Who can use it | Cloudflare Access in front of one shared site. Nothing in the database belongs to anyone. | Accounts. Every universe has an owner and members, enforced by scoped data access with row-level security behind it (phase 2). |
 | The agent | Runs the `claude` command on the machine serving the app (`server/canonAgent.js` spawns it). | The author's own tool, run by Desk, or the author's own API key. |
 | Pictures | A single storage volume, through `contesora-media-store` (`CONTESORA_MEDIA_ORIGIN`). | The author's disk through Desk (free); the same store for invited users; R2 only in the paid tier. All behind the same storage interface (add a file, read it by its content hash). |
 | Image generation | ComfyUI on the operator's GPUs. | The author's own image API key (`image_sources` already has `openai` and `gemini` kinds), a picture drawn in their chat assistant and saved (works today through `savePicture`), or their own ComfyUI through Desk. |
 | GPT actions | gateway-api `/api/contesora`, one shared key. | Actions built into the API core, with per-user sign-in (OAuth) for invited accounts, and local MCP for Desk. |
 | Database | The operator's Postgres. | Unchanged for invited users; PGlite inside Desk for free users; managed Postgres only in the paid tier. |
-| Personal backing tools | Story harness, dashboard client, GPU leases, overnight and exploration runs, all built in. | Stay on the operator's network, behind a "personal" deployment profile, as clients of the operator's account. |
+| Personal backing tools | Story harness, dashboard client, GPU leases, overnight and exploration runs, all built in (`server/routes/composer.js` imports `story-harness/` directly). | Operator-only routes, absent from the public deployment. |
+| Import scanning and reference serving | `server/routes/import.js` reads the server's own filesystem and lists every imported asset. | Operator-only. |
+| Access control | None in the app. `cors()` with no options in `server/app.js`; Cloudflare Access is the only gate. | Accounts, locked-down CORS, scoped data access (phase 2). |
 
 ## What costs money, and when
 
 | Item | Cost | When it starts |
 | --- | --- | --- |
-| Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 requests a day, 10 ms of CPU per request | Phase 1. The $5-a-month plan is only needed if Contesora outgrows those limits. |
+| Cloudflare Workers, static app, Hyperdrive | $0 on the free plan: 100,000 Worker requests a day, 10 ms of CPU per request, **and 100,000 Hyperdrive database queries a day** (cached queries count) | Phase 3. The database-query limit binds first: about 66 authors active on the same day. Beyond that, the $5-a-month plan (unlimited Hyperdrive queries). |
 | Cloudflare Tunnel to the operator's network | $0 | Phase 1 |
 | Postgres, media store, electricity | Already paid | Now. Invited users depend on the operator's home internet and hardware. |
 | Domain | About $10 to $15 a year | Before public links ship (phase 5) |
 | Signing Desk so it installs without warnings | Apple Developer $99 a year; Windows signing certificates cost more | Phase 4. Friends can install unsigned builds; strangers mostly won't. |
-| Published editions | $0 within R2's free 10 GB, served by the Worker | Phase 5, with a per-author size limit |
+| Published editions | $0 within R2's free tier: 10 GB-month of storage, 1 million writes and 10 million reads a month, free egress | Phase 5, with per-author size and publish-rate limits |
 | AI | $0 to the operator: authors use their own subscription or key | Always |
 | Managed database, backed-up storage, relays, billing | Real and growing | Phase 8, once subscriptions cover them |
 
@@ -83,27 +88,39 @@ database that lives in the operator's house.
 
 ### Monthly cost by number of active authors
 
-| Active authors | API requests | Cloudflare Workers | Lambda + API Gateway | Lambda, lean |
-| --- | --- | --- | --- | --- |
-| 10 | 90 thousand | $0 | $0.09 | $0 |
-| 100 | 900 thousand | $0 | $0.90 | $0 |
-| 1,000 | 9 million | $5 | $23 | $5 |
-| 10,000 | 90 million | $36 | $363 | $267 |
-| Reaching the home Postgres | fixed | $0 (Hyperdrive with Tunnel or Workers VPC) | About $70 a month for a site-to-site VPN plus a NAT gateway, or $0 with a community Tailscale extension | same as the previous column |
+| Active authors | API requests | Database queries | Cloudflare Workers | Lambda + API Gateway | Lambda, lean |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 57 thousand | 225 thousand | $0 | $0.06 | $0 |
+| 100 | 570 thousand | 2.3 million | $0 on an average day; busy days hit the Hyperdrive limit, so plan on $5 | $0.57 | $0 |
+| 1,000 | 5.7 million | 23 million | $5 | $16 | $1 |
+| 10,000 | 57 million | 225 million | $23 | $291 | $195 |
+| Reaching the home Postgres | fixed | | $0 (Hyperdrive through Workers VPC or Tunnel) | About $70 a month for a site-to-site VPN plus a NAT gateway, or $0 with a community Tailscale extension | same as the previous column |
 
-How these were estimated:
+How these were measured and estimated:
 
-- **Requests:** six Contesora screens loaded on the dev server made 8 to 19 API
-  calls each, about 12 on average. An active author is assumed to view about 40
-  screens and make about 60 edits on 15 days a month, which is roughly 9,000
-  requests a month.
+- **Requests per screen (measured):** six Contesora screens make 6 to 10 API
+  calls each in a production build. The development build doubles them, because
+  React's strict mode runs effects twice.
+- **Database queries (measured):** each call was replayed in-process against the
+  real database with a query counter. A screen runs about 30 queries: the
+  encyclopedia 14, the universe record 8 (fetched twice on most screens), the
+  activity feed 15, most lists 1 or 2. Details in the review log.
+- **Per author:** an active author views about 40 screens and makes about 60
+  edits (about 5 queries each) on each active day, and is active 15 days a
+  month. That's about 380 requests and 1,500 database queries per active day.
+- **The free-plan ceiling** is set by database queries, not requests: 100,000
+  a day is about 66 authors active on the same day (Worker requests would allow
+  about 263).
 - **Lambda:** Node on Arm, 512 MB, billed about 150 ms per request. Lambda bills
   while it waits on a database across the internet; Workers bills CPU only,
   assumed 4 ms.
 - **Bandwidth:** about 200 MB per author per month, pictures included.
-- **"Lambda, lean":** swaps API Gateway for free Lambda Function URLs behind
-  CloudFront, whose always-free allowance absorbs the first 1 TB. The full Lambda
-  column pays for data leaving AWS beyond the free 100 GB.
+- **"Lambda, lean":** free Lambda Function URLs behind CloudFront, whose
+  always-free allowance absorbs the first 1 TB. The full Lambda column pays for
+  data leaving AWS beyond the free 100 GB.
+- **Not yet counted:** background polling (the proposals list is re-fetched
+  while a request is pending), picture reads, and peak concurrency. Phase 0.5
+  instruments these before any tier depends on the numbers.
 
 | Factor | Cloudflare Workers | API Gateway + Lambda |
 | --- | --- | --- |
@@ -111,7 +128,7 @@ How these were estimated:
 | Bandwidth | Free: Cloudflare doesn't charge for data sent out. | First 100 GB a month free, then $0.09 a GB, unless routed through CloudFront (first 1 TB free). |
 | What's billed | CPU time. Waiting on the database is free. | Wall-clock time, so slow round trips to the house are billed. |
 | Cold starts | Effectively none. | A few hundred milliseconds for Node after the function has been idle. |
-| Limits | Free plan: 100,000 requests a day, 10 ms of CPU per request. The $5 plan lifts both. | Up to 15 minutes and 10 GB of memory per call. Better for heavy jobs, which in this plan run in Desk or on the operator's network. |
+| Limits | Free plan: 100,000 requests a day, 10 ms of CPU per request, 100,000 Hyperdrive queries a day. The $5 plan lifts all three. | Up to 15 minutes and 10 GB of memory per call. Better for heavy jobs, which in this plan run in Desk or on the operator's network. |
 | Free tier that never expires | Workers free plan, including Hyperdrive. | Lambda: 1 million requests and 400,000 GB-seconds a month. API Gateway's free allowance lasts only 12 months; Function URLs are free. |
 | Paid tier later | Hyperdrive to any managed Postgres (Neon, PlanetScale, RDS). | Strong if the database moves to RDS in the same VPC: the connectivity problem disappears and round trips get cheaper. |
 
@@ -135,8 +152,10 @@ paid tier puts the database in AWS, Lambda is a redeploy rather than a rewrite.
 ## The phases
 
 Each phase builds on the one before it. Effort is rough, for one developer
-working with Claude. Friends and family can be invited after phase 2, about 5 to
-7 weeks in. Anyone can use Desk for free after phase 4.
+working with Claude. Friends and family can be invited after phase 2's
+authenticated vertical slice and cross-account tests pass, about 7 to 10 weeks
+in. Anyone can use Desk for free after phase 4. Nothing is published to
+strangers until the legal and abuse basics exist (phase 5).
 
 ### Phase 0: Groundwork (about 1 week)
 
@@ -151,35 +170,108 @@ working with Claude. Friends and family can be invited after phase 2, about 5 to
 **Done when** the product runs with none of the personal services reachable, and
 a restore of Postgres and pictures into a scratch copy succeeds.
 
-### Phase 1: The Cloudflare front door (about 1 week)
+### Phase 0.5: Tenancy and capability audit (1 to 2 weeks)
+
+Nothing in phase 2 starts until this produces six written artifacts, checked in
+under `docs/`:
+
+1. **Authorization model.** Who can do what to which resource, and how a
+   request's universe is derived when the route only names a child record.
+   Examples today: `readerReview.js` derives the universe from a work,
+   `maps.js` from a place, `generatedDrafts.js` lists drafts with an optional
+   `projectId`, and `imageSources.js` updates a source by its id alone.
+   Decide between centralized scoped data-access helpers, Postgres row-level
+   security, or both. Recommended: both. Helpers are the normal path; row-level
+   security is the backstop that holds when a helper is forgotten.
+2. **Route and resource inventory.** All 174 routes: the resource each touches,
+   how its universe is derived, read or write, and which surface it belongs to.
+3. **Surface map.** Four surfaces, each route assigned to exactly one:
+   - *Portable core*: domain logic and queries, with no filesystem, child
+     processes or network access of its own.
+   - *Worker routes*: the public HTTP surface built on the core.
+   - *Desk capabilities*: local agents, local ComfyUI, pictures on disk,
+     Obsidian, local MCP.
+   - *Operator-only*: import scanning (`import.js`), reference serving,
+     exploration cycles and the composer (`composer.js` and `story-harness/`),
+     dashboard access, local LLMs, the canon agent's child process
+     (`canonAgent.js`), and ComfyUI checks. Absent from the public deployment.
+4. **Credential and outbound-network design.**
+   - Per-user credentials, encrypted at rest, never shared environment
+     variables. Today `image_sources.credential_env` names a variable in the
+     server's own environment, and `POST /image-sources/:id/check` fetches a
+     user-supplied endpoint from the operator's server (server-side request
+     forgery).
+   - Users never choose an environment-variable name or an arbitrary network
+     endpoint.
+   - Outbound calls go through a capability broker with a host allowlist,
+     timeouts and response-size limits. The same rules apply to server-side
+     media fetches (`keepImage`) and to gateway-api's `savePicture` download
+     links.
+5. **Export bundle specification, version 1.** A logical bundle, not a
+   database dump. PGlite documents its data-directory dumps as intended only
+   for re-import into PGlite. The bundle holds:
+   - a manifest with the schema version and migration level;
+   - checksums;
+   - records by kind, and relationships;
+   - binary assets with their content hashes, and references to external media;
+   - a declaration of what's excluded (credentials, other users' data).
+
+   Import validates checksums and migrates older bundles forward.
+6. **Measured usage baseline.** Instrument, per route: API requests, database
+   statements, response bytes, background polling, picture reads and writes,
+   image-generation calls, and peak concurrency. Collect a week of the
+   operator's own use.
+
+**Done when** all six are written and reviewed, and every route in the
+inventory has a surface and a universe-derivation rule.
+
+### Phase 1: The Cloudflare front door (about 1 week, operator only)
 
 - The app's files served from Cloudflare Workers at the domain root, free plan.
 - The API reached through **Cloudflare Tunnel** from the operator's network to
   today's Express server, unchanged. It's a stopgap that puts the site on
   Cloudflare in days, not after a rewrite.
 - Nothing opens a port at home. Postgres stays where it is.
-- The current deploy host stops serving the public site; it remains the home for
-  the personal tools.
+- **Time-boxed, and operator only.** It proves the Cloudflare deployment and the
+  tunnel. It stays behind Cloudflare Access, because the app has no
+  authorization of its own yet, and it does not reduce phase 2's work. No
+  friends are promised access here.
 
-**Done when** the site loads from Cloudflare on the domain, and a writing session
-works exactly as it does today.
+**Done when** the site loads from Cloudflare on the domain, behind Access, and a
+writing session works exactly as it does today.
 
-### Phase 2: Accounts on the operator's Postgres (3 to 4 weeks)
+### Phase 2: Accounts on the operator's Postgres (4 to 6 weeks)
 
 - Users, sign-in (email magic link plus Google), and invite codes.
-- Universe owners and members. Every one of the 174 routes authorizes through
-  the universe it touches. A test lists every route and fails if one lacks an
-  ownership check.
-- The operator's universes migrate to the operator's account.
-- Export a universe as a single file, and delete an account, from day one. That
-  export file is also how a universe later moves to Desk.
-- Agents for invited users: their own API key, stored encrypted and used by the
+- CORS restricted to the app's own origin; sessions on every API call.
+- **Scoped data access,** following the phase 0.5 model. Every query that reads
+  or writes a universe's data goes through helpers that take the caller's
+  identity. Child records resolve their universe on the server, never from a
+  client-supplied `projectId`. Row-level security policies are the backstop.
+- **Operator-only routes removed from the public deployment,** not just hidden:
+  import scanning, exploration cycles, the composer, dashboard calls, local
+  agents, ComfyUI checks.
+- **Shared characters and shared bestiary** become product-global and
+  read-only: ordinary users can read them, but can't create, change or delete
+  them.
+- **Image sources and agent keys** move to per-user encrypted credentials and
+  the outbound broker. `credentialEnv` and user-chosen endpoints are retired for
+  invited users.
+- **Export and import** implement bundle version 1, and deleting an account
+  deletes its data (the published-edition rules come in phase 5). The same
+  bundle later moves a universe to Desk.
+- Agents for invited users: their own API key, used through the broker by the
   request answering already running on the operator's network (claim-and-sweep
   in `server/routes/generatedDrafts.js`). Or they draw in ChatGPT and save the
   picture, which already works.
+- **First, an authenticated vertical slice:** one universe, characters and one
+  work, end to end with two accounts, before the rest of the routes are
+  converted.
 
-**Done when** a second account can't read or write a single row of another's,
-proven over every route.
+**Done when** a cross-account test matrix passes for every resource. It covers
+reads, writes, deletes, moving a record to another universe, exports, list
+endpoints and background jobs (the request sweep, image generation), for an
+owner, a member, a stranger and no session.
 
 > **Friends and family:** invite-only, on the operator's hardware, at no cost.
 > The home internet's uptime is their uptime.
@@ -193,11 +285,34 @@ proven over every route.
 - The core never touches the filesystem or runs programs itself. Agents, picture
   storage and image generation become *host capabilities* that each host
   (Workers, Desk, the operator's network) supplies.
-- In Workers, the database is the operator's Postgres through **Hyperdrive**,
-  connected privately (Workers VPC or Tunnel). It's included in the free plan.
-- The test suite runs against both real Postgres and **PGlite** (Postgres
-  compiled to WebAssembly). That proves the 45 migrations and every query will
-  work inside Desk before Desk exists.
+- **A database interface, not a driver swap.** Today `server/db.js` is built on
+  `pg.Pool`, with migrations read from the filesystem. The core gets a small
+  interface (query, transaction, migrate), implemented over `pg` via Hyperdrive
+  and over PGlite's own client. PGlite's client API differs: callback
+  transactions, and a separate `exec` for multi-statement SQL. Migrations are
+  bundled into code, so no host needs a migrations folder.
+- **Private networking, in detail.** Hyperdrive reaches the operator's Postgres
+  through **Workers VPC** (Cloudflare's recommended path; Tunnel is the
+  alternative, and requires an Access service token).
+  - TLS from Hyperdrive to Postgres, and a least-privilege database role for
+    the app.
+  - Credential rotation: a documented procedure and a tested rehearsal.
+  - A health check on the tunnel and the database.
+  - Defined failure behavior: when the database is unreachable, the app shows a
+    clear "can't reach the library right now" state with retry, never a blank
+    page or a half-saved edit.
+- **Query budget.** Hyperdrive's free plan counts every database query,
+  cached or not, against 100,000 a day. Cut redundant statements first (the
+  universe record is 8 queries and fetched twice per screen). Use the Workers
+  Cache API for immutable reads, which never touch Hyperdrive. Otherwise move
+  to the $5 plan.
+- **PGlite compatibility, proven rather than assumed.**
+  - An audit of the 45 migrations and every query for Postgres features PGlite
+    lacks.
+  - The whole test suite run against both real Postgres and PGlite.
+  - A concurrency test for Desk's real pattern: the UI, the request sweep and
+    an agent answer writing at once over PGlite's single connection. Its
+    multiplexing isn't guaranteed for every concurrent use.
 - Watch the free plan's 10 ms CPU per request. Heavy responses, like the review
   dossier and the encyclopedia, get measured first.
 
@@ -236,10 +351,16 @@ own agent, and exports it, all offline except the agent's own connection.
 - **Obsidian:** Desk writes a universe into a vault folder, one Markdown file
   per record with links between them. Export first, then two-way sync with
   stated conflict rules.
+- **Before anything is public:** terms of service, a privacy notice, a
+  copyright and takedown process, a report link on every edition, moderation
+  tools for the operator, and deletion semantics. Unpublishing replaces an
+  edition with a withdrawal notice; account deletion removes editions;
+  takedowns are logged.
 - **Publishing:** an optional sign-in lets Desk publish an *edition*, a frozen
   copy of the text, plates and pictures. It goes to R2 and is served by the
   Worker at `/read/<author>/<work>`. Republishing adds an edition, and old links
-  keep working. Per-author size limits keep this inside the free 10 GB.
+  keep working. Per-author size and publish-rate limits keep this inside R2's free storage
+  and operation quotas.
 - Other note apps (Notion, Google Docs) use the same bundle format, as they're
   asked for.
 
@@ -280,8 +401,8 @@ Desk, and from ChatGPT against an invited account.
 - **What it buys:** a managed database with point-in-time recovery; backed-up
   storage; a relay for reaching a Desk from other devices and from ChatGPT or
   Gemini; hosted agents; billing.
-- It also brings the obligations: terms and privacy policy, content reporting
-  and takedown, age requirements, abuse controls, practiced restores and an
+- It also brings the obligations that phase 5's basics don't cover: billing
+  terms, age requirements, abuse controls at scale, practiced restores and an
   outside security review.
 - Invited accounts on the operator's Postgres move here, or to Desk, with the
   same export file.
@@ -306,6 +427,13 @@ Desk, and from ChatGPT against an invited account.
 5. **The paid-tier trigger.** What revenue number unlocks cloud spending, and
    whether a waitlist with a price comes first.
 6. **The domain.** Needed before public links ship.
+7. **Scoped helpers, row-level security, or both.**
+   *Recommended:* both. Helpers keep queries readable; row-level security
+   catches the query that forgets.
+8. **Shared characters and bestiary.** Product-global and read-only, or owned
+   per user.
+   *Recommended:* product-global and read-only for now, since nothing today
+   needs users to author shared records.
 
 ## Risks
 
@@ -313,9 +441,17 @@ Desk, and from ChatGPT against an invited account.
   September 2026 and needed a power-cycle. Tunnel and Workers keep the site up,
   but when the database server or the home internet is down, invited users can't
   write. Desk users are unaffected.
-- **The free plan's CPU limit.** 10 ms per request is plenty for database reads
-  but tight for assembling large responses. The first dollars would likely be
-  the $5 Workers plan.
+- **The free plan's limits.** Hyperdrive's 100,000 database queries a day
+  binds before Worker requests, at about 66 authors active in a day. Separately,
+  10 ms of CPU per request is tight for assembling large responses. The first
+  dollars would likely be the $5 Workers plan.
+- **Authorization is retrofit, not greenfield.** The app was built with no
+  access control, and resources are addressed by id throughout. A missed route
+  exposes another author's writing, which is why phase 0.5 inventories every
+  route and phase 2 adds row-level security as a backstop.
+- **Server-side fetches.** Any endpoint or URL a user supplies and the server
+  fetches reaches the operator's network. It must go through the outbound
+  broker's allowlist, or not happen.
 - **PGlite is young.** It's version 0.4 and single-connection, with connection
   multiplexing added in March 2026. That's right for one author on one computer.
   It's not a server database.
@@ -326,19 +462,49 @@ Desk, and from ChatGPT against an invited account.
 - These platforms change monthly. Each phase should re-check its platform facts
   before building.
 
-## Questions for review
+## Review log
 
-- Is the phase 1 tunnel stopgap worth doing, or should phase 3's Hono port come
-  first and move to Workers directly?
-- Is the "host capabilities" boundary (agents, storage, image generation)
-  complete, or is anything else in `server/` reaching the filesystem, child
-  processes or the local network?
-- Can every query in `server/` run on PGlite unchanged? The phase 3 test run is
-  the proof, but a read-through for Postgres features PGlite lacks would find
-  surprises earlier.
-- Does the per-route ownership check cover the cross-universe tables
-  (`shared_characters`, `shared_bestiary`) correctly?
-- Are the request-volume assumptions in the cost model reasonable?
+### Review 1: Codex, September 2026
+
+The verdict: good product sequencing, but don't start phase 2 until the
+security boundary, host-capability split and data portability model are
+concrete. Each finding was checked against the code and the linked
+documentation before this revision.
+
+| Finding | Verified | Addressed in |
+| --- | --- | --- |
+| "Every route checks ownership" is insufficient. There's no auth middleware, CORS is unrestricted (`app.js`), and resources are fetched by id without verifying their universe (`import.js`, `imageSources.js`, `generatedDrafts.js`, `readerReview.js`, `maps.js`). Shared characters and bestiary are global. | Yes | Phase 0.5 (authorization model, route inventory); phase 2 (scoped helpers, row-level security, cross-account matrix); decisions 7 and 8 |
+| The host-capability boundary is incomplete. The core imports the filesystem (`import.js`), child processes (`canonAgent.js`), story-harness code (`composer.js`), and storage and ComfyUI fetches. | Yes | Phase 0.5 surface map; phase 2 removes operator-only routes |
+| SSRF and credential isolation: `image-sources/:id/check` fetches a user-supplied endpoint, and `credentialEnv` names shared server environment variables. | Yes | Phase 0.5 credential and outbound design; phase 2 |
+| PGlite isn't a drop-in replacement for `pg.Pool` and filesystem migrations; its data-directory dumps aren't a portable export format. | Yes (PGlite API docs) | Phase 3 database interface, audit and concurrency test; phase 0.5 export bundle spec |
+| Hyperdrive's free plan limits database queries to 100,000 a day, cached queries included. | Yes (Hyperdrive pricing docs) | Cost tables re-measured: about 30 queries per screen, a ceiling of about 66 authors active in a day; phase 3 query budget |
+| Private Hyperdrive networking needs TLS, service auth, rotation, health checks and failure behavior; Workers VPC is recommended. | Yes | Phase 3 private networking |
+| Public publishing arrives before the legal and abuse boundary; R2's free tier includes operation quotas. | Yes (R2 pricing docs) | Phase 5 "before anything is public"; cost table |
+
+Answers to the review's questions:
+
+- **Phase 1 tunnel:** kept, as a time-boxed, operator-only experiment behind
+  Access. Friends wait for phase 2's vertical slice.
+- **Shared tables:** product-global and read-only (decision 8).
+- **Request assumptions:** clarified as per active day, and measured. The
+  development build double-fetches; the production build makes 6 to 10 calls
+  per screen.
+
+Measured database queries per API call (one warm call each, the operator's
+largest universe):
+
+| Call | Queries |
+| --- | --- |
+| `GET /api/stories/:id/encyclopedia` | 14 |
+| `GET /api/editorial/universes/:id/activity` | 15 |
+| `GET /api/editorial/universes/:id/index` | 9 |
+| `GET /api/stories/:id` | 8 |
+| `GET /api/media` | 8 |
+| `GET /api/derivatives/surface/:workId` | 7 |
+| `GET /api/maps/place/:locationId` | 5 |
+| `GET /api/arcs`, `GET /api/events`, `GET /api/events/:id` | 4 each |
+| `GET /api/characters/family-tree`, `GET /api/derivatives/:id/cast` | 2 each |
+| `GET /api/characters`, `/relationships`, `/derivatives`, `/factions`, `/maps/places`, `/generated-drafts` | 1 each |
 
 ## Sources
 
@@ -355,6 +521,10 @@ Desk, and from ChatGPT against an invited account.
 - [API Gateway vs Function URLs](https://www.ac3.com.au/resources/a-comparison-between-amazon-api-gateway-and-lambda-function-urls)
 - [Lambda to an on-premises database over VPN](https://repost.aws/questions/QUwgKQ-Au5QHqriwzmvA58KQ/allow-lambda-function-connect-to-on-prem-db-via-site-to-site-vpn-connection)
 - [Tailscale Lambda extension](https://github.com/rehanvdm/tailscale-lambda-extension)
+- [Hyperdrive pricing and limits](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
+- [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
+- [PGlite API (data-directory dumps)](https://pglite.dev/docs/api)
+- [PGlite socket and multiplexing](https://pglite.dev/docs/pglite-socket)
 - [What is PGlite](https://pglite.dev/docs/about)
 - [PGlite v0.4](https://electric.ax/blog/2026/03/25/announcing-pglite-v04)
 - [PGlite features](https://dev.co/databases/open-source/pglite)
