@@ -65,7 +65,10 @@ Configuration:
 
 See [docs/asking-for-canon.md](docs/asking-for-canon.md) for the whole loop.
 
-- `CONTESORA_MEDIA_DIR`: where an accepted picture is copied to, and read back
+- `CONTESORA_MEDIA_ORIGIN` and `CONTESORA_MEDIA_KEY`: the media store accepted
+  pictures are kept in, and read back from at `/media-files/`. How it is
+  deployed; see [docs/media-storage.md](docs/media-storage.md).
+- `CONTESORA_MEDIA_DIR`: or a directory an accepted picture is copied to, and read back
   from at `/media-files/`. Expected to be a mount of network storage. No
   default, deliberately: with nothing set, accepting a preview still works and
   the asset keeps the URL it came with rather than landing on this machine's own

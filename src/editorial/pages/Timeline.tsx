@@ -15,6 +15,7 @@ import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import NewRecord from '../components/NewRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
+import CopyPicture from '../components/CopyPicture';
 
 /**
  * When things happened, and what each of them was.
@@ -538,6 +539,7 @@ function Detail({
           {pictures.map((pic) => (
             <li key={pic.id} className="editorial-placepics__item">
               <img src={pic.url} alt={pic.title || event.title} />
+              <span className="editorial-placepics__caption"><CopyPicture url={pic.url} /></span>
             </li>
           ))}
         </ul>

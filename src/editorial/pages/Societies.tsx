@@ -15,6 +15,7 @@ import RecordTitle from '../components/RecordTitle';
 import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import NewRecord from '../components/NewRecord';
+import CopyPicture from '../components/CopyPicture';
 
 /**
  * Who holds power here, and who they hold it against.
@@ -532,6 +533,7 @@ function Detail({
           {pictures.map((pic) => (
             <li key={pic.id} className="editorial-placepics__item">
               <img src={pic.url} alt={pic.title || `The mark of ${faction.name}`} />
+              <span className="editorial-placepics__caption"><CopyPicture url={pic.url} /></span>
             </li>
           ))}
         </ul>

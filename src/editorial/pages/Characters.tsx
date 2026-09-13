@@ -16,6 +16,7 @@ import SurfaceMasthead from '../components/SurfaceMasthead';
 import NewRecord from '../components/NewRecord';
 import RecordTitle from '../components/RecordTitle';
 import { DeleteCanon } from '../components/DeleteRecord';
+import CopyPicture from '../components/CopyPicture';
 
 type Tier = 'principal' | 'supporting' | 'background';
 const TIERS: Tier[] = ['principal', 'supporting', 'background'];
@@ -243,6 +244,7 @@ function Portrait({ assets, of }: { assets: MediaAsset[]; of: string }) {
       {shown.length > 1 && (
         <figcaption className="editorial-record__caption">{describe(current)}</figcaption>
       )}
+      <div><CopyPicture url={current.url} /></div>
     </figure>
   );
 }

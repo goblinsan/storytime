@@ -221,3 +221,106 @@ describe('cataloguing an accepted preview', () => {
       .toHaveLength(0);
   });
 });
+
+describe('keeping through the media store', () => {
+  // The deployed shape: nothing mounted on the app's machine, an authenticated
+  // store beside the volume. This stands in for it, holding to its contract --
+  // named by content hash, key required, refusal when its volume is missing.
+  const KEY = 'test-store-key';
+  let storeServer;
+  let kept;
+  let volume;
+
+  beforeAll(async () => {
+    const { createHash } = await import('node:crypto');
+    storeServer = createServer((req, res) => {
+      const json = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (req.headers['x-api-key'] !== KEY) return json(403, { error: 'Wrong key.' });
+      if (!volume) return json(503, { error: 'The storage volume is not mounted.' });
+      if (req.method === 'POST' && req.url === '/files') {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const bytes = Buffer.concat(chunks);
+          const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.png`;
+          const created = !kept.has(name);
+          kept.set(name, bytes);
+          json(created ? 201 : 200, { name, bytes: bytes.length, created });
+        });
+        return undefined;
+      }
+      const name = req.url.replace('/files/', '');
+      if (!kept.has(name)) return json(404, { error: 'Not found.' });
+      return res.writeHead(200, { 'content-type': 'image/png' }).end(kept.get(name));
+    });
+    await new Promise((resolve) => { storeServer.listen(0, '127.0.0.1', resolve); });
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => { storeServer.close(resolve); });
+  });
+
+  beforeEach(async () => {
+    kept = new Map();
+    volume = true;
+    process.env.CONTESORA_MEDIA_ORIGIN = `http://127.0.0.1:${storeServer.address().port}/`;
+    process.env.CONTESORA_MEDIA_KEY = KEY;
+    // Set as well, and ignored: the origin wins, so a stale mount can never
+    // quietly take the writes.
+    await givenStorage();
+  });
+
+  afterEach(() => {
+    delete process.env.CONTESORA_MEDIA_ORIGIN;
+    delete process.env.CONTESORA_MEDIA_KEY;
+  });
+
+  it('keeps an accepted preview in the store and reads it back through this server', async () => {
+    const dir = process.env.CONTESORA_MEDIA_DIR;
+    const res = await request(app).post('/api/media').send({
+      projectId, url: elsewhereUrl, kind: 'reference', title: 'Malakor', adopt: true,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.stored).toBe(true);
+    const name = res.body.url.replace('/media-files/', '');
+    expect(kept.has(name)).toBe(true);
+    expect(name).toBe(store.nameFor(PNG, 'image/png'));
+    expect(await keptFiles(dir), 'the mounted directory is not written when an origin is set').toHaveLength(0);
+
+    const read = await request(app).get(res.body.url);
+    expect(read.status).toBe(200);
+    expect(Buffer.from(read.body)).toEqual(PNG);
+  });
+
+  it('keeps an upload in the store', async () => {
+    const res = await request(app).post(`/api/media/upload?projectId=${projectId}&kind=reference`)
+      .set('content-type', 'image/png').send(PNG);
+    expect(res.status).toBe(201);
+    expect(kept.size).toBe(1);
+  });
+
+  it('refuses an upload, and catalogs nothing, when the store cannot keep it', async () => {
+    volume = false;
+    const res = await request(app).post(`/api/media/upload?projectId=${projectId}&kind=reference`)
+      .set('content-type', 'image/png').send(PNG);
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/not mounted/);
+    const listed = await request(app).get(`/api/media?projectId=${projectId}`);
+    expect(listed.body).toHaveLength(0);
+  });
+
+  it('leaves a preview where it was when the key is wrong', async () => {
+    process.env.CONTESORA_MEDIA_KEY = 'not-the-key';
+    const res = await store.keepImage(elsewhereUrl);
+    expect(res.stored).toBe(false);
+    expect(res.url).toBe(elsewhereUrl);
+    expect(res.detail).toMatch(/Wrong key/);
+  });
+
+  it('says storage is unreachable rather than that a picture is gone', async () => {
+    process.env.CONTESORA_MEDIA_ORIGIN = 'http://127.0.0.1:1';
+    const read = await request(app).get(`/media-files/${store.nameFor(PNG, 'image/png')}`);
+    expect(read.status).toBe(502);
+    expect((await request(app).get('/media-files/..%2F..%2Fkey')).status, 'only kept names are asked for').toBe(404);
+  });
+});

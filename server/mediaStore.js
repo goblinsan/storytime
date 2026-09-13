@@ -19,7 +19,14 @@
  * repo's own import/ folder), and a write path must never have a default that
  * quietly puts project images inside a checkout.
  *
- * When it is not configured, keeping still works -- the asset simply keeps the
+ * Or, and this is how it is deployed, CONTESORA_MEDIA_ORIGIN: the media store
+ * on the storage node (homeops/contesora-media-store), an authenticated HTTP
+ * service beside the volume, with CONTESORA_MEDIA_KEY. Nothing is mounted on
+ * the machine running the app, so there is no mount that can silently be the
+ * wrong disk; the store refuses writes itself when its volume is missing. The
+ * origin wins when both are set.
+ *
+ * When neither is configured, keeping still works -- the asset simply keeps the
  * URL it came with, and says so. A missing volume must not throw away the
  * picture somebody just chose.
  */
@@ -44,6 +51,10 @@ import { env } from './env.js';
  * machine that hosts the app, which is the one place they must never be.
  */
 const MARKER = '.contesora-volume';
+
+/** The media store's address, when pictures are kept through it. */
+export const mediaOrigin = () => (env('MEDIA_ORIGIN') ?? '').trim().replace(/\/+$/, '') || null;
+const mediaKey = () => (env('MEDIA_KEY') ?? '').trim();
 
 /** Where kept media lands, or null when there is nowhere yet. No default. */
 export const mediaDir = () => (env('MEDIA_DIR') ? path.resolve(env('MEDIA_DIR')) : null);
@@ -107,8 +118,10 @@ const MAX_BYTES = 32 * 1024 * 1024;
  * rather than imply a copy that never took place.
  */
 export async function keepImage(sourceUrl) {
-  const { dir, why } = checkedMediaDir();
-  if (!dir) return { stored: false, url: sourceUrl, detail: why };
+  if (!mediaOrigin()) {
+    const { dir, why } = checkedMediaDir();
+    if (!dir) return { stored: false, url: sourceUrl, detail: why };
+  }
 
   const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`could not read the image (${response.status})`);
@@ -121,7 +134,53 @@ export async function keepImage(sourceUrl) {
   if (!bytes.length) throw new Error('the image was empty');
   if (bytes.length > MAX_BYTES) throw new Error(`the image is ${bytes.length} bytes, which is more than this keeps`);
 
-  return keepBytes(bytes, contentType);
+  const kept = await keepBytes(bytes, contentType);
+  // Storage that is there but not working leaves the picture where it was,
+  // exactly as storage that is not configured does.
+  return kept.stored ? kept : { ...kept, url: sourceUrl };
+}
+
+/** Kept names are exactly what nameFor makes; nothing else reaches the store. */
+const KEPT_NAME = /^[0-9a-f]{16}\.(png|jpg|webp|gif)$/;
+
+/**
+ * Keep bytes through the media store.
+ *
+ * The store names the file (the same hash nameFor makes) and refuses when its
+ * volume is not mounted. Unreachable and refused both come back as not stored,
+ * with the reason, rather than as a throw: the callers already know what to do
+ * with "there is nowhere to keep this right now".
+ */
+async function keepThroughOrigin(bytes, contentType) {
+  let response;
+  try {
+    response = await fetch(`${mediaOrigin()}/files`, {
+      method: 'POST',
+      headers: { 'content-type': contentType, 'x-api-key': mediaKey() },
+      body: bytes,
+      redirect: 'error',
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    return { stored: false, url: null, detail: `Picture storage is unreachable (${error.message}). Nothing was kept.` };
+  }
+  const answer = await response.json().catch(() => ({}));
+  if (response.status === 415 || response.status === 413 || response.status === 400) {
+    throw new Error(answer.error ?? `storage refused it (${response.status})`);
+  }
+  if (!response.ok || !KEPT_NAME.test(answer.name ?? '')) {
+    return {
+      stored: false,
+      url: null,
+      detail: `Picture storage refused it: ${answer.error ?? `HTTP ${response.status}`}. Nothing was kept.`,
+    };
+  }
+  return {
+    stored: true,
+    url: `${MEDIA_ROUTE}/${answer.name}`,
+    bytes: bytes.length,
+    detail: answer.created ? `Copied ${bytes.length} bytes to storage.` : 'Already in storage.',
+  };
 }
 
 /**
@@ -134,12 +193,13 @@ export async function keepImage(sourceUrl) {
  * one place is the only way they stay the same.
  */
 export async function keepBytes(bytes, contentType) {
-  const { dir, why } = checkedMediaDir();
-  if (!dir) return { stored: false, url: null, detail: why };
   if (!bytes?.length) throw new Error('the image was empty');
   if (bytes.length > MAX_BYTES) {
     throw new Error(`the image is ${bytes.length} bytes, which is more than this keeps`);
   }
+  if (mediaOrigin()) return keepThroughOrigin(bytes, contentType);
+  const { dir, why } = checkedMediaDir();
+  if (!dir) return { stored: false, url: null, detail: why };
 
   const name = nameFor(bytes, contentType);
   await mkdir(dir, { recursive: true });
@@ -184,6 +244,7 @@ export function mediaFilesRouter() {
   };
 
   router.use((req, res, next) => {
+    if (mediaOrigin()) return streamFromOrigin(req, res);
     const { dir, why } = checkedMediaDir();
     // No volume means there is nothing here to read. Saying so beats serving
     // an empty directory that looks like storage and holds nothing -- which is
@@ -192,4 +253,52 @@ export function mediaFilesRouter() {
     return handlerFor(dir)(req, res, next);
   });
   return router;
+}
+
+/**
+ * Read a kept picture back from the media store, streamed.
+ *
+ * Nothing lands on this machine's disk or sits whole in memory. Unreachable
+ * storage is a 502, never a 404: a 404 says the picture is gone, and a record
+ * should not look as though it lost its portrait because a node rebooted.
+ */
+async function streamFromOrigin(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(405).json({ error: 'Kept pictures are read here, not written.' });
+  }
+  const name = req.path.replace(/^\/+/, '');
+  if (!KEPT_NAME.test(name)) return res.status(404).json({ error: 'Not a kept picture.' });
+
+  let upstream;
+  try {
+    upstream = await fetch(`${mediaOrigin()}/files/${name}`, {
+      method: req.method,
+      headers: { 'x-api-key': mediaKey() },
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    return res.status(502).json({ error: 'Picture storage is unreachable.' });
+  }
+  if (!upstream.ok) {
+    return upstream.status === 404
+      ? res.status(404).json({ error: 'Not found.' })
+      : res.status(502).json({ error: 'Picture storage error.' });
+  }
+  for (const header of ['content-type', 'content-length', 'etag']) {
+    const value = upstream.headers.get(header);
+    if (value) res.setHeader(header, value);
+  }
+  // Named by content hash, so a given URL is always the same bytes.
+  res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  if (req.method === 'HEAD' || !upstream.body) return res.end();
+  const reader = upstream.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!res.write(Buffer.from(value))) {
+      await new Promise((resolve) => res.once('drain', resolve));
+    }
+  }
+  return res.end();
 }

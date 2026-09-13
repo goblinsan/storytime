@@ -153,8 +153,8 @@ is, so a preview's URL is a position rather than a name — fine for something
 nobody has chosen, and worthless the moment somebody has.
 
 **Keeping one copies it.** The bytes are fetched and written to
-`CONTESORA_MEDIA_DIR`, and the record points at `/media-files/<hash>.png`, which
-Contesora serves read-only from that same directory. The name is the content's
+the media store (or `CONTESORA_MEDIA_DIR` on a workstation), and the record points
+at `/media-files/<hash>.png`, which Contesora serves read-only from there. The name is the content's
 own hash, so keeping the same picture twice is one file and a URL is always the
 same bytes.
 

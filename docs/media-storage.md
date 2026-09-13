@@ -6,82 +6,49 @@ written to the disk of the machine hosting the app. This is what that takes.
 
 ## What the app does
 
-`CONTESORA_MEDIA_DIR` is the directory kept media is written to and read back
-from. The app serves it read-only at `/media-files/`, and files are named after
-their own content hash, so a URL is always the same bytes and keeping the same
-picture twice is one file.
+Kept media is written to the media store (`CONTESORA_MEDIA_ORIGIN`) or, on a
+workstation, a directory (`CONTESORA_MEDIA_DIR`), and read back at
+`/media-files/`. Files are named after their own content hash, so a URL is
+always the same bytes and keeping the same picture twice is one file.
 
-It has **no default**, on purpose. A write path that falls back somewhere
+Neither has a default, on purpose. A write path that falls back somewhere
 convenient would put project images inside a checkout on the app host, and it
 would do it without saying so. With nothing configured, accepting a preview
 still works: the asset keeps the URL it came with, and the response says the
 copy did not happen.
 
-## The two host steps
+## How it is deployed: the media store
 
-Both are done for the storage node and this workstation. The deploy host still
-needs its own mount: a share is not a mount, and the container needs the volume
-where the compose overlay expects it.
+The deployed app mounts nothing. It keeps pictures through **contesora-media-store**
+(`homeops/contesora-media-store`), a small authenticated HTTP service that runs
+beside the volume on the storage node:
 
-### 1. Share the directory from the storage node
+- `CONTESORA_MEDIA_ORIGIN` is the store's address and `CONTESORA_MEDIA_KEY` its
+  key. When the origin is set it wins over `CONTESORA_MEDIA_DIR`.
+- Keeping a picture posts the bytes to the store, which names them by the same
+  content hash, writes them whole, and answers the name. Reading
+  `/media-files/<name>` streams them back from the store; nothing lands on the
+  app host's disk.
+- The store refuses writes (and reads) when its volume carries no
+  `.contesora-volume`, so an unmounted disk is a refusal, not a silent write to
+  the node's own disk. Contesora reports that as `stored: false`, and an upload
+  as a 503.
+- Storage that cannot be reached reads as a 502, never a 404: a record should
+  not look as though it lost its portrait because a node rebooted.
 
-The volume is already shared, but only in part: the existing writable share
-points at one project's directory on it, not at the volume, so a sibling
-directory on the same disk is not reachable through it. A `contesora/media`
-directory exists on the volume, owned by the operator's account and the `users`
-group, and it needs a share of its own.
+The key lives in a file on the storage node and in the app's env file on the
+deploy host, and nowhere in either repo. The store's README says how to rotate it.
 
-This follows the existing stanza exactly, changing only the name, the comment
-and the path:
+Mounting the volume on the deploy host was tried first and was a mistake: a
+network mount that is down at boot makes the deploy host hang or fall back to
+its own disk, and the deploy host must never hold project media.
 
-```ini
-[contesora-media]
-   comment = Contesora reference and kept generated art
-   path = <the volume>/contesora
-   browseable = yes
-   read only = no
-   guest ok = no
-   valid users = <same as the existing share>
-   force group = users
-   create mask = 0664
-   directory mask = 0775
-```
+## Development: a directory
 
-(Paths and accounts are in `.inventory`, not here: this file is the shape of the
-change, not a record of the network.)
-
-Then `sudo smbcontrol all reload-config` (or restart `smbd`).
-
-The share is the parent directory rather than `media/` itself, so reference art
-imported by hand and art kept from the app can sit side by side under one mount
-without a second share.
-
-Verified 2026-09-07: 1.59 MB copied from a ComfyUI onto the volume, landing as
-`jimmothy:users` under the share's `0664` mask, and served back through the app
-as the same PNG.
-
-### 2. Mount it on the app host
-
-Mount the share somewhere stable, with an `fstab` entry so it survives a reboot,
-and a credentials file rather than a password on the mount line. The uid it
-mounts as must be able to write, or accepting a preview fails with a permission
-error rather than silently doing nothing.
-
-The volume is bound into the container by `docker-compose.yml` itself, at
-`/srv/contesora-media`, and `CONTESORA_MEDIA_DIR` is set there too. It is not an
-overlay file: the managed-app deploy runner takes exactly one compose file, so
-an overlay would never be applied.
-
-That is only safe because of the marker. `nofail` means a storage node that was
-down at boot leaves the mount point present, empty and writable -- the app
-host's own disk wearing the volume's name -- and a bind mount cannot tell the
-difference. So the volume carries a `.contesora-volume` file, and the server
-refuses to write to a directory that does not have one. An outage becomes
-`stored: false` and a picture that stays where it was made, instead of project
-images quietly accumulating on the machine that hosts the app.
-
-`CONTESORA_MEDIA_HOST_DIR` overrides the host side for a host that mounts it
-somewhere else.
+`CONTESORA_MEDIA_DIR` is a directory written directly, for a workstation. It
+has **no default**. It may be a mount of the volume's share, and the same
+marker rule applies: without `.contesora-volume` in it, nothing is written. A
+workstation can equally set the origin and key and use the store.
 
 ## Pictures cataloged before this existed
 
@@ -100,3 +67,8 @@ Accept a preview and look at what `POST /api/media` answered:
   the machine that drew it.
 - `502` means the copy was attempted and failed. Nothing is cataloged in that
   case, and the previews stay on screen to choose from again.
+
+## Not backed up yet
+
+The volume is a single drive. Until an off-site copy exists, a drive failure
+loses every kept picture; an S3 backup is owed and tracked on the dashboard.

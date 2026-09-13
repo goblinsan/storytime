@@ -16,6 +16,7 @@ import RecordTitle from '../components/RecordTitle';
 import { DeleteCanon } from '../components/DeleteRecord';
 import Proposal from '../components/Proposal';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
+import CopyPicture from '../components/CopyPicture';
 
 /**
  * A place, as you would meet it.
@@ -793,6 +794,7 @@ function Hero({
               <button type="button" className="editorial-link" onClick={onOpenPrompt}>
                 Edit the prompt
               </button>
+              <CopyPicture url={showing.url} />
               <button
                 type="button"
                 className="editorial-link editorial-link--discard"

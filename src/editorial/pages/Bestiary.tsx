@@ -15,6 +15,7 @@ import { DeleteCanon } from '../components/DeleteRecord';
 import NewRecord from '../components/NewRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
 import PlaceSelect from '../components/PlaceSelect';
+import CopyPicture from '../components/CopyPicture';
 
 /**
  * What lives here, and where you would meet it.
@@ -712,6 +713,7 @@ function Detail({
           {pictures.map((pic) => (
             <li key={pic.id} className="editorial-placepics__item">
               <img src={pic.url} alt={pic.title || creature.name} />
+              <span className="editorial-placepics__caption"><CopyPicture url={pic.url} /></span>
             </li>
           ))}
         </ul>

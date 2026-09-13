@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import SurfaceMasthead from '../components/SurfaceMasthead';
 import { universeSectionPath, type UniverseSection } from '../paths';
+import CopyPicture from '../components/CopyPicture';
 
 /**
  * Every picture this universe holds, at a size you can look across.
@@ -162,6 +163,7 @@ function Viewer({
             {[inWords(asset.kind), asset.subject ? inWords(asset.subject.type) : null,
               STATUS_LABEL[asset.descriptionStatus]].filter(Boolean).join(' · ')}
           </p>
+          <div><CopyPicture url={asset.url} /></div>
           {/* Which work's style it is in. Pictures kept from a proposal know;
               older ones and uploads are told here. */}
           <label className="editorial-viewer__work">
