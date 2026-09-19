@@ -496,6 +496,50 @@ router.post('/drafts/:draftId/restore', async (req, res) => {
 });
 
 /**
+ * The order of a work's parts, given in full.
+ *
+ * Parts are numbered as they are added, so a prologue written last was part
+ * six. The new order names every part of the work exactly once, and the parts
+ * are renumbered one to n in that order; the number kept in each part's
+ * metadata follows, since the migration that gave parts their numbers read it
+ * from there. Anything else -- a part of another work, one left out, one named
+ * twice -- is refused whole, so a slip can't leave two parts sharing a number.
+ */
+router.put('/surface/:id/parts/order', async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : null;
+  if (!ids || !ids.every((x) => typeof x === 'string')) {
+    return res.status(400).json({ error: 'ids must list every part of the work, in order' });
+  }
+  const parts = await db.all(
+    'SELECT id FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at', req.params.id,
+  );
+  if (!(await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id))) {
+    return res.status(404).json({ error: 'Work not found' });
+  }
+  const have = new Set(parts.map((p) => p.id));
+  const given = new Set(ids);
+  if (given.size !== ids.length || given.size !== have.size || ![...given].every((id) => have.has(id))) {
+    return res.status(400).json({ error: 'The order must name every part of this work exactly once' });
+  }
+  const now = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    for (const [i, id] of ids.entries()) {
+      await tx.run(`
+        UPDATE derivative_works
+        SET part_number = ?, updated_at = ?,
+            metadata = coalesce(metadata::jsonb, '{}'::jsonb) || jsonb_build_object('chapterNumber', ?::int)
+        WHERE id = ? AND parent_id = ?
+      `, i + 1, now, i + 1, id, req.params.id);
+    }
+  });
+  const ordered = await db.all(`
+    SELECT id, title, part_number AS "partNumber" FROM derivative_works
+    WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at
+  `, req.params.id);
+  return res.json({ parts: ordered });
+});
+
+/**
  * Several of a work's earlier drafts at once, or all of them. Named by id
  * they are deleted only if they are this work's; unnamed, every draft the
  * work has goes. Nothing else of the work is touched.

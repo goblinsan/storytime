@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faChevronDown, faChevronUp } from '@fortawesome/free-solid-svg-icons';
 import Collaborate from '../components/Collaborate';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -440,6 +442,24 @@ function Detail({
     }
   };
   const drafts = depth.drafts ?? [];
+  const [reordering, setReordering] = useState(false);
+  /** One part moved from one place in the order to another; the rest keep their order. */
+  const reorder = async (from: number, to: number) => {
+    if (reordering || to < 0 || to >= parts.length) return;
+    const ids = parts.map((p) => p.id);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    setReordering(true);
+    try {
+      await editorialApi.reorderWorkParts(work.id, ids);
+      onSaid(`${parts[from].title || 'Untitled'} is now part ${to + 1}.`);
+      onChanged();
+    } catch (e) {
+      onSaid(`Not moved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setReordering(false);
+    }
+  };
   const styleInUse = activeWorkId === work.id;
   // A graphic novel's part is a script, not prose, and says so.
   const proseName = contentName(work.type);
@@ -854,8 +874,34 @@ function Detail({
 
         {parts.length > 0 && (
           <ul className="editorial-placelist">
-            {parts.map((p) => (
+            {parts.map((p, i) => (
               <li key={p.id} className="editorial-placelist__item">
+                {/* Parts are numbered as they are added, so a prologue written
+                    last was the last part. Up and down renumber them all. */}
+                {parts.length > 1 && (
+                  <span className="editorial-placelist__order">
+                    <button
+                      type="button"
+                      className="editorial-button editorial-button--icon"
+                      aria-label={`Move ${p.title || 'Untitled'} up`}
+                      title="Move up"
+                      disabled={i === 0 || reordering}
+                      onClick={() => void reorder(i, i - 1)}
+                    >
+                      <FontAwesomeIcon icon={faChevronUp} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="editorial-button editorial-button--icon"
+                      aria-label={`Move ${p.title || 'Untitled'} down`}
+                      title="Move down"
+                      disabled={i === parts.length - 1 || reordering}
+                      onClick={() => void reorder(i, i + 1)}
+                    >
+                      <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" />
+                    </button>
+                  </span>
+                )}
                 <button
                   type="button"
                   className="editorial-button editorial-placelist__row"

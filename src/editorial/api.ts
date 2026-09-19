@@ -2007,6 +2007,11 @@ export const editorialApi = {
     );
   },
 
+  /** The work's parts in a new order, every one named; they are renumbered to match. */
+  async reorderWorkParts(workId: string, ids: string[], signal?: AbortSignal): Promise<void> {
+    await request('PUT', `/derivatives/surface/${encodeURIComponent(workId)}/parts/order`, { signal, body: { ids } });
+  },
+
   async askForWorkCanon(
     projectId: string, workId: string, fields: string[], brief?: string,
     { revise = false, passage, signal }: {

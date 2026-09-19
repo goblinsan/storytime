@@ -3906,6 +3906,14 @@
   gap: var(--editorial-space-3, 0.75rem);
 }
 
+/* Up and down, beside a part: a pair of small arrows in a column, so the
+   row's title still leads. */
+.editorial-placelist__order {
+  display: inline-flex;
+  flex-direction: column;
+  flex: none;
+}
+
 .editorial-placelist__item > .editorial-placelist__row {
   flex: 1 1 auto;
   min-width: 0;
