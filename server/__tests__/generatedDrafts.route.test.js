@@ -592,6 +592,40 @@ describe('a draft can be created, and answered', () => {
     expect(await claimAnswer(await draft()), 'a revision is a new round').toBe(true);
   });
 
+  it('drops the claims a dead server on this machine left, and no other', async () => {
+    // Restarted under --watch while an answer was being written, the old
+    // process's claim held its request for the fifteen minutes a claim takes
+    // to go stale. The new process is the server here now; what its
+    // predecessor held is released the moment it starts.
+    process.env.CONTESORA_CANON_AGENT = 'off';
+    let mine;
+    let theirs;
+    try {
+      const file = async (characterId) => (await request(app).post('/api/generated-drafts').send({
+        projectId, artifactType: 'character_canon_request', payload: { characterId, fields: ['motivation'] },
+      })).body.id;
+      mine = await file('char-dead-here');
+      theirs = await file('char-alive-elsewhere');
+    } finally {
+      delete process.env.CONTESORA_CANON_AGENT;
+    }
+    const { claimAnswer, releaseDeadClaims } = await import('../routes/generatedDrafts.js');
+    const { hostname } = await import('node:os');
+    const draft = (id) => request(app).get(`/api/generated-drafts/${id}`).then((r) => r.body);
+    const hold = async (id, by) => {
+      const d = await draft(id);
+      expect(await claimAnswer(d)).toBe(true);
+      await db.run(`UPDATE generated_drafts SET payload = jsonb_set(payload, '{answering,by}', to_jsonb(?::text)) WHERE id = ?`, by, id);
+    };
+    await hold(mine, `${hostname()}:1`);
+    await hold(theirs, 'another-host:1');
+    expect(await claimAnswer(await draft(mine)), 'a fresh claim holds until released').toBe(false);
+
+    expect(await releaseDeadClaims()).toBe(1);
+    expect(await claimAnswer(await draft(mine)), 'released, so claimed again at once').toBe(true);
+    expect(await claimAnswer(await draft(theirs)), 'a claim on another host is not ours to drop').toBe(false);
+  });
+
   it('answers a request filed on a server that cannot answer it', async () => {
     // The GPT files through the deployed Contesora, which has no agent; the
     // workstation's sweeps it up. Filed with the agent off, as the deployed

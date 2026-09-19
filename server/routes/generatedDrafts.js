@@ -2248,11 +2248,41 @@ export async function sweepRequests({ limit = 10 } = {}) {
   return picked;
 }
 
+/**
+ * The claims a server that died on this machine still holds.
+ *
+ * A claim is keyed to a host and a process. A server starting on a host
+ * knows every other process of its own that held one is gone -- it is the
+ * server on this host now -- so those claims are dropped at once, rather
+ * than after the fifteen minutes a claim takes to go stale. Restarted under
+ * --watch mid-answer, the old process's agent run died with it and its
+ * request sat "being written" for a quarter of an hour. Claims held on
+ * other hosts are left alone: those servers may well be alive.
+ */
+export async function releaseDeadClaims() {
+  const { changes } = await db.run(`
+    UPDATE generated_drafts
+    SET payload = payload - 'answering'
+    WHERE status = 'generated'
+      AND payload->'proposed' IS NULL
+      AND payload->'answering'->>'by' LIKE ?
+      AND payload->'answering'->>'by' <> ?
+  `, `${hostname()}:%`, SERVER_ID);
+  return changes;
+}
+
 export function startRequestSweep() {
   if (!agentEnabled()) {
     console.log('request sweep: off (CONTESORA_CANON_AGENT=off); another server answers requests');
     return null;
   }
+  // What the last server here left half-answered is answered now, not in
+  // fifteen minutes.
+  releaseDeadClaims().then(async (released) => {
+    if (released) console.log(`request sweep: released ${released} claim${released === 1 ? '' : 's'} held by an earlier server here`);
+    const picked = await sweepRequests();
+    if (picked) console.log(`request sweep: picked up ${picked} request${picked === 1 ? '' : 's'} on starting`);
+  }).catch((error) => console.warn(`request sweep on starting failed: ${error.message}`));
   const timer = setInterval(() => {
     sweepRequests().then((n) => {
       if (n) console.log(`request sweep: picked up ${n} request${n === 1 ? '' : 's'} filed elsewhere`);
