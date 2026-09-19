@@ -758,6 +758,33 @@
   }
 }
 
+/* A paragraph being edited by hand, where it stands: the box is set in the
+   reader's own type, so the words are the size they will be read at. */
+.editorial-reader__edit {
+  margin: 0 0 var(--editorial-em-8, 1em);
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+.editorial-app .editorial-reader__edit-box {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--reader-text, #1c1917);
+  background-color: var(--reader-surface, #ffffff);
+  border-color: var(--reader-border, #e5e3dd);
+  field-sizing: content;
+  min-height: 3lh;
+  resize: vertical;
+}
+.editorial-reader__edit-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-3, 0.75rem);
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+}
+
 /* ==========================================================================
    11. A fix, asked for from the page
    ========================================================================== */
@@ -843,11 +870,10 @@
    12. The chapter set out for paper
    ========================================================================== */
 
-/* On screen the sheet is shown at the width of the paper, with its columns,
- * on a grey desk, under a bar of choices. Printed, the desk and the bar go
- * and the sheet is the page. Everything here is the one surface; the plate
- * inside it is drawn by the page canvas as it is everywhere else.
- */
+/* On screen the sheets are shown on a grey desk, each the size of the paper
+   and turned the way the paper is turned, under a bar of choices. Printed,
+   the desk and the bar go and each sheet is a page. The plate inside a
+   sheet is drawn by the page canvas as it is everywhere else. */
 
 .editorial-print {
   min-height: 100vh;
@@ -855,12 +881,8 @@
   background: #e9e7e2;
   color: #1c1917;
   font-family: var(--editorial-font-reader, "Charter", "Newsreader", serif);
-  --print-columns: 1;
-  --print-page-width: 11in;
   --print-margin: 0.6in;
 }
-.editorial-print--portrait { --print-page-width: 8.5in; }
-.editorial-print--cols-2 { --print-columns: 2; }
 
 /* The bar of choices, which follows you down the preview. */
 .editorial-print__options {
@@ -897,23 +919,55 @@
   color: #78716c;
 }
 
-/* The sheet: the paper's width, its margins, and the type in points. */
-.editorial-print__sheet {
-  box-sizing: border-box;
-  width: var(--print-page-width);
-  max-width: 100%;
-  margin: var(--editorial-space-6, 1.5rem) auto;
-  padding: var(--print-margin);
-  background: #fff;
-  box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020;
+/* The type as it prints: in points, with the same face, leading and
+   hyphenation whether it is being measured or set on a sheet. */
+.editorial-print__paper {
   font-size: var(--print-size, 12pt);
   line-height: 1.5;
   hyphens: auto;
 }
+/* Out of sight, never out of layout: what is measured must be laid out. */
+.editorial-print__measure {
+  position: absolute;
+  top: 0;
+  left: -300vw;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* Its own block, so a paragraph's margin is inside what is measured. */
+.editorial-print__measured { display: flow-root; }
 
-.editorial-print__title-page {
-  min-height: calc(var(--print-inner-height) - 1pt);
+.editorial-print__sheets {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--editorial-space-6, 1.5rem);
+  padding: var(--editorial-space-6, 1.5rem) 0 var(--editorial-space-12, 3rem);
+}
+/* One sheet of paper: its own size, its margins as padding, nothing past
+   its edge. Every sheet but the last starts a new page of print. */
+.editorial-print__sheet {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020;
   break-after: page;
+  break-inside: avoid;
+}
+.editorial-print__sheet--last { break-after: auto; }
+.editorial-print__folio {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--print-margin) / 2 - 0.5em);
+  text-align: center;
+  font-size: 0.8em;
+  color: #78716c;
+}
+
+.editorial-print__sheet--title {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -936,8 +990,6 @@
 }
 .editorial-print__contents li { margin: var(--editorial-em-3, 0.4em) 0; }
 
-.editorial-print__chapter { break-before: page; }
-.editorial-print__chapter:first-child { break-before: auto; }
 .editorial-app .editorial-print__chapter-title {
   font-family: var(--editorial-font-heading, "Newsreader", serif);
   font-size: 1.9em;
@@ -947,69 +999,45 @@
   text-wrap: balance;
 }
 
-/* The prose, in its columns. A column's worth of print is filled before the
-   next starts; the last pair on a page is left for the printer to even up. */
-.editorial-print__columns {
-  column-count: var(--print-columns);
-  column-gap: 0.4in;
-  orphans: 2;
-  widows: 2;
-}
-.editorial-app .editorial-print__columns p {
+/* The columns of a sheet, each filled with whole paragraphs. */
+.editorial-print__columns { display: flex; }
+.editorial-print__column { flex: none; }
+.editorial-app .editorial-print__column p,
+.editorial-app .editorial-print__measured p {
   margin: 0 0 var(--editorial-em-6, 0.75em);
-  break-inside: avoid;
 }
-.editorial-app .editorial-print__columns p:last-child { margin-bottom: 0; }
-/* One run of columns after another: the room a full-page plate left. */
-.editorial-print__plate--page + .editorial-print__columns { margin-top: 0; }
 
-/* A plate given the page: sized by the room inside the margins, top to
-   bottom, less a little so nothing of it spills, and set in the middle. One
-   that opens the chapter shares the first page with the title, and is sized
-   to the room the title leaves. A plate set into a column: as wide as the
-   column, and never split across two. */
-.editorial-print__plate {
-  margin: 0;
-  break-inside: avoid;
+/* A plate given the sheet: set in the middle of the room the title leaves.
+   A plate set into a column: as wide as the column allows. */
+.editorial-print__sheet--plate {
+  display: flex;
+  flex-direction: column;
 }
-.editorial-print__plate--page {
-  --print-plate-height: calc(var(--print-inner-height) - 0.25in);
-  break-before: page;
-  break-after: page;
-  max-width: 100%;
-  margin: 0 auto;
+.editorial-print__plate-room {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.editorial-print__plate--opening {
-  --print-plate-height: calc(var(--print-inner-height) - 1.5in);
-  break-before: auto;
-}
-.editorial-print__plate--column {
-  --print-plate-height: calc(var(--print-inner-height) - 1.5in);
-  margin: var(--editorial-em-2, 0.25em) auto var(--editorial-em-8, 1em);
-}
+.editorial-print__plate { margin: 0; }
+.editorial-print__plate--page { margin: 0 auto; }
+.editorial-print__plate--column { margin: var(--editorial-em-2, 0.25em) auto var(--editorial-em-8, 1em); }
 .editorial-print__plate .page-canvas { box-shadow: none; }
-
-/* On screen, where the paper breaks is marked; on paper it is a new page. */
-.editorial-print__chapter:not(:first-child)::before,
-.editorial-print__plate--page:not(.editorial-print__plate--opening)::before {
-  content: "";
-  display: block;
-  border-top: 1px dashed #b8b3aa;
-  margin: var(--editorial-space-8, 2rem) calc(-1 * var(--print-margin));
-}
 
 @media print {
   .editorial-print { background: none; min-height: 0; }
-  .editorial-print__options { display: none; }
-  .editorial-print__sheet {
-    width: auto;
-    max-width: none;
-    margin: 0;
+  .editorial-print__options,
+  .editorial-print__measure { display: none; }
+  .editorial-print__sheets {
+    display: block;
     padding: 0;
+    zoom: 1;
+  }
+  .editorial-print__sheet {
+    margin: 0;
     box-shadow: none;
   }
-  .editorial-print__chapter:not(:first-child)::before,
-  .editorial-print__plate--page:not(.editorial-print__plate--opening)::before { display: none; }
   .editorial-print__plate .page-canvas,
   .editorial-print__plate .page-canvas__frame {
     print-color-adjust: exact;

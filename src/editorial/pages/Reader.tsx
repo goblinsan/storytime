@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowLeft, faBars, faLink, faPrint, faTextHeight, faWandMagicSparkles, faXmark,
+  faArrowLeft, faBars, faLink, faPenToSquare, faPrint, faTextHeight, faWandMagicSparkles, faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
@@ -111,6 +111,47 @@ export default function Reader() {
     return () => document.removeEventListener('selectionchange', offerFix);
   }, [offerFix]);
 
+  /**
+   * An edit made by hand, a paragraph at a time: a word that is wrong, a
+   * sentence to tighten. The paragraph opens as a box where it stands, and
+   * saving writes only that paragraph back into the chapter; the version
+   * before is kept with the chapter's drafts, as every save is.
+   */
+  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const paragraphs = useMemo(
+    () => toParagraphs(work.data?.content ?? ''), [work.data],
+  );
+  const startEdit = (index: number) => {
+    const p = paragraphs.find((x) => x.index === index);
+    if (!p) return;
+    setAsking(false);
+    setPassage(null);
+    setOfferAt(null);
+    window.getSelection()?.removeAllRanges();
+    setEditing({ index, text: p.text });
+  };
+  const saveEdit = async () => {
+    if (!editing || saving || !work.data) return;
+    const p = paragraphs.find((x) => x.index === editing.index);
+    if (!p) return;
+    const text = editing.text.trim();
+    if (text === p.text) { setEditing(null); return; }
+    setSaving(true);
+    try {
+      const was = work.data.content ?? '';
+      const content = was.slice(0, p.startOffset) + text + was.slice(p.endOffset);
+      await editorialApi.updateWorkRecord(workId, { content, draftReason: 'Before an edit made in the reader' });
+      setEditing(null);
+      setSaid('Saved.');
+      work.retry();
+    } catch (e) {
+      setSaid(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const fileFix = async () => {
     if (!passage || filing) return;
     setFiling(true);
@@ -157,10 +198,6 @@ export default function Reader() {
     setCopied(index);
     window.setTimeout(() => setCopied(null), 1600);
   }, []);
-
-  const paragraphs = useMemo(
-    () => toParagraphs(work.data?.content ?? ''), [work.data],
-  );
 
   /**
    * An illustrated work stops for its plates.
@@ -346,6 +383,32 @@ export default function Reader() {
             ) : (
               paragraphs.map((p) => (
                 <Fragment key={p.index}>
+                {editing?.index === p.index ? (
+                  <div className="editorial-reader__edit" id={passageAnchor(p.index)}>
+                    <textarea
+                      className="editorial-field__input editorial-reader__edit-box"
+                      aria-label={`Paragraph ${p.index + 1}`}
+                      value={editing.text}
+                      autoFocus
+                      onChange={(e) => setEditing({ index: p.index, text: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setEditing(null);
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void saveEdit(); }
+                      }}
+                    />
+                    <div className="editorial-reader__edit-actions">
+                      <button
+                        type="button"
+                        className="editorial-button editorial-button--secondary"
+                        disabled={saving}
+                        onClick={() => void saveEdit()}
+                      >
+                        {saving ? 'Saving…' : 'Save'}
+                      </button>
+                      <button type="button" className="editorial-link" onClick={() => setEditing(null)}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
                 <p id={passageAnchor(p.index)}>
                   {p.text}
                   {' '}
@@ -358,10 +421,20 @@ export default function Reader() {
                   >
                     <FontAwesomeIcon icon={faLink} aria-hidden="true" />
                   </button>
+                  <button
+                    type="button"
+                    className="editorial-link editorial-passage-link"
+                    onClick={() => startEdit(p.index)}
+                    aria-label={`Edit paragraph ${p.index + 1}`}
+                    title="Edit this paragraph"
+                  >
+                    <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
+                  </button>
                   {copied === p.index && (
                     <span className="editorial-copied-feedback" role="status">Link copied</span>
                   )}
                 </p>
+                )}
                 {platesAfter(p.index + 1)}
                 </Fragment>
               ))
@@ -454,6 +527,10 @@ export default function Reader() {
               <button type="button" className="editorial-button editorial-button--ghost" onClick={() => setAsking(true)}>
                 <FontAwesomeIcon icon={faWandMagicSparkles} aria-hidden="true" />
                 {' Ask for a fix'}
+              </button>
+              <button type="button" className="editorial-button editorial-button--ghost" onClick={() => startEdit(passage.paragraph)}>
+                <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
+                {' Edit'}
               </button>
             </div>
           )}
