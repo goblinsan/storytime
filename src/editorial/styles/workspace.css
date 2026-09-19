@@ -4006,6 +4006,50 @@
   background-color: var(--editorial-surface-subtle, #faf9f6);
 }
 
+/* Where the proposal and the text as it stands changed the same place: the
+   two versions side by side, one chosen. */
+.editorial-placeproposal__contested {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-4, 1rem);
+}
+.editorial-app .editorial-placeproposal__contested-note {
+  margin: 0 0 var(--editorial-space-2, 0.5rem);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: var(--editorial-text-muted, #78716c);
+}
+.editorial-placeproposal__conflict {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--editorial-space-3, 0.75rem);
+  margin-bottom: var(--editorial-space-3, 0.75rem);
+}
+.editorial-placeproposal__side {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--editorial-space-1, 0.25rem) var(--editorial-space-2, 0.5rem);
+  align-items: start;
+  padding: var(--editorial-space-3, 0.75rem);
+  border: 1px solid var(--editorial-border-strong, #c8c5bc);
+  border-radius: var(--editorial-radius-sm, 4px);
+  background-color: var(--editorial-surface, #fff);
+  cursor: pointer;
+}
+.editorial-placeproposal__side:has(input:checked) {
+  border-color: var(--editorial-accent-primary, #1e293b);
+}
+.editorial-placeproposal__side-name {
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--editorial-text-muted, #78716c);
+}
+.editorial-placeproposal__side-text {
+  grid-column: 2;
+  white-space: pre-wrap;
+  font-family: var(--editorial-font-reader, serif);
+}
+
 .editorial-app .editorial-placeproposal__name {
   margin: 0 0 var(--editorial-space-1, 0.25rem);
   font-family: var(--editorial-font-heading, serif);

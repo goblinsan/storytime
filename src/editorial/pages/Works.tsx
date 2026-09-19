@@ -119,6 +119,12 @@ const PICTURE_KEYS = new Set(PICTURE_FIELDS.map((f) => f.key));
  * rewritten only when that is what was asked, from the prose itself.
  */
 const WRITTEN = 300;
+
+/** A work's revisable fields as they stand now, for putting a proposal in force onto them. */
+const currentFieldsOf = async (workId: string): Promise<Record<string, string>> => {
+  const w = await editorialApi.getWork(workId);
+  return { content: w.content ?? '', description: w.description ?? '' };
+};
 const WRITTEN_HINT = 'Written. Edit it directly, or Collaborate to have it revised: '
   + 'the revision arrives as a proposal showing what it changed.';
 
@@ -752,6 +758,7 @@ function Detail({
           key={row.id}
           request={row}
           labelFor={(key) => fields.find((f) => f.key === key)?.label ?? key}
+          readCurrent={() => currentFieldsOf(work.id)}
           onAccept={async (proposed) => {
             await editorialApi.updateWorkRecord(work.id, 'content' in proposed
               ? { ...proposed, draftReason: 'Before a composed version was put in force' }
@@ -783,6 +790,7 @@ function Detail({
                 <Proposal
                   request={row}
                   labelFor={(key) => (key === 'content' ? proseName : 'What happens')}
+                  readCurrent={() => currentFieldsOf(part.id)}
                   onAccept={async (proposed) => {
                     await editorialApi.updateWorkRecord(part.id, 'content' in proposed
                       ? { ...proposed, draftReason: 'Before a revision was put in force' }

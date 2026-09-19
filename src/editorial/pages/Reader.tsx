@@ -396,6 +396,10 @@ export default function Reader() {
                       <Proposal
                         request={row}
                         labelFor={(key) => (key === 'content' ? 'The prose' : key)}
+                        readCurrent={async () => {
+                          const w = await editorialApi.getWork(workId);
+                          return { content: w.content ?? '' };
+                        }}
                         onAccept={async (proposed) => {
                           await editorialApi.updateWorkRecord(workId, {
                             ...proposed, draftReason: 'Before a fix asked for in the reader was put in force',
