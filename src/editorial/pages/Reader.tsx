@@ -2,7 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowLeft, faBars, faLink, faPenToSquare, faPrint, faTextHeight, faWandMagicSparkles, faXmark,
+  faArrowLeft, faBars, faChevronLeft, faChevronRight, faLink, faPenToSquare, faPrint, faTextHeight,
+  faWandMagicSparkles, faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
@@ -276,17 +277,59 @@ export default function Reader() {
             <FontAwesomeIcon icon={faBars} aria-hidden="true" />
           </button>
 
+          {/* Where the arrow goes is said, because an arrow alone was taken
+              for "the previous chapter" and led out of the story instead. */}
           <Link
             className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
             to={universeSectionPath(universeId, 'works')}
-            aria-label="Back to works"
+            aria-label="Back to the works"
           >
             <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
+            <span className="editorial-reader-header__back-word">Works</span>
           </Link>
 
           <div className="editorial-reader-header__title">{work.data.title}</div>
 
           <div className="editorial-reader-header__meta">{minutes} min</div>
+
+          {/* The chapter before and after, from the top of the page as well
+              as the foot of it. */}
+          {inStory && (
+            <nav className="editorial-reader-header__turn" aria-label="Chapters">
+              {order!.previous ? (
+                <Link
+                  className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
+                  to={readerPath(universeId, order!.previous.id)}
+                  aria-label={`Previous: ${order!.previous.title}`}
+                  title={order!.previous.title}
+                >
+                  <FontAwesomeIcon icon={faChevronLeft} aria-hidden="true" />
+                  <span className="editorial-reader-header__turn-word">Previous</span>
+                </Link>
+              ) : (
+                <span className="editorial-button editorial-button--icon editorial-reader-header__back-btn editorial-reader-header__turn-none" aria-hidden="true">
+                  <FontAwesomeIcon icon={faChevronLeft} />
+                  <span className="editorial-reader-header__turn-word">Previous</span>
+                </span>
+              )}
+              {order!.next ? (
+                <Link
+                  className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
+                  to={readerPath(universeId, order!.next.id)}
+                  aria-label={`Next: ${order!.next.title}`}
+                  title={order!.next.title}
+                >
+                  <span className="editorial-reader-header__turn-word">Next</span>
+                  <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" />
+                </Link>
+              ) : (
+                <span className="editorial-button editorial-button--icon editorial-reader-header__back-btn editorial-reader-header__turn-none" aria-hidden="true">
+                  <span className="editorial-reader-header__turn-word">Next</span>
+                  <FontAwesomeIcon icon={faChevronRight} />
+                </span>
+              )}
+            </nav>
+          )}
 
           <div className="editorial-reader-header__actions">
             {fixes.length > 0 && (

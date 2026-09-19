@@ -114,6 +114,13 @@
   gap: var(--editorial-space-1, 0.25rem);
 }
 
+/* A labeled one is as wide as its word, not the icon square. */
+.editorial-app .editorial-reader-header__back-btn {
+  width: auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
 .editorial-app .editorial-reader-header__back-btn:hover {
   color: var(--reader-text, #1c1917);
   background-color: var(--reader-hover-bg, rgba(0, 0, 0, 0.04));
@@ -126,6 +133,22 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The word beside the back arrow, and the chapter before and after. */
+.editorial-reader-header__back-word,
+.editorial-reader-header__turn-word {
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+}
+.editorial-reader-header__turn {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-1, 0.25rem);
+}
+.editorial-app .editorial-reader-header__turn-none {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .editorial-reader-header__actions {
@@ -669,7 +692,8 @@
 @media (max-width: 640px) {
   /* The reading-time estimate is the first thing to go when the header is
      tight; the title matters more. */
-  .editorial-reader-header__meta { display: none; }
+  .editorial-reader-header__meta,
+  .editorial-reader-header__turn-word { display: none; }
 
   /* Reserve ample bottom scroll clearance (8rem + safe-area) so prose is never obscured by fixed selection toolbar */
   .editorial-reader__viewport {
