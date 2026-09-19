@@ -56,7 +56,13 @@ workstation can equally set the origin and key and use the store.
 machine and says what it would move; `--apply` moves them. The bytes are copied
 before the row is rewritten, so a failure leaves the old URL in place: still
 fragile, but still a picture. Anything already on `/media-files` or
-`/reference` is left alone.
+`/reference` is left alone. That means a file placed by hand in `import/`
+is served by the workstation only: the deploy host's `import/` holds nothing
+but the README, so on the deployed site such a picture is a broken link. A
+reference picture that should show everywhere goes in through the app's
+upload (or the GPT's `savePicture`), which keeps it in the media store like
+any other picture. Lord Malakor Vane's two hand-placed references were moved
+into the store this way on 2026-09-19, keeping their records.
 
 ## Checking it worked
 
