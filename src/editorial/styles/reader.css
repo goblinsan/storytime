@@ -26,6 +26,8 @@
 
 .editorial-reader__viewport {
   flex: 1;
+  /* The offer of a fix is placed over the words it is about, inside this. */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -756,8 +758,261 @@
   }
 }
 
+/* ==========================================================================
+   11. A fix, asked for from the page
+   ========================================================================== */
+
+.editorial-app .editorial-reader-header__fixes {
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  white-space: nowrap;
+  color: var(--reader-accent, #1e293b);
+}
+
+/* Saying what is wrong: a small sheet that stays at the foot of the window,
+   so the passage it quotes is still on the page above it. */
+.editorial-reader-fix {
+  position: fixed;
+  z-index: 55;
+  left: 50%;
+  bottom: calc(var(--editorial-space-4, 1rem) + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(34rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: var(--editorial-space-4, 1rem);
+  background-color: var(--reader-surface, #ffffff);
+  color: var(--reader-text, #1c1917);
+  border: 1px solid var(--reader-border, #e5e3dd);
+  border-radius: var(--editorial-radius-md, 6px);
+  box-shadow: var(--editorial-shadow-overlay, 0 4px 14px rgba(28, 25, 23, 0.1));
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+.editorial-app .editorial-reader-fix__quote {
+  margin: 0;
+  font-family: var(--reader-font, var(--editorial-font-reader, serif));
+  font-style: italic;
+  color: var(--reader-muted, #78716c);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.editorial-reader-fix__label { margin: 0; }
+.editorial-reader-fix__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-3, 0.75rem);
+}
+
+/* What came back, below the chapter: each fix as a proposal showing what it
+   changed, with the passage it was asked about named above it. */
+.editorial-reader__fixes {
+  margin-top: var(--editorial-space-12, 3rem);
+  padding-top: var(--editorial-space-6, 1.5rem);
+  border-top: 1px solid var(--reader-border, #e5e3dd);
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+}
+.editorial-app .editorial-reader__fixes-title {
+  font-family: var(--editorial-font-heading, "Newsreader", serif);
+  font-size: var(--editorial-font-size-lg, 1.25rem);
+  font-weight: var(--editorial-weight-semibold, 600);
+  margin: 0 0 var(--editorial-space-3, 0.75rem);
+}
+.editorial-app .editorial-reader__fixes-note {
+  margin: 0 0 var(--editorial-space-4, 1rem);
+  color: var(--reader-muted, #78716c);
+}
+.editorial-reader__fix { margin-bottom: var(--editorial-space-6, 1.5rem); }
+.editorial-app .editorial-reader__fix-about {
+  margin: 0 0 var(--editorial-space-2, 0.5rem);
+  color: var(--reader-muted, #78716c);
+}
+
 /* A plate inside the reading: a printed page the column stops on. Its own
    paper, because a plate is printed rather than themed -- the reader's
    parchment or dark is about the type, not about the picture. */
 .editorial-reader__plate { margin: var(--editorial-space-7, 2rem) auto; max-width: min(100%, 26rem); }
 .editorial-reader__plate-note { margin-top: var(--editorial-space-2); font-size: 0.8em; font-style: italic; opacity: 0.75; text-align: center; }
+
+/* ==========================================================================
+   12. The chapter set out for paper
+   ========================================================================== */
+
+/* On screen the sheet is shown at the width of the paper, with its columns,
+ * on a grey desk, under a bar of choices. Printed, the desk and the bar go
+ * and the sheet is the page. Everything here is the one surface; the plate
+ * inside it is drawn by the page canvas as it is everywhere else.
+ */
+
+.editorial-print {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #e9e7e2;
+  color: #1c1917;
+  font-family: var(--editorial-font-reader, "Charter", "Newsreader", serif);
+  --print-columns: 1;
+  --print-page-width: 11in;
+  --print-margin: 0.6in;
+}
+.editorial-print--portrait { --print-page-width: 8.5in; }
+.editorial-print--cols-2 { --print-columns: 2; }
+
+/* The bar of choices, which follows you down the preview. */
+.editorial-print__options {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--editorial-space-3, 0.75rem) var(--editorial-space-5, 1.25rem);
+  padding: var(--editorial-space-3, 0.75rem) var(--editorial-space-4, 1rem);
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid #d6d3cd;
+  font-family: var(--editorial-font-body, sans-serif);
+}
+.editorial-print__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-2, 0.5rem);
+}
+.editorial-print__choice-label {
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #78716c;
+}
+.editorial-app .editorial-print__go { margin-left: auto; }
+.editorial-app .editorial-print__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  color: #78716c;
+}
+
+/* The sheet: the paper's width, its margins, and the type in points. */
+.editorial-print__sheet {
+  box-sizing: border-box;
+  width: var(--print-page-width);
+  max-width: 100%;
+  margin: var(--editorial-space-6, 1.5rem) auto;
+  padding: var(--print-margin);
+  background: #fff;
+  box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020;
+  font-size: var(--print-size, 12pt);
+  line-height: 1.5;
+  hyphens: auto;
+}
+
+.editorial-print__title-page {
+  min-height: calc(var(--print-inner-height) - 1pt);
+  break-after: page;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.editorial-app .editorial-print__story-title {
+  font-family: var(--editorial-font-heading, "Newsreader", serif);
+  font-size: 2.6em;
+  font-weight: var(--editorial-weight-semibold, 600);
+  line-height: 1.15;
+  margin: 0 0 var(--editorial-em-8, 1em);
+  text-wrap: balance;
+}
+.editorial-app .editorial-print__contents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 1.1em;
+}
+.editorial-print__contents li { margin: var(--editorial-em-3, 0.4em) 0; }
+
+.editorial-print__chapter { break-before: page; }
+.editorial-print__chapter:first-child { break-before: auto; }
+.editorial-app .editorial-print__chapter-title {
+  font-family: var(--editorial-font-heading, "Newsreader", serif);
+  font-size: 1.9em;
+  font-weight: var(--editorial-weight-semibold, 600);
+  line-height: 1.2;
+  margin: 0 0 var(--editorial-em-8, 1em);
+  text-wrap: balance;
+}
+
+/* The prose, in its columns. A column's worth of print is filled before the
+   next starts; the last pair on a page is left for the printer to even up. */
+.editorial-print__columns {
+  column-count: var(--print-columns);
+  column-gap: 0.4in;
+  orphans: 2;
+  widows: 2;
+}
+.editorial-app .editorial-print__columns p {
+  margin: 0 0 var(--editorial-em-6, 0.75em);
+  break-inside: avoid;
+}
+.editorial-app .editorial-print__columns p:last-child { margin-bottom: 0; }
+/* One run of columns after another: the room a full-page plate left. */
+.editorial-print__plate--page + .editorial-print__columns { margin-top: 0; }
+
+/* A plate given the page: sized by the room inside the margins, top to
+   bottom, less a little so nothing of it spills, and set in the middle. One
+   that opens the chapter shares the first page with the title, and is sized
+   to the room the title leaves. A plate set into a column: as wide as the
+   column, and never split across two. */
+.editorial-print__plate {
+  margin: 0;
+  break-inside: avoid;
+}
+.editorial-print__plate--page {
+  --print-plate-height: calc(var(--print-inner-height) - 0.25in);
+  break-before: page;
+  break-after: page;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.editorial-print__plate--opening {
+  --print-plate-height: calc(var(--print-inner-height) - 1.5in);
+  break-before: auto;
+}
+.editorial-print__plate--column {
+  --print-plate-height: calc(var(--print-inner-height) - 1.5in);
+  margin: var(--editorial-em-2, 0.25em) auto var(--editorial-em-8, 1em);
+}
+.editorial-print__plate .page-canvas { box-shadow: none; }
+
+/* On screen, where the paper breaks is marked; on paper it is a new page. */
+.editorial-print__chapter:not(:first-child)::before,
+.editorial-print__plate--page:not(.editorial-print__plate--opening)::before {
+  content: "";
+  display: block;
+  border-top: 1px dashed #b8b3aa;
+  margin: var(--editorial-space-8, 2rem) calc(-1 * var(--print-margin));
+}
+
+@media print {
+  .editorial-print { background: none; min-height: 0; }
+  .editorial-print__options { display: none; }
+  .editorial-print__sheet {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+  .editorial-print__chapter:not(:first-child)::before,
+  .editorial-print__plate--page:not(.editorial-print__plate--opening)::before { display: none; }
+  .editorial-print__plate .page-canvas,
+  .editorial-print__plate .page-canvas__frame {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

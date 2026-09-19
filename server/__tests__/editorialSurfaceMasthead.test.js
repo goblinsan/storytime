@@ -71,7 +71,7 @@ describe('one surface masthead', () => {
    * being drawn rather than the universe it belongs to.
    */
   const OUTSIDE_THE_UNIVERSE_NAV = new Set([
-    'Board.tsx', 'Compendium.tsx', 'Dashboard.tsx', 'Library.tsx', 'Reader.tsx',
+    'Board.tsx', 'Compendium.tsx', 'Dashboard.tsx', 'Library.tsx', 'Print.tsx', 'Reader.tsx',
     'Search.tsx', 'UniverseCreate.tsx', 'Universes.tsx',
   ]);
 

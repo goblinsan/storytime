@@ -34,3 +34,6 @@ import/*
 *.sln
 *.sw?
 .impeccable/
+
+# Claude desktop dev-server launch config
+.claude/launch.json

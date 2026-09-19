@@ -91,6 +91,10 @@ export const universeSectionPath = (universeId: string, section: UniverseSection
 export const readerPath = (universeId: string, workId: string): string =>
   join(universePath(universeId), 'read', encodeURIComponent(workId));
 
+/** Where a chapter, or the story it is part of, is set out for paper. */
+export const printPath = (universeId: string, workId: string, query = ''): string =>
+  `${join(readerPath(universeId, workId), 'print')}${query ? `?${query}` : ''}`;
+
 /** Where a chapter is read as pages and panels rather than as prose. */
 export const boardPath = (universeId: string, workId: string): string =>
   join(universePath(universeId), 'board', encodeURIComponent(workId));

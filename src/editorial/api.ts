@@ -2002,14 +2002,19 @@ export const editorialApi = {
 
   async askForWorkCanon(
     projectId: string, workId: string, fields: string[], brief?: string,
-    { revise = false, signal }: { revise?: boolean; signal?: AbortSignal } = {},
+    { revise = false, passage, signal }: {
+      revise?: boolean;
+      /** The passage a fix asked for in the reader is about, kept with the request so the proposal can say. */
+      passage?: { paragraph: number; excerpt: string };
+      signal?: AbortSignal;
+    } = {},
   ): Promise<CanonRequest> {
     return request<CanonRequest>('POST', '/generated-drafts', {
       signal,
       body: {
         projectId,
         artifactType: WORK_CANON_REQUEST,
-        payload: { workId, fields, brief, ...(revise ? { revise: true } : {}) },
+        payload: { workId, fields, brief, ...(revise ? { revise: true } : {}), ...(passage ? { passage } : {}) },
       },
     }) as Promise<CanonRequest>;
   },

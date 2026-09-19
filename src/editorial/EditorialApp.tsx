@@ -27,6 +27,7 @@ import Works from './pages/Works';
 import Media from './pages/Media';
 import UniverseSettings from './pages/UniverseSettings';
 import Reader from './pages/Reader';
+import Print from './pages/Print';
 import Board from './pages/Board';
 
 /**
@@ -51,6 +52,11 @@ export default function EditorialApp() {
       <Route
         path="universes/:id/read/:workId"
         element={<SurfaceBoundary key={location.pathname}><Reader /></SurfaceBoundary>}
+      />
+      {/* The same chapter, or its whole story, set out for paper. */}
+      <Route
+        path="universes/:id/read/:workId/print"
+        element={<SurfaceBoundary key={location.pathname}><Print /></SurfaceBoundary>}
       />
 
       {/* Pages and panels, for the forms that are drawn rather than read in a

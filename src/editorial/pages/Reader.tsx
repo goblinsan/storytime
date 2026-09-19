@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowLeft, faBars, faLink, faTextHeight, faXmark } from '@fortawesome/free-solid-svg-icons';
+import {
+  faArrowLeft, faBars, faLink, faPrint, faTextHeight, faWandMagicSparkles, faXmark,
+} from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -9,8 +11,10 @@ import Surface from '../components/Surface';
 import { passageAnchor, readingMinutes, toParagraphs } from '../readerText';
 import { isPlated, isReadable } from '../workFormats';
 import PageCanvas from '../components/PageCanvas';
+import Proposal from '../components/Proposal';
 import { designFor } from '../pageDesign';
-import { readerPath, universeSectionPath } from '../paths';
+import { printPath, readerPath, universeSectionPath } from '../paths';
+import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
 import { readingOrder } from '../workTree';
 
 type ReadingTheme = 'light' | 'parchment' | 'dark';
@@ -52,6 +56,79 @@ export default function Reader() {
   const [progress, setProgress] = useState(0);
   const [copied, setCopied] = useState<number | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const proseRef = useRef<HTMLElement | null>(null);
+
+  /**
+   * A fix, asked for from the page.
+   *
+   * Select a word or a passage and the offer appears over it; say what is
+   * wrong and the fix is filed as a revision of the chapter, quoting the
+   * passage. The revision comes back as a proposal below the prose showing
+   * what it changed, to put in force, send back or refuse. Nothing changes
+   * by asking, and the selection is not touched: it is the agent's to fix.
+   */
+  const [passage, setPassage] = useState<SelectedPassage | null>(null);
+  const [offerAt, setOfferAt] = useState<{ left: number; top: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [ask, setAsk] = useState('');
+  const [filing, setFiling] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const requests = useAsync((signal) => editorialApi.listWorkRequests(universeId, signal), [universeId]);
+  /** The chapter's own prose requests: fixes from here, and revisions asked for anywhere. */
+  const fixes = useMemo(() => (requests.data ?? []).filter((r) => (
+    (r.payload as { workId?: string }).workId === workId && (r.payload?.fields ?? []).includes('content')
+  )), [requests.data, workId]);
+  const writing = fixes.filter((r) => !r.payload?.proposed);
+  const ready = fixes.filter((r) => r.payload?.proposed);
+
+  // While a fix is being written, look again until it arrives.
+  const { retry: lookAgain, data: seen } = requests;
+  useEffect(() => {
+    if (!writing.length) return undefined;
+    const timer = window.setTimeout(lookAgain, 5000);
+    return () => window.clearTimeout(timer);
+  }, [writing.length, seen, lookAgain]);
+
+  useEffect(() => {
+    if (!said) return undefined;
+    const timer = window.setTimeout(() => setSaid(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [said]);
+
+  const offerFix = useCallback(() => {
+    if (asking) return;
+    const selection = window.getSelection();
+    const found = selectedPassage(selection, proseRef.current);
+    if (!found || !selection || !viewportRef.current) { setPassage(null); setOfferAt(null); return; }
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    const frame = viewportRef.current.getBoundingClientRect();
+    setPassage(found);
+    setOfferAt({ left: rect.left + rect.width / 2 - frame.left, top: rect.top - frame.top });
+  }, [asking]);
+
+  useEffect(() => {
+    document.addEventListener('selectionchange', offerFix);
+    return () => document.removeEventListener('selectionchange', offerFix);
+  }, [offerFix]);
+
+  const fileFix = async () => {
+    if (!passage || filing) return;
+    setFiling(true);
+    try {
+      await editorialApi.askForWorkCanon(universeId, workId, ['content'], fixBrief(passage, ask), { revise: true, passage });
+      setSaid('Asked. The fix arrives below the chapter as a proposal, showing what it changed.');
+      setAsking(false);
+      setAsk('');
+      setPassage(null);
+      setOfferAt(null);
+      window.getSelection()?.removeAllRanges();
+      requests.retry();
+    } catch (e) {
+      setSaid(`Not asked: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setFiling(false);
+    }
+  };
 
   // A new chapter opens at its first line, not wherever the last one was left.
   useEffect(() => { window.scrollTo(0, 0); }, [workId]);
@@ -175,6 +252,21 @@ export default function Reader() {
           <div className="editorial-reader-header__meta">{minutes} min</div>
 
           <div className="editorial-reader-header__actions">
+            {fixes.length > 0 && (
+              <a className="editorial-link editorial-reader-header__fixes" href="#fixes">
+                {ready.length
+                  ? `${ready.length} to review`
+                  : `${writing.length} being written`}
+              </a>
+            )}
+            <Link
+              className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
+              to={printPath(universeId, workId)}
+              aria-label="Set out for printing"
+              title="Print"
+            >
+              <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
+            </Link>
             <button
               type="button"
               className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
@@ -240,6 +332,7 @@ export default function Reader() {
           <article
             className="editorial-reader__prose"
             style={{ ['--reader-font-size' as string]: `${size}px` }}
+            ref={proseRef}
           >
             {/* The title, then the prose. In brief is the author's plan for the
                 chapter -- what happens in it -- and printed above the first
@@ -280,6 +373,43 @@ export default function Reader() {
               .filter((p) => p.afterParagraph == null || p.afterParagraph > paragraphs.length)
               .map(plate)}
 
+            {fixes.length > 0 && (
+              <section className="editorial-reader__fixes" id="fixes" aria-label="Proposed fixes">
+                <h2 className="editorial-reader__fixes-title">Proposed fixes</h2>
+                {writing.length > 0 && (
+                  <p className="editorial-reader__fixes-note" role="status">
+                    {`Being written: ${writing.length === 1 ? 'one fix' : `${writing.length} fixes`}. `}
+                    Each arrives here as a proposal showing what it changed.
+                  </p>
+                )}
+                {ready.map((row) => {
+                  const about = fixPassageOf(row.payload);
+                  const anchor = about && fixAnchor(about, paragraphs);
+                  return (
+                    <div key={row.id} className="editorial-reader__fix">
+                      {about && (
+                        <p className="editorial-reader__fix-about">
+                          {`For paragraph ${about.paragraph + 1}, «${about.excerpt}». `}
+                          {anchor && <a className="editorial-link" href={anchor}>Go to it</a>}
+                        </p>
+                      )}
+                      <Proposal
+                        request={row}
+                        labelFor={(key) => (key === 'content' ? 'The prose' : key)}
+                        onAccept={async (proposed) => {
+                          await editorialApi.updateWorkRecord(workId, {
+                            ...proposed, draftReason: 'Before a fix asked for in the reader was put in force',
+                          });
+                        }}
+                        onChanged={() => { requests.retry(); work.retry(); }}
+                        onSaid={setSaid}
+                      />
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
             {/* The way on from the last line. Without it, the end of Chapter 1
                 was the end of the story as far as the page could tell. */}
             {order && paragraphs.length > 0 && (
@@ -310,6 +440,56 @@ export default function Reader() {
             )}
           </article>
 
+          {passage && offerAt && !asking && (
+            <div
+              className="editorial-selection-toolbar"
+              style={{ left: offerAt.left, top: offerAt.top }}
+              // Pressing the offer must not let go of the selection it is about.
+              onPointerDown={(e) => e.preventDefault()}
+            >
+              <button type="button" className="editorial-button editorial-button--ghost" onClick={() => setAsking(true)}>
+                <FontAwesomeIcon icon={faWandMagicSparkles} aria-hidden="true" />
+                {' Ask for a fix'}
+              </button>
+            </div>
+          )}
+
+          {passage && asking && (
+            <div className="editorial-reader-fix" role="dialog" aria-label="Ask for a fix">
+              <p className="editorial-reader-fix__quote">
+                {`Paragraph ${passage.paragraph + 1}: «${passage.excerpt}»`}
+              </p>
+              <label className="editorial-reader-fix__label" htmlFor="reader-fix-ask">
+                What should change? The agent revises this passage and leaves the rest as it is.
+              </label>
+              <textarea
+                id="reader-fix-ask"
+                className="editorial-field__input"
+                rows={2}
+                value={ask}
+                autoFocus
+                placeholder="Simpler words, or a shorter sentence, or say what is wrong."
+                onChange={(e) => setAsk(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setAsking(false);
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void fileFix(); }
+                }}
+              />
+              <div className="editorial-reader-fix__actions">
+                <button
+                  type="button"
+                  className="editorial-button editorial-button--secondary"
+                  disabled={filing}
+                  onClick={() => void fileFix()}
+                >
+                  {filing ? 'Asking…' : 'Ask for the fix'}
+                </button>
+                <button type="button" className="editorial-link" onClick={() => setAsking(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+
+          {said && <span className="editorial-copied-feedback" role="status">{said}</span>}
         </div>
 
         {drawerOpen && (
