@@ -76,4 +76,34 @@ describe("a work's earlier drafts", () => {
     expect((await request(app).delete(`/api/derivatives/drafts/${draft.id}`)).status).toBe(404);
     expect((await surface(id)).work.content).toBe('Replaced.');
   });
+
+  it('deletes the drafts chosen, and only those of this work', async () => {
+    const id = await work('One.');
+    await write(id, { content: 'Two.', draftReason: 'a' });
+    await write(id, { content: 'Three.', draftReason: 'b' });
+    await write(id, { content: 'Four.', draftReason: 'c' });
+    const other = await work('Elsewhere.');
+    await write(other, { content: 'Changed elsewhere.' });
+    const mine = (await surface(id)).drafts;
+    const [theirs] = (await surface(other)).drafts;
+    const res = await request(app).delete(`/api/derivatives/surface/${id}/drafts`)
+      .send({ ids: [mine[0].id, mine[2].id, theirs.id, 'no-such-draft'] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ deleted: 2 });
+    expect((await surface(id)).drafts.map((d) => d.opening)).toEqual(['Two.']);
+    expect((await surface(other)).drafts).toHaveLength(1);
+    expect((await surface(id)).work.content).toBe('Four.');
+  });
+
+  it('deletes every draft of a work when none are named', async () => {
+    const id = await work('One.');
+    await write(id, { content: 'Two.', draftReason: 'a' });
+    await write(id, { content: 'Three.', draftReason: 'b' });
+    const res = await request(app).delete(`/api/derivatives/surface/${id}/drafts`);
+    expect(res.body).toEqual({ deleted: 2 });
+    expect((await surface(id)).drafts).toEqual([]);
+    expect((await surface(id)).work.content).toBe('Three.');
+    expect((await request(app).delete(`/api/derivatives/surface/${id}/drafts`).send({ ids: [] })).body).toEqual({ deleted: 0 });
+    expect((await request(app).delete('/api/derivatives/surface/no-such-work/drafts')).status).toBe(404);
+  });
 });

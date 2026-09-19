@@ -5667,6 +5667,19 @@
   gap: var(--editorial-space-3, 0.75rem);
 }
 
+/* Deleting several at once, or all: beside the count in the section head. */
+.editorial-drafts__sweep {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-4, 1rem);
+}
+.editorial-drafts__tick {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
 .editorial-drafts__when {
   font-weight: var(--editorial-weight-semibold, 600);
   color: var(--editorial-text-heading, #1c1917);

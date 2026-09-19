@@ -807,6 +807,7 @@ function Detail({
 
       {drafts.length > 0 && (
         <Drafts
+          workId={work.id}
           drafts={drafts}
           // A story made of parts is read as its parts; restoring prose onto it
           // would put back a page the reader never shows.
@@ -966,10 +967,14 @@ const when = (iso: string) => {
 /**
  * What the prose was before something replaced it, newest first. Each can be
  * read in full, put back, or deleted; putting one back keeps what it replaces.
+ * Several can be ticked and deleted together, or all of them at once: a
+ * chapter edited a word at a time keeps a draft for every spell of editing,
+ * and clearing forty of them one dialog at a time is no way to tidy.
  */
 function Drafts({
-  drafts, canRestore, onChanged, onSaid,
+  workId, drafts, canRestore, onChanged, onSaid,
 }: {
+  workId: string;
   drafts: WorkDraft[];
   canRestore: boolean;
   onChanged: () => void;
@@ -977,7 +982,14 @@ function Drafts({
 }) {
   const [reading, setReading] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const chosen = drafts.filter((d) => ticked.has(d.id));
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const tick = (id: string, on: boolean) => setTicked((was) => {
+    const next = new Set(was);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  });
 
   const toggle = async (id: string) => {
     if (reading[id] !== undefined) {
@@ -1014,6 +1026,41 @@ function Drafts({
       <div className="editorial-section-header">
         <h3 className="editorial-section-title">Earlier drafts</h3>
         <span className="editorial-register__count">{plural(drafts.length, 'draft')}</span>
+        <div className="editorial-drafts__sweep">
+          {chosen.length > 0 && (
+            <DeleteRecord
+              what="draft"
+              name={chosen.length === 1 ? 'the draft ticked' : `the ${chosen.length} drafts ticked`}
+              label={`Delete ${chosen.length === 1 ? 'the one ticked' : `the ${chosen.length} ticked`}`}
+              confirm={chosen.length === 1 ? 'Delete it' : 'Delete them'}
+              keep={chosen.length === 1 ? 'Keep it' : 'Keep them'}
+              onDelete={async () => {
+                const { deleted } = await editorialApi.deleteWorkDrafts(workId, chosen.map((d) => d.id));
+                setTicked(new Set());
+                return `Deleted ${plural(deleted, 'draft')}.`;
+              }}
+              onDeleted={onChanged}
+              onSaid={onSaid}
+            />
+          )}
+          {drafts.length > 1 && (
+            <DeleteRecord
+              what="draft"
+              name={`all ${drafts.length} earlier drafts`}
+              label="Delete all earlier drafts"
+              confirm="Delete them all"
+              keep="Keep them"
+              muted
+              onDelete={async () => {
+                const { deleted } = await editorialApi.deleteWorkDrafts(workId);
+                setTicked(new Set());
+                return `Deleted ${plural(deleted, 'draft')}. The prose as it stands is untouched.`;
+              }}
+              onDeleted={onChanged}
+              onSaid={onSaid}
+            />
+          )}
+        </div>
       </div>
       <ul className="editorial-drafts">
         {drafts.map((draft) => {
@@ -1021,6 +1068,14 @@ function Drafts({
           return (
             <li key={draft.id} className="editorial-drafts__item">
               <div className="editorial-drafts__head">
+                <label className="editorial-drafts__tick">
+                  <input
+                    type="checkbox"
+                    checked={ticked.has(draft.id)}
+                    onChange={(e) => tick(draft.id, e.target.checked)}
+                    aria-label={`Tick the draft from ${when(draft.createdAt)} to delete it with others`}
+                  />
+                </label>
                 <span className="editorial-drafts__when">{when(draft.createdAt)}</span>
                 <span className="editorial-drafts__meta">{`${plural(draft.words, 'word')} · ${draft.reason}`}</span>
               </div>

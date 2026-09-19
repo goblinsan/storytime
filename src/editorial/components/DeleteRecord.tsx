@@ -23,8 +23,13 @@ import { editorialApi, type RecordKind } from '../api';
  * be sure about something they have not been told.
  */
 export default function DeleteRecord({
-  what, name, label = 'Delete', quiet = false, plain = false, muted = false, consequences, onDelete, onDeleted, onSaid,
+  what, name, label = 'Delete', confirm: confirmLabel, keep = 'Keep it', quiet = false, plain = false, muted = false,
+  consequences, onDelete, onDeleted, onSaid,
 }: {
+  /** What the confirming button says, when "Delete this <what>" is not it: several drafts at once. */
+  confirm?: string;
+  /** What the way out says, when "Keep it" is not it. */
+  keep?: string;
   /** What kind of thing this is, for the button: "draft", "character". */
   what: string;
   /** What it is called, for the question. */
@@ -180,9 +185,9 @@ export default function DeleteRecord({
               disabled={busy || effects === null || Boolean(blocked)}
               onClick={() => void confirm()}
             >
-              {busy ? 'Deleting…' : `Delete this ${what}`}
+              {busy ? 'Deleting…' : confirmLabel ?? `Delete this ${what}`}
             </button>
-            <button type="button" className="editorial-link" onClick={close}>Keep it</button>
+            <button type="button" className="editorial-link" onClick={close}>{keep}</button>
           </div>
         </div>
       </dialog>

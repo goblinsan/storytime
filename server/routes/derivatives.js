@@ -495,6 +495,22 @@ router.post('/drafts/:draftId/restore', async (req, res) => {
   return res.json({ ok: true, workId: draft.workId });
 });
 
+/**
+ * Several of a work's earlier drafts at once, or all of them. Named by id
+ * they are deleted only if they are this work's; unnamed, every draft the
+ * work has goes. Nothing else of the work is touched.
+ */
+router.delete('/surface/:id/drafts', async (req, res) => {
+  const existing = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Work not found' });
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => typeof x === 'string') : null;
+  if (ids && !ids.length) return res.json({ deleted: 0 });
+  const result = ids
+    ? await db.run(`DELETE FROM work_drafts WHERE work_id = ? AND id IN (${ids.map(() => '?').join(', ')})`, req.params.id, ...ids)
+    : await db.run('DELETE FROM work_drafts WHERE work_id = ?', req.params.id);
+  return res.json({ deleted: result.changes });
+});
+
 router.delete('/drafts/:draftId', async (req, res) => {
   const result = await db.run('DELETE FROM work_drafts WHERE id = ?', req.params.draftId);
   if (!result.changes) return res.status(404).json({ error: 'Draft not found' });

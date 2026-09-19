@@ -1925,6 +1925,13 @@ export const editorialApi = {
     return request('DELETE', `/derivatives/drafts/${encodeURIComponent(draftId)}`, { signal });
   },
 
+  /** The drafts named, or every draft the work has when none are. */
+  async deleteWorkDrafts(workId: string, ids?: string[], signal?: AbortSignal): Promise<{ deleted: number }> {
+    return request<{ deleted: number }>('DELETE', `/derivatives/surface/${encodeURIComponent(workId)}/drafts`, {
+      signal, body: ids ? { ids } : {},
+    }) as Promise<{ deleted: number }>;
+  },
+
   /**
    * A work that stands alone. Its parts are made from inside it -- or, for an
    * adaptation, from the parts of the work it adapts, one for each.
