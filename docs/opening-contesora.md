@@ -1,6 +1,6 @@
 # Opening Contesora
 
-Status: **draft plan, revised after seven reviews and two operator direction changes.** The operator's own use comes first (see below). September 2026. Codex's
+Status: **draft plan, revised after seven reviews, two operator direction changes and an operator review of how the rollout runs beside daily work (review 8).** The operator's own use comes first (see below). September 2026. Codex's
 findings are verified and addressed below, and the [review log](#review-log)
 says where. Phases end at tests, not dates.
 
@@ -51,7 +51,7 @@ Each of these needs the operator's explicit approval before it starts:
 
 | Step | What it would change for the operator | Default if not approved |
 | --- | --- | --- |
-| Phase 0: splitting personal tools into a profile | A refactor of the code the operator runs every day | Don't split; the public build excludes those routes another way |
+| Phase 0: the deployment profile (`CONTESORA_PROFILE`, default `operator`) | Nothing, by construction: the operator profile is today's server, and a test holds it to today's route inventory | The public build excludes those routes another way |
 | Phase 1: the Cloudflare front door | How the deployed site is reached | The deployed site stays as it is; localhost is untouched either way |
 | Phase 2: accounts, ownership and database roles | Schema changes to the database the operator's local instance also uses; any login or ownership check | The operator's local instance runs without login as the implicit owner of everything, on unchanged queries |
 | Phase 2: the web server no longer migrates on start or sweeps | How the operator's local server starts and answers requests | Applies to the public deployment only |
@@ -61,6 +61,105 @@ Each of these needs the operator's explicit approval before it starts:
 | Phase 3: routes ported to Hono, the database interface, bundled migrations | The code behind every screen the operator uses | Each route group lands only after the operator's flows pass on it |
 | The executable boundary (no shell, fixed arguments, scratch directory) | The local agent's tools | Applies to Desk for other users only. The operator's agent keeps its full toolset with permission prompts bypassed |
 | The Bedrock tier, if ever built | Nothing, unless the operator opts in | Not used by the operator's instance |
+
+## Rolling out beside the operator's daily work
+
+The operator keeps writing the existing stories on the local setup (the
+Express server and Vite app on the workstation, the operator's Postgres, the
+full-toolset local agent, the deployed gateway site for the GPT actions) the
+whole time this plan is being built. "Approval first" isn't enough on its own:
+the local instance and the public one share a codebase, a database and a
+deploy branch, so a change meant for other people can reach the operator by
+accident. These rules make that structurally hard, and each is a test, not a
+promise:
+
+1. **Additive migrations only, until the operator says otherwise.** The
+   local server runs `migrate()` on start (`server/index.js`), so any migration
+   on `main` runs on the operator's database at the next dev-server start.
+   Every migration this plan adds is therefore additive: new tables, nullable
+   columns with a backfill, new functions and roles. No column is dropped,
+   renamed or made non-nullable, and no existing query's result changes for the
+   operator. Existing data is backfilled as the operator's: one `accounts` row
+   for the operator, every universe owned by it. *Test:* the whole existing
+   suite, which is the operator's regression suite, stays green on every
+   commit; a migration that breaks it doesn't land.
+2. **A deployment profile, defaulting to today.** `CONTESORA_PROFILE` is
+   `operator` when unset. The operator profile mounts exactly today's routes
+   with today's behavior: no login, the implicit owner of everything,
+   unchanged queries, the sweep, migrate-on-start, the full-toolset agent. The
+   `public` profile is where logins, membership checks, removed routes, retired
+   credentials and the new lifecycles apply. *Test:* the phase 0.5 route
+   inventory is generated per profile, and the operator profile's inventory is
+   asserted equal to today's, so a route can't be lost or gated by mistake.
+3. **`main` stays the working branch, and the gateway site stays the
+   operator's.** Long-lived branches would rot against a codebase that changes
+   daily. Multi-user work lands on `main` behind rules 1 and 2. The gateway
+   deployment runs the operator profile, so the GPT actions and `savePicture`
+   keep working there untouched; the Cloudflare site (phase 1) is a second
+   front door, not a replacement, until the operator chooses to switch.
+4. **Restore before any schema work.** Phase 0's backup-and-restore rehearsal
+   (Postgres and the picture volume; homeops task 1071) comes before the first
+   migration of phase 2, because the operator's stories are the thing at risk.
+5. **The operator's daily flows are the acceptance test for every step**, run
+   before and after: open a chapter in the reader, edit a paragraph, ask for a
+   fix from the page, put a proposal in force, Collaborate on a chapter, ask
+   the GPT to save a picture, print a chapter. Codified as a checklist in
+   `docs/`, and automated where the suite can reach it.
+
+### Findings from the September 2026 reader work
+
+Building the reader's fixes, the proposal merge and the print sheets showed
+three things the multi-user design must carry, none of which change the
+operator's instance:
+
+- **Putting a proposal in force must be one server-side step.** Today the
+  browser reads the record, runs the paragraph-level three-way merge
+  (`src/editorial/proseMerge.ts`) and writes the result. For one author that's
+  fine; with two members of a universe, the window between read and write is
+  a lost update. In the public profile, accept is a server call that merges
+  and writes in one transaction, and the same merge is what lets two members'
+  proposals on one chapter both land. The client-side merge stays for the
+  operator profile.
+- **Content saves need optimistic concurrency.** The reader's edit-in-place
+  and the Works page both `PATCH` the whole prose with no version check
+  (`server/routes/derivatives.js`), so two co-authors editing one chapter
+  would overwrite each other silently. In the public profile, a save carries
+  the version it edited from; a stale save is refused with the current text,
+  and the merge offers to lay the edit onto it.
+- **A request's answer may be set only by a runner.** `POST /generated-drafts`
+  stores whatever `payload` it's given, including `proposed` and `before`
+  (this plan's author used exactly that to file a prose pass as reviewable
+  proposals). In the public profile, a create from a browser session refuses
+  `proposed`, `before`, `answering` and `failed`; only the runner's answer
+  endpoint, with a valid claim generation and secret, sets them. Otherwise a
+  member could file a "proposal" that looks agent-written.
+- **A claim outlives its server.** A server restarted under `--watch`
+  mid-answer left its claim on a request for the fifteen-minute stale window.
+  Fixed for the operator profile by releasing a dead predecessor's claims on
+  start (`68f3472`). The runner protocol's lease renewal and heartbeat (phase
+  0.5 item 9) are the general form of the same rule.
+
+### Where to start
+
+In order, each finishing before the next begins. The first three change
+nothing the operator runs.
+
+1. **Phase 0, backups:** rehearse a restore of Postgres and the picture volume
+   into a scratch copy. Rule 4.
+2. **Phase 0.5, the read-only artifacts:** the generated route inventory
+   (item 2), the surface map (item 3) and the measured usage baseline (item
+   6). Analysis of the code as it is; nothing moves.
+3. **Phase 0.5, the designs:** items 1, 4, 5, 7, 8, 9 and 10, written and
+   reviewed. Documents only.
+4. **The deployment profile (rule 2), needs approval:** the flag and the
+   per-profile inventory test. A no-op for the operator by construction, and
+   the first code change on the path. This is the "split personal tools"
+   step of phase 0, done by exclusion in the public profile rather than by
+   refactoring the operator's code.
+5. **Phase 1, needs approval:** the Cloudflare front door, operator-only,
+   behind Access, beside the gateway site.
+6. **Phase 2**, one additive migration at a time under rule 1, with the
+   vertical slice for friends. Its own approvals are in the table above.
 
 ## The rule
 
@@ -1515,6 +1614,21 @@ its expense. This follows a regression on 2026-09-13: stripping the local
 agent's tools for safety broke Collaborate's ability to read prose. It was
 restored in `878808e`. Added as "Your own use comes first", with a table of
 every step that touches the operator's setup.
+
+### Review 8: operator, September 2026
+
+Not a code review: the operator asked for the plan to be checked against one
+constraint, that the existing stories keep being written on the local setup
+while the enhancements roll out. Three code facts were verified first:
+`server/index.js` migrates on start; a content save has no version check; a
+request can be created with its answer already in it. Added "Rolling out
+beside the operator's daily work" with five testable rules (additive
+migrations, a deployment profile defaulting to today, `main` and the gateway
+site as the operator's, restore before schema work, the daily flows as the
+acceptance test), the findings from the September reader work (server-side
+accept with the merge, optimistic concurrency on saves, runner-only answers,
+claims outliving a server), and a starting order whose first three steps
+change nothing the operator runs.
 
 ### Measurements
 
