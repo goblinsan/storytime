@@ -19,6 +19,14 @@ if (!connectionString) {
 }
 
 const pool = new pg.Pool({ connectionString });
+// An idle connection can die under the pool -- the network blinked, the
+// database restarted -- and pg-pool reports that as an 'error' event. Left
+// unheard, Node treats it as fatal and the whole server goes down with one
+// idle socket, which is how the workstation lost its API mid-evening. The
+// pool drops the dead client on its own; all that is owed is a listener.
+pool.on('error', (error) => {
+  console.warn(`database: an idle connection was lost (${error.code ?? error.message}); the pool will open another`);
+});
 
 // better-sqlite3 took ? placeholders; pg takes $1, $2. Rewriting here keeps the
 // route modules readable and identical in shape to the queries they replaced.
@@ -103,5 +111,8 @@ export async function transaction(fn) {
 export async function close() {
   await pool.end();
 }
+
+/** True when a lost idle connection is heard rather than fatal. */
+export const hearsLostConnections = () => pool.listenerCount('error') > 0;
 
 export default { all, get, run, transaction, migrate, close };
