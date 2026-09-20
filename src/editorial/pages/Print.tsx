@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowLeft, faBookOpen, faPrint } from '@fortawesome/free-solid-svg-icons';
+import { faArrowLeft, faBookOpen, faFilePdf, faPrint } from '@fortawesome/free-solid-svg-icons';
 import { API_BASE, editorialApi, type DerivativeWork, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -356,6 +356,17 @@ export default function Print() {
             <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" />
             {' Download EPUB'}
           </a>
+          {/* The sheets as a PDF, rendered by the server's own browser so
+              they come out exactly as shown: the print dialog's own margins
+              and page size otherwise cut a sheet's foot onto a page of its own. */}
+          <a
+            className="editorial-button editorial-button--ghost"
+            href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`}
+            download
+          >
+            <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
+            {' Download PDF'}
+          </a>
           <button
             type="button"
             className="editorial-button editorial-button--secondary"
@@ -370,8 +381,8 @@ export default function Print() {
         <p className="editorial-print__hint">
           {!sheets ? 'Letter paper. Setting the sheets…'
             : booklet
-              ? `A booklet of ${sheets.length === 1 ? 'one leaf' : `${sheets.length} leaves`} on ${count === 1 ? 'one letter sheet' : `${count} letter sheets`}, landscape. Print both sides, flipping on the short edge; fold the stack in half and staple along the fold. Choose "Save as PDF" in the print dialog to send it instead.`
-              : `Letter paper, ${sheets.length === 1 ? 'one sheet' : `${sheets.length} sheets`}, as they will print. Choose "Save as PDF" in the print dialog to send it instead. Point at a picture to choose where it goes.`}
+              ? `A booklet of ${sheets.length === 1 ? 'one leaf' : `${sheets.length} leaves`} on ${count === 1 ? 'one letter sheet' : `${count} letter sheets`}, landscape. Print both sides, flipping on the short edge; fold the stack in half and staple along the fold. Download PDF gives the same sheets as a file.`
+              : `Letter paper, ${sheets.length === 1 ? 'one sheet' : `${sheets.length} sheets`}, as they will print. Download PDF gives exactly these sheets as a file; the print dialog's own margins can cut a sheet's foot onto a page of its own, so set them to none there. Point at a picture to choose where it goes.`}
         </p>
       </header>
 

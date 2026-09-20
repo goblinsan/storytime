@@ -1,4 +1,5 @@
 import { buildEpub } from '../epub.js';
+import { pdfAvailable, printUrlFor, renderPdf } from '../pdf.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { Router } from 'express';
 import { panelImageContext } from '../panelImageAgent.js';
@@ -362,6 +363,30 @@ router.get('/surface/:id/epub', async (req, res) => {
   const { bytes, filename } = await buildEpub({ title: work.title, chapters }, pictureFor);
   res.setHeader('Content-Type', 'application/epub+zip');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(bytes);
+});
+
+/**
+ * The print view of a work as a PDF, rendered here so it is the sheets the
+ * preview shows: one sheet, one page, no dialog in between. The query is
+ * the print view's own choices, passed through.
+ */
+router.get('/surface/:id/pdf', async (req, res) => {
+  const work = await db.get('SELECT id, title, project_id AS "projectId" FROM derivative_works WHERE id = ?', req.params.id);
+  if (!work) return res.status(404).json({ error: 'Work not found' });
+  if (!(await pdfAvailable())) {
+    return res.status(503).json({ error: 'PDF rendering is not available on this server. Print, and choose "Save as PDF" in the print dialog with margins set to none.' });
+  }
+  const query = new URLSearchParams(req.query).toString();
+  let bytes;
+  try {
+    bytes = await renderPdf(printUrlFor(work.projectId, work.id, query));
+  } catch (error) {
+    return res.status(502).json({ error: `The PDF could not be rendered: ${error.message}` });
+  }
+  const name = String(work.title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'story';
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}.pdf"`);
   return res.send(bytes);
 });
 
