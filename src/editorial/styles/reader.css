@@ -1028,23 +1028,49 @@
   break-inside: avoid;
 }
 .editorial-print__sheet--last { break-after: auto; }
-.editorial-print__folio {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--print-margin) / 2 - 0.5em);
-  text-align: center;
-  font-size: 0.8em;
-  color: #78716c;
+/* A booklet's sheet: two upright leaves side by side, the fold between. */
+.editorial-print__sheet--booklet {
+  display: flex;
+  padding: 0;
 }
-
-.editorial-print__sheet--title {
+.editorial-print__leaf {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  overflow: hidden;
+}
+.editorial-print__leaf + .editorial-print__leaf { border-left: 1px dashed #d6d3cd; }
+.editorial-print__side {
+  position: absolute;
+  top: 0.1in;
+  right: 0.2in;
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  color: #a8a29e;
+}
+/* What a page holds, whether it is a sheet or a leaf. */
+.editorial-print__face {
+  position: relative;
+  height: 100%;
   display: flex;
   flex-direction: column;
+}
+.editorial-print__face--title {
   justify-content: center;
   align-items: center;
   text-align: center;
 }
+.editorial-print__folio {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * var(--print-margin) / 2 - 0.5em);
+  text-align: center;
+  font-size: 0.8em;
+  color: #78716c;
+}
+.editorial-print__leaf .editorial-print__folio { bottom: calc(-0.25in - 0.5em); }
+
 .editorial-app .editorial-print__story-title {
   font-family: var(--editorial-font-heading, "Newsreader", serif);
   font-size: 2.6em;
@@ -1070,7 +1096,10 @@
   text-wrap: balance;
 }
 
-/* The columns of a sheet, each filled with whole paragraphs. */
+/* The bands of a sheet: runs of columns, each filled with whole
+   paragraphs, and pictures spanning the page between them. */
+.editorial-print__band { flex: none; }
+.editorial-print__band--span { display: flex; justify-content: center; }
 .editorial-print__columns { display: flex; }
 .editorial-print__column { flex: none; }
 .editorial-app .editorial-print__column p,
@@ -1079,22 +1108,40 @@
 }
 
 /* A plate given the sheet: set in the middle of the room the title leaves.
-   A plate set into a column: as wide as the column allows. */
-.editorial-print__sheet--plate {
-  display: flex;
-  flex-direction: column;
-}
-.editorial-print__plate-room {
+   One spanning the page, or set into a column: as wide as its room allows,
+   with a line's room below. */
+.editorial-print__face--plate .editorial-print__plate-room {
   flex: 1;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.editorial-print__plate { margin: 0; }
+.editorial-print__plate { position: relative; margin: 0; }
 .editorial-print__plate--page { margin: 0 auto; }
+.editorial-print__plate--span,
 .editorial-print__plate--column { margin: var(--editorial-em-2, 0.25em) auto var(--editorial-em-8, 1em); }
 .editorial-print__plate .page-canvas { box-shadow: none; }
+/* Where the picture goes on paper, chosen on the picture. Shown only on the
+   screen, only when the picture is pointed at. */
+.editorial-print__plate-choice {
+  position: absolute;
+  left: 50%;
+  bottom: var(--editorial-space-2, 0.5rem);
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--editorial-space-1, 0.25rem);
+  padding: var(--editorial-space-1, 0.25rem);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #d6d3cd;
+  border-radius: var(--editorial-radius-md, 6px);
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-xs, 0.75rem);
+  opacity: 0;
+  transition: opacity var(--editorial-duration-fast, 120ms) ease;
+}
+.editorial-print__plate:hover .editorial-print__plate-choice,
+.editorial-print__plate-choice:focus-within { opacity: 1; }
 
 @media print {
   .editorial-print { background: none; min-height: 0; }
@@ -1109,6 +1156,9 @@
     margin: 0;
     box-shadow: none;
   }
+  .editorial-print__plate-choice,
+  .editorial-print__side { display: none; }
+  .editorial-print__leaf + .editorial-print__leaf { border-left: none; }
   .editorial-print__plate .page-canvas,
   .editorial-print__plate .page-canvas__frame {
     print-color-adjust: exact;

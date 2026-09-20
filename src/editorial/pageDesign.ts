@@ -68,6 +68,12 @@ export interface PageDesign {
   paper: 'ivory' | 'white' | 'black' | 'none';
   gutter: number; margin: number; border: number; showText: boolean;
   frames: Record<string, PanelFrame>;
+  /**
+   * Where this plate goes on paper, chosen in the print preview: a page to
+   * itself, a column, or with its text. Absent, the print's own choice for
+   * all plates applies.
+   */
+  print?: 'page' | 'column' | 'text';
 }
 export const DEFAULT_DESIGN: PageDesign = {
   preset: 'grid', format: 'comic', paper: 'ivory', gutter: 1.6, margin: 5, border: 1.5,
