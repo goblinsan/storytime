@@ -7,7 +7,7 @@ import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import PageCanvas from '../components/PageCanvas';
-import { designFor, PAGE_FORMATS } from '../pageDesign';
+import { designFor, pageRatio } from '../pageDesign';
 import { toParagraphs } from '../readerText';
 import { isPlated } from '../workFormats';
 import { readerPath } from '../paths';
@@ -167,8 +167,8 @@ export default function Print() {
    * never taller than a sheet less room for a line above and below.
    */
   const plate = (page: WorkPage, chapter: string, full: boolean, withTitle = false) => {
-    const design = designFor(page.design);
-    const ratio = PAGE_FORMATS[design.format].ratio;
+    const design = designFor(page.design, { plated: true });
+    const ratio = pageRatio(design, page.panels[0] ? drawnFor(page.panels[0].id)[0] : null);
     const room = full
       ? innerHeight - (withTitle ? titleHeight(chapter) : 0) - PLATE_SLACK
       : innerHeight - 1.5 * PX;

@@ -243,7 +243,7 @@ export default function Board() {
             className={`editorial-button editorial-button--ghost page-studio__thumbnail${activePage?.id === page.id ? ' is-selected' : ''}`}
             aria-label={`Go to ${leaf} ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
             onClick={() => { if (page.id !== activePage?.id && leaveDesign()) { setActiveId(page.id); setEditing(null); } }}>
-            <PageCanvas page={page} design={designFor(page.design)} pictures={drawnFor} miniature preview />
+            <PageCanvas page={page} design={designFor(page.design, { plated })} pictures={drawnFor} miniature preview />
             <span>{plated ? 'Plate' : 'Page'} {String(page.pageNumber).padStart(2, '0')}<small>{plated
               ? page.afterParagraph == null ? 'unplaced' : `after ${page.afterParagraph}`
               : `${page.panels.length} panels`}</small></span>

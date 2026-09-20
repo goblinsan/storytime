@@ -141,6 +141,9 @@ export interface MediaAsset {
   kind: 'reference' | 'generated' | 'panel' | 'cover' | 'map';
   title: string;
   caption: string;
+  /** The picture's own shape, read when it was kept; null for pictures kept before that was recorded. */
+  width?: number | null;
+  height?: number | null;
   /** `name` is what the subject is called, when it still exists to be named. */
   subject: { type: string; id: string; name?: string | null } | null;
   observableTraits: string[];

@@ -1,3 +1,4 @@
+import { dimensionsOf } from '../imageSize.js';
 import express, { Router } from 'express';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
@@ -29,6 +30,9 @@ const shape = (row) => ({
   kind: row.kind,
   title: row.title ?? '',
   caption: row.caption ?? '',
+  // The picture's own shape, when it was read as it was kept.
+  width: row.width ?? null,
+  height: row.height ?? null,
   subject: row.subjectType ? { type: row.subjectType, id: row.subjectId } : null,
   observableTraits: asJson(row.observableTraits, []),
   inferredTraits: asJson(row.inferredTraits, []),
@@ -43,7 +47,7 @@ const shape = (row) => ({
 });
 
 const SELECT = `
-  SELECT id, project_id AS "projectId", url, kind, title, caption,
+  SELECT id, project_id AS "projectId", url, kind, title, caption, width, height,
          subject_type AS "subjectType", subject_id AS "subjectId",
          observable_traits AS "observableTraits", inferred_traits AS "inferredTraits",
          uncertainties, visual_description AS "visualDescription",
@@ -212,8 +216,11 @@ router.post('/upload', express.raw({ type: 'image/*', limit: '32mb' }), async (r
   }
 
   let kept;
+
+  let size = null;
   try {
     kept = await keepBytes(req.body, contentType);
+    size = dimensionsOf(req.body);
   } catch (error) {
     return res.status(400).json({ error: `Could not store that image: ${error.message}` });
   }
@@ -225,10 +232,11 @@ router.post('/upload', express.raw({ type: 'image/*', limit: '32mb' }), async (r
   const id = randomUUID();
   try {
     await db.run(`
-      INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id, work_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id, work_id, width, height)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, id, projectId, kept.url, String(kind), title ? String(title) : '',
-    subjectType ? String(subjectType) : null, subjectId ? String(subjectId) : null, panelWorkId);
+    subjectType ? String(subjectType) : null, subjectId ? String(subjectId) : null, panelWorkId,
+    size?.width ?? null, size?.height ?? null);
   } catch (error) {
     return res.status(500).json({
       error: `The picture was stored but could not be catalogued: ${error.message}`,
@@ -277,10 +285,10 @@ router.post('/', async (req, res) => {
   const id = randomUUID();
   try {
     await db.run(`
-      INSERT INTO media_assets (id, project_id, url, kind, title, caption, subject_type, subject_id, work_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media_assets (id, project_id, url, kind, title, caption, subject_type, subject_id, work_id, width, height)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, id, projectId, kept.url, kind, title, caption,
-    subject?.type ?? null, subject?.id ?? null, work.id);
+    subject?.type ?? null, subject?.id ?? null, work.id, kept.width ?? null, kept.height ?? null);
   } catch (error) {
     // The copy has already happened by now, so say so rather than implying
     // nothing occurred. The file is not deleted: it is named by its content

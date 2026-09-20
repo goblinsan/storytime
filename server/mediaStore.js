@@ -1,3 +1,4 @@
+import { dimensionsOf } from './imageSize.js';
 /**
  * Keeping a picture, rather than pointing at where it was made.
  *
@@ -134,7 +135,7 @@ export async function keepImage(sourceUrl) {
   if (!bytes.length) throw new Error('the image was empty');
   if (bytes.length > MAX_BYTES) throw new Error(`the image is ${bytes.length} bytes, which is more than this keeps`);
 
-  const kept = await keepBytes(bytes, contentType);
+  const kept = { ...(await keepBytes(bytes, contentType)), ...(dimensionsOf(bytes) ?? {}) };
   // Storage that is there but not working leaves the picture where it was,
   // exactly as storage that is not configured does.
   return kept.stored ? kept : { ...kept, url: sourceUrl };

@@ -1,7 +1,7 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react';
 import type { MediaAsset, WorkPage } from '../api';
 import { transferredFiles } from '../panelImport';
-import { artworkStyle, framesFor, letteringOf, LETTERING_NAMES, PAGE_FORMATS, type PageDesign } from '../pageDesign';
+import { artworkStyle, framesFor, letteringOf, LETTERING_NAMES, pageRatio, type PageDesign } from '../pageDesign';
 import { mediaUrl } from '../mediaUrl';
 
 export default function PageCanvas({ page, design, pictures, selected, preview = false, miniature = false,
@@ -19,7 +19,7 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
   canvasRef?: Ref<HTMLDivElement>;
 }) {
   const frames = framesFor(page.panels, design);
-  const ratio = PAGE_FORMATS[design.format].ratio;
+  const ratio = pageRatio(design, page.panels[0] ? pictures(page.panels[0].id)[0] : null);
   return <div className={`page-canvas page-canvas--${design.paper}${miniature ? ' page-canvas--mini' : ''}${preview ? ' page-canvas--preview' : ''}`}
     style={{ aspectRatio: ratio, '--page-margin': `${design.margin}%`, '--page-border': `${design.border}px` } as CSSProperties}>
     <div className="page-canvas__area" ref={canvasRef}>
@@ -86,6 +86,6 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
       })}
       {page.panels.length === 0 && !miniature && <div className="page-canvas__blank"><span>01</span><h2>A page of possibilities.</h2><p>Choose a layout to start your story.</p></div>}
     </div>
-    <span className="page-canvas__folio">{page.pageNumber}</span>
+    {design.paper !== 'none' && <span className="page-canvas__folio">{page.pageNumber}</span>}
   </div>;
 }

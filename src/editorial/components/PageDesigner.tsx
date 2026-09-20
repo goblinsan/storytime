@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
-import { clamp, designFor, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, PAGE_FORMATS, type PageDesign, type PanelFrame, type TextPlacement } from '../pageDesign';
+import { clamp, designFor, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, PAGE_FORMATS, pageRatio, PAPERS, type PageDesign, type PanelFrame, type TextPlacement } from '../pageDesign';
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
@@ -19,8 +19,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   paragraphs?: number;
   onPlace?: (afterParagraph: number | null) => void;
 }) {
-  const [design, setDesign] = useState(() => designFor(page.design));
-  const [saved, setSaved] = useState(() => JSON.stringify(designFor(page.design)));
+  const [design, setDesign] = useState(() => designFor(page.design, { plated }));
+  const [saved, setSaved] = useState(() => JSON.stringify(designFor(page.design, { plated })));
   const [past, setPast] = useState<PageDesign[]>([]);
   const [future, setFuture] = useState<PageDesign[]>([]);
   const [selected, setSelected] = useState<string | null>(openOn);
@@ -237,7 +237,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     </div>
     <div className="page-designer__body">
       <div className="page-designer__stage" onPointerMove={move} onPointerUp={() => finish()} onPointerCancel={() => finish(true)} onLostPointerCapture={() => finish()}>
-        <div className="page-designer__canvas-wrap" style={{ width: zoom === 100 ? `min(100%, max(280px, calc((100dvh - 320px) * ${PAGE_FORMATS[design.format].ratio})))` : `${zoom * 5.6}px`, maxWidth: zoom <= 100 ? '100%' : undefined }}>
+        <div className="page-designer__canvas-wrap" style={{ width: zoom === 100 ? `min(100%, max(280px, calc((100dvh - 320px) * ${pageRatio(design, page.panels[0] ? pictures(page.panels[0].id)[0] : null)})))` : `${zoom * 5.6}px`, maxWidth: zoom <= 100 ? '100%' : undefined }}>
           <PageCanvas page={page} design={design} pictures={pictures} selected={selected} preview={preview}
             onImport={(id, files) => { select(id); if (!busy) void onImport(id, files); }}
             onSelect={select} onPointerDown={start} onKeyDown={keyMove}
@@ -281,7 +281,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             </div>}
             <div className="page-designer__section"><h3>Paper & spacing</h3>
               <label className="page-designer__field">Page format<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'] })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
-              <label className="page-designer__field">Paper<select className="editorial-field__input" value={design.paper} onChange={(e) => patch({ paper: e.target.value as PageDesign['paper'] })}><option value="ivory">Warm ivory</option><option value="white">Clean white</option><option value="black">Black ink</option></select></label>
+              <label className="page-designer__field">Paper<select className="editorial-field__input" value={design.paper} onChange={(e) => patch({ paper: e.target.value as PageDesign['paper'] })}>{Object.entries(PAPERS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
               <Range label="Gutter" value={design.gutter} max={5} step={0.2} unit="%" onChange={(gutter) => patch({ gutter })} />
               <Range label="Page margin" value={design.margin} max={10} step={0.5} unit="%" onChange={(margin) => patch({ margin })} />
               <Range label="Frame border" value={design.border} max={5} step={0.5} unit="px" onChange={(border) => patch({ border })} />

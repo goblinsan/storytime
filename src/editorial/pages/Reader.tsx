@@ -13,7 +13,7 @@ import { passageAnchor, readingMinutes, toParagraphs } from '../readerText';
 import { isPlated, isReadable } from '../workFormats';
 import PageCanvas from '../components/PageCanvas';
 import Proposal from '../components/Proposal';
-import { designFor } from '../pageDesign';
+import { designFor, pageRatio } from '../pageDesign';
 import { boardPath, printPath, readerPath, universeSectionPath } from '../paths';
 import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
 import { readingOrder } from '../workTree';
@@ -222,12 +222,18 @@ export default function Reader() {
     (panelId: string) => (pictures.data ?? []).filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId),
     [pictures.data],
   );
-  const plate = (page: WorkPage) => (
-    <figure className="editorial-reader__plate" key={page.id}>
-      <PageCanvas page={page} design={designFor(page.design)} pictures={drawnFor} preview />
+  const plate = (page: WorkPage) => {
+    const design = designFor(page.design, { plated });
+    const ratio = pageRatio(design, page.panels[0] ? drawnFor(page.panels[0].id)[0] : null);
+    return (
+    // Sized by height, whatever its shape: a wide plate spans the prose and a
+    // tall one stops short of filling the window.
+    <figure className="editorial-reader__plate" key={page.id} style={{ ['--plate-ratio' as string]: ratio }}>
+      <PageCanvas page={page} design={design} pictures={drawnFor} preview />
       {page.note && <figcaption className="editorial-reader__plate-note">{page.note}</figcaption>}
     </figure>
-  );
+    );
+  };
   /** The plates read after a given count of passages; 0 is before the first. */
   const platesAfter = (count: number) => (plates.data?.pages ?? [])
     .filter((p) => p.afterParagraph === count).map(plate);

@@ -62,8 +62,10 @@ export const LETTERING_NAMES: Record<LetteringPiece['kind'], string> = {
 };
 export interface PageDesign {
   preset: 'grid' | 'cinematic' | 'hero' | 'focus';
-  format: 'comic' | 'manga' | 'square' | 'landscape';
-  paper: 'ivory' | 'white' | 'black';
+  /** `picture`: the page takes the shape of the picture in its first frame. */
+  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture';
+  /** `none`: no paper at all; the frame stands on the page it is read on. */
+  paper: 'ivory' | 'white' | 'black' | 'none';
   gutter: number; margin: number; border: number; showText: boolean;
   frames: Record<string, PanelFrame>;
 }
@@ -76,7 +78,29 @@ export const PAGE_FORMATS = {
   manga: { label: 'Manga · 5:7', ratio: 5 / 7 },
   square: { label: 'Square · 1:1', ratio: 1 },
   landscape: { label: 'Landscape · 3:2', ratio: 3 / 2 },
+  picture: { label: "The picture's own shape", ratio: 2 / 3 },
 };
+export const PAPERS = {
+  ivory: 'Warm ivory', white: 'Clean white', black: 'Black ink', none: 'No paper',
+};
+/**
+ * A plate in an illustrated work, until its author says otherwise: the
+ * picture's own shape, standing on the page with no paper, margin or border.
+ * A plate is one illustration, not a page of panels, so the comic page's
+ * cream paper around a cropped frame was the wrong default for it: a wide
+ * picture came out cropped to a portrait frame, on a beige card.
+ */
+export const PLATE_DESIGN: PageDesign = {
+  ...DEFAULT_DESIGN, format: 'picture', paper: 'none', margin: 0, border: 0,
+};
+/**
+ * How wide a page is for its height: its format's ratio, or the picture's
+ * own when the format is the picture's shape and the picture's size is
+ * known. A picture whose size was never recorded falls back to a comic page.
+ */
+export const pageRatio = (design: Pick<PageDesign, 'format'>, art?: { width?: number | null; height?: number | null } | null): number => (
+  design.format === 'picture' && art?.width && art?.height ? art.width / art.height : PAGE_FORMATS[design.format].ratio
+);
 export const LAYOUTS = [
   { id: 'grid', name: 'Classic', detail: 'A steady, balanced rhythm', count: 6 },
   { id: 'cinematic', name: 'Widescreen', detail: 'Room for the world to breathe', count: 3 },
@@ -121,8 +145,8 @@ export function layoutFrames(count: number, preset: PageDesign['preset']): Panel
   return grid(count, 0, 100, count <= 3 ? 1 : count > 8 ? 3 : 2);
 }
 
-export function designFor(value?: Partial<PageDesign>): PageDesign {
-  return { ...DEFAULT_DESIGN, ...value, frames: value?.frames ?? {} };
+export function designFor(value?: Partial<PageDesign>, { plated = false } = {}): PageDesign {
+  return { ...(plated ? PLATE_DESIGN : DEFAULT_DESIGN), ...value, frames: value?.frames ?? {} };
 }
 export function framesFor(panels: WorkPanel[], design: PageDesign): Record<string, PanelFrame> {
   const slots = layoutFrames(panels.length, design.preset);

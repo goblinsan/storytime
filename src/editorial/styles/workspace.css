@@ -6353,6 +6353,10 @@
 .page-canvas { position: relative; width: 100%; background: #faf6ec; color: #24221f; box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020; container-type: inline-size; }
 .page-canvas--white { background: #fff; }
 .page-canvas--black { background: #171717; }
+/* No paper: the frame stands on the page it is read on, and there is no
+   sheet to number. */
+.page-canvas--none { background: transparent; box-shadow: none; color: inherit; }
+.page-canvas--none .page-canvas__frame { background: transparent; }
 .page-canvas__area { position: absolute; inset: var(--page-margin); }
 .page-canvas__slot { position: absolute; box-sizing: border-box; }
 .page-canvas__frame { position: relative; height: 100%; width: 100%; overflow: hidden; border: var(--page-border) solid #24221f; background: #e9e4d9; }
