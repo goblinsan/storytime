@@ -16,7 +16,7 @@ import type {
  * surface can cancel on unmount.
  */
 
-const API_BASE = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/api`;
+export const API_BASE = `${import.meta.env.BASE_URL.replace(/\/+$/, "")}/api`;
 
 export class EditorialApiError extends Error {
   readonly status: number;

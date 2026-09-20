@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowLeft, faPrint } from '@fortawesome/free-solid-svg-icons';
-import { editorialApi, type DerivativeWork, type WorkPage } from '../api';
+import { faArrowLeft, faBookOpen, faPrint } from '@fortawesome/free-solid-svg-icons';
+import { API_BASE, editorialApi, type DerivativeWork, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
@@ -341,15 +341,27 @@ export default function Print() {
         {!booklet && choice('Columns', options.columns, [[1, 'One'], [2, 'Two']], (columns) => choose({ columns }))}
         {plated && choice('Pictures', options.plates, PLATE_CHOICES, (plates) => choose({ plates }))}
         {choice('Type', options.size, PRINT_SIZES.map((s) => [s, `${s} pt`]), (size) => choose({ size }))}
-        <button
-          type="button"
-          className="editorial-button editorial-button--secondary editorial-print__go"
-          onClick={() => window.print()}
-          disabled={!sheets}
-        >
-          <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
-          {' Print'}
-        </button>
+        <div className="editorial-print__go">
+          {/* The same story as one file for a reader app: every written
+              chapter, the pictures where they fall. */}
+          <a
+            className="editorial-button editorial-button--ghost"
+            href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/epub`}
+            download
+          >
+            <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" />
+            {' Download EPUB'}
+          </a>
+          <button
+            type="button"
+            className="editorial-button editorial-button--secondary"
+            onClick={() => window.print()}
+            disabled={!sheets}
+          >
+            <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
+            {' Print'}
+          </button>
+        </div>
         <p className="editorial-print__hint">
           {!sheets ? 'Letter paper. Setting the sheets…'
             : booklet

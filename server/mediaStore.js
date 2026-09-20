@@ -33,7 +33,7 @@ import { dimensionsOf } from './imageSize.js';
  */
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
 import { env } from './env.js';
@@ -88,6 +88,31 @@ export function checkedMediaDir() {
 
 /** The path kept media is served back from. */
 export const MEDIA_ROUTE = '/media-files';
+
+/**
+ * A kept picture's bytes, read back for something built on the server: an
+ * EPUB. From the media store when there is one, else from the directory.
+ * Null when it is not a kept picture or cannot be read.
+ */
+export async function readKept(name) {
+  if (!KEPT_NAME.test(name)) return null;
+  if (mediaOrigin()) {
+    try {
+      const upstream = await fetch(`${mediaOrigin()}/files/${name}`, {
+        headers: { 'x-api-key': mediaKey() }, redirect: 'error', signal: AbortSignal.timeout(30_000),
+      });
+      if (!upstream.ok) return null;
+      return { bytes: Buffer.from(await upstream.arrayBuffer()), contentType: upstream.headers.get('content-type') ?? 'image/png' };
+    } catch { return null; }
+  }
+  const { dir } = checkedMediaDir();
+  if (!dir) return null;
+  try {
+    const bytes = await readFile(path.join(dir, name));
+    const type = Object.entries(EXTENSIONS).find(([, ext]) => name.endsWith(ext))?.[0] ?? 'image/png';
+    return { bytes, contentType: type };
+  } catch { return null; }
+}
 
 const EXTENSIONS = {
   'image/png': '.png',

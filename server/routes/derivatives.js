@@ -1,3 +1,5 @@
+import { buildEpub } from '../epub.js';
+import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { Router } from 'express';
 import { panelImageContext } from '../panelImageAgent.js';
 import { validatePageDesign } from '../pageDesign.js';
@@ -332,6 +334,37 @@ router.patch('/surface/:id', async (req, res) => {
  * were made from. A storyboard reads the same way: a page is a scene, a panel
  * is a shot, and the framing is the column a shot list is read down.
  */
+/**
+ * The work as an EPUB: its written parts in order, or itself as one chapter,
+ * with the pictures where they fall. One file to send to a reader.
+ */
+router.get('/surface/:id/epub', async (req, res) => {
+  const work = await db.get('SELECT id, title, content FROM derivative_works WHERE id = ?', req.params.id);
+  if (!work) return res.status(404).json({ error: 'Work not found' });
+  const parts = await db.all(`
+    SELECT id, title, content FROM derivative_works
+    WHERE parent_id = ? AND part_number IS NOT NULL AND coalesce(trim(content), '') <> ''
+    ORDER BY part_number
+  `, work.id);
+  const chapters = [];
+  for (const chapter of (parts.length ? parts : [work])) {
+    chapters.push({ id: chapter.id, title: chapter.title, content: chapter.content ?? '', pages: await readPages(db, chapter.id) });
+  }
+  const pictureFor = async (panelId) => {
+    const art = await db.get(`
+      SELECT url FROM media_assets WHERE subject_type = 'panel' AND subject_id = ? ORDER BY created_at DESC LIMIT 1
+    `, panelId);
+    const name = art?.url?.startsWith(`${MEDIA_ROUTE}/`) ? art.url.slice(MEDIA_ROUTE.length + 1) : null;
+    if (!name) return null;
+    const kept = await readKept(name);
+    return kept ? { name, bytes: kept.bytes, contentType: kept.contentType } : null;
+  };
+  const { bytes, filename } = await buildEpub({ title: work.title, chapters }, pictureFor);
+  res.setHeader('Content-Type', 'application/epub+zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(bytes);
+});
+
 router.get('/surface/:id/pages', async (req, res) => {
   const work = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
   if (!work) return res.status(404).json({ error: 'Work not found' });

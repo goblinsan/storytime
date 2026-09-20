@@ -982,7 +982,7 @@
   text-transform: uppercase;
   color: #78716c;
 }
-.editorial-app .editorial-print__go { margin-left: auto; }
+.editorial-print__go { margin-left: auto; display: flex; align-items: center; gap: var(--editorial-space-2, 0.5rem); }
 .editorial-app .editorial-print__hint {
   flex-basis: 100%;
   margin: 0;
