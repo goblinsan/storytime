@@ -6296,6 +6296,13 @@
 .page-designer__eyebrow { display: block; font-size: var(--editorial-font-size-xs); text-transform: uppercase; letter-spacing: 0.16em; color: var(--editorial-text-muted); }
 .page-studio { display: grid; grid-template-columns: 164px minmax(0, 1fr); min-height: calc(100vh - 100px); }
 .page-studio__rail { display: flex; flex-direction: column; gap: var(--editorial-space-5); padding: var(--editorial-space-5) var(--editorial-space-4); border-right: 1px solid var(--editorial-border-subtle); background: var(--editorial-surface); }
+/* A plate on the rail, with its order and its delete beside it. */
+.page-studio__rail-item { display: flex; flex-direction: column; gap: var(--editorial-space-1); }
+.page-studio__rail-tools { display: flex; align-items: center; justify-content: center; gap: var(--editorial-space-1); }
+/* The chapters on either side, in the studio's head. */
+.editorial-board__chapters { display: flex; align-items: center; gap: var(--editorial-space-1); }
+.editorial-app .editorial-board__chapter-pick { width: auto; max-width: 18rem; }
+.editorial-app .editorial-board__chapters-none { opacity: 0.35; cursor: default; }
 .page-studio__rail-heading { display: flex; justify-content: space-between; font-size: var(--editorial-font-size-xs); text-transform: uppercase; letter-spacing: 0.12em; color: var(--editorial-text-muted); }
 .editorial-app .page-studio__thumbnail { display: block; min-height: 0; font-size: var(--editorial-font-size-xs); padding: var(--editorial-space-2); border: 1px solid transparent; border-radius: var(--editorial-radius-control); color: var(--editorial-text-muted); background: transparent; cursor: pointer; text-align: left; }
 .editorial-app .page-studio__thumbnail:hover:not(:disabled) { background: var(--editorial-surface-hover); border-color: transparent; color: var(--editorial-text-muted); }

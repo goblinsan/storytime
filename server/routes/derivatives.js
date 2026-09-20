@@ -402,6 +402,36 @@ router.patch('/pages/:pageId', async (req, res) => {
   return res.json({ ok: true });
 });
 
+/**
+ * The order of a work's pages, given in full, renumbered one to n. As with
+ * parts: every page named exactly once, or nothing changes.
+ */
+router.put('/surface/:id/pages/order', async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : null;
+  if (!ids || !ids.every((x) => typeof x === 'string')) {
+    return res.status(400).json({ error: 'ids must list every page of the work, in order' });
+  }
+  if (!(await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id))) {
+    return res.status(404).json({ error: 'Work not found' });
+  }
+  const pages = await db.all('SELECT id FROM work_pages WHERE work_id = ?', req.params.id);
+  const have = new Set(pages.map((p) => p.id));
+  const given = new Set(ids);
+  if (given.size !== ids.length || given.size !== have.size || ![...given].every((id) => have.has(id))) {
+    return res.status(400).json({ error: 'The order must name every page of this work exactly once' });
+  }
+  const now = new Date().toISOString();
+  // No two pages of a work may share a number, so they step aside first and
+  // take their new numbers second; both inside one transaction.
+  await db.transaction(async (tx) => {
+    await tx.run('UPDATE work_pages SET page_number = -page_number WHERE work_id = ?', req.params.id);
+    for (const [i, id] of ids.entries()) {
+      await tx.run('UPDATE work_pages SET page_number = ?, updated_at = ? WHERE id = ? AND work_id = ?', i + 1, now, id, req.params.id);
+    }
+  });
+  return res.json({ ok: true });
+});
+
 router.delete('/pages/:pageId', async (req, res) => {
   const { changes } = await db.run('DELETE FROM work_pages WHERE id = ?', req.params.pageId);
   if (!changes) return res.status(404).json({ error: 'Page not found' });

@@ -13,6 +13,8 @@ import { passageAnchor, readingMinutes, toParagraphs } from '../readerText';
 import { isPlated, isReadable } from '../workFormats';
 import PageCanvas from '../components/PageCanvas';
 import Proposal from '../components/Proposal';
+import DeleteRecord from '../components/DeleteRecord';
+import { mediaUrl } from '../mediaUrl';
 import { designFor, pageRatio } from '../pageDesign';
 import { boardPath, printPath, readerPath, universeSectionPath } from '../paths';
 import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
@@ -225,13 +227,34 @@ export default function Reader() {
   );
   const plate = (page: WorkPage) => {
     const design = designFor(page.design, { plated });
-    const ratio = pageRatio(design, page.panels[0] ? drawnFor(page.panels[0].id)[0] : null);
+    const art = page.panels[0] ? drawnFor(page.panels[0].id)[0] : null;
+    const ratio = pageRatio(design, art);
     return (
     // Sized by height, whatever its shape: a wide plate spans the prose and a
     // tall one stops short of filling the window.
     <figure className="editorial-reader__plate" key={page.id} style={{ ['--plate-ratio' as string]: ratio }}>
       <PageCanvas page={page} design={design} pictures={drawnFor} preview />
       {page.note && <figcaption className="editorial-reader__plate-note">{page.note}</figcaption>}
+      {/* What can be done with it from here: opened in the studio, saved as a
+          file, or taken out of the chapter. Faint until the plate is pointed at. */}
+      <div className="editorial-reader__plate-tools">
+        <Link className="editorial-link" to={`${boardPath(universeId, workId)}?plate=${encodeURIComponent(page.id)}`}>
+          Edit in the studio
+        </Link>
+        {art && (
+          <a className="editorial-link" href={mediaUrl(art.url)} download={`${(work.data?.title ?? 'picture').replace(/[^\w-]+/g, '-')}-plate-${page.pageNumber}${art.url.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'}`}>
+            Download
+          </a>
+        )}
+        <DeleteRecord
+          what="plate"
+          name={art ? 'this plate; its picture stays in the media library' : 'this plate'}
+          muted
+          onDelete={() => editorialApi.deleteWorkPage(page.id)}
+          onDeleted={() => { plates.retry(); setSaid('The plate is gone from the chapter. Its picture is still in the media library.'); }}
+          onSaid={setSaid}
+        />
+      </div>
     </figure>
     );
   };

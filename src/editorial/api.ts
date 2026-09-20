@@ -1982,6 +1982,11 @@ export const editorialApi = {
     return request('PATCH', `/derivatives/pages/${encodeURIComponent(pageId)}`, { signal, body: patch });
   },
 
+  /** The work's pages in a new order, every one named; they are renumbered to match. */
+  async reorderWorkPages(workId: string, ids: string[], signal?: AbortSignal): Promise<void> {
+    await request('PUT', `/derivatives/surface/${encodeURIComponent(workId)}/pages/order`, { signal, body: { ids } });
+  },
+
   async deleteWorkPage(pageId: string, signal?: AbortSignal) {
     return request('DELETE', `/derivatives/pages/${encodeURIComponent(pageId)}`, { signal });
   },

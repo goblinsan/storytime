@@ -105,6 +105,7 @@ export default function PanelArtwork({ panel, universeId, asked, pictures, busy,
       <small>PNG, JPEG, WebP or GIF · up to 32 MB · one image at a time</small>
     </div>
     {pictures[0] && <button type="button" className="editorial-link" disabled={acting} onClick={() => void copy()}>Copy image</button>}
+    {pictures[0] && <a className="editorial-link" href={mediaUrl(pictures[0].url)} download={`panel-${panel.panelNumber}${pictures[0].url.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'}`}>Download</a>}
     {images.length > 0 && <p className="panel-artwork__history">
       {`${images.length} ${images.length === 1 ? 'prompt has' : 'prompts have'} been tried on this panel`}
       {images.length > 12 && '; the newest twelve are below'}
