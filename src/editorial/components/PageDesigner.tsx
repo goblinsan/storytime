@@ -5,8 +5,10 @@ import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
 export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport,
-  plated = false, paragraphs = 0, onPlace,
+  plated = false, paragraphs = 0, onPlace, openOn = null,
 }: {
+  /** A frame to open on, when the studio was sent here for it. */
+  openOn?: string | null;
   page: WorkPage; pictures: (id: string) => MediaAsset[]; busy: boolean;
   onChanged: () => void; renderPanel: (id: string) => ReactNode;
   onImport: (id: string, files: File[]) => Promise<void>;
@@ -21,8 +23,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   const [saved, setSaved] = useState(() => JSON.stringify(designFor(page.design)));
   const [past, setPast] = useState<PageDesign[]>([]);
   const [future, setFuture] = useState<PageDesign[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'page' | 'panel'>('page');
+  const [selected, setSelected] = useState<string | null>(openOn);
+  const [tab, setTab] = useState<'page' | 'panel'>(openOn ? 'panel' : 'page');
   const [preview, setPreview] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [saving, setSaving] = useState(false);

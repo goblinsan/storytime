@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowLeft, faBars, faChevronLeft, faChevronRight, faLink, faPenToSquare, faPrint, faTextHeight,
+  faArrowLeft, faBars, faChevronLeft, faChevronRight, faImage, faLink, faPenToSquare, faPrint, faTextHeight,
   faWandMagicSparkles, faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type WorkPage } from '../api';
@@ -14,7 +14,7 @@ import { isPlated, isReadable } from '../workFormats';
 import PageCanvas from '../components/PageCanvas';
 import Proposal from '../components/Proposal';
 import { designFor } from '../pageDesign';
-import { printPath, readerPath, universeSectionPath } from '../paths';
+import { boardPath, printPath, readerPath, universeSectionPath } from '../paths';
 import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
 import { readingOrder } from '../workTree';
 
@@ -31,6 +31,7 @@ const read = (key: string, fallback: string) => {
 
 export default function Reader() {
   const { id: universeId = '', workId = '' } = useParams();
+  const navigate = useNavigate();
 
   const work = useAsync((signal) => editorialApi.getWork(workId, signal), [workId]);
   const tree = useAsync((signal) => editorialApi.listWorkTree(universeId, signal), [universeId]);
@@ -230,6 +231,26 @@ export default function Reader() {
   /** The plates read after a given count of passages; 0 is before the first. */
   const platesAfter = (count: number) => (plates.data?.pages ?? [])
     .filter((p) => p.afterParagraph === count).map(plate);
+  /**
+   * A new picture, placed here. The plate is made with its one illustration
+   * frame and placed after this passage, and the studio opens on it with the
+   * frame ready for an image: dropped, pasted, uploaded or drawn. Adding one
+   * used to mean finding the studio, adding a plate, adding a frame and then
+   * placing it by passage number.
+   */
+  const [placing, setPlacing] = useState(false);
+  const addPicture = async (after: number) => {
+    if (placing) return;
+    setPlacing(true);
+    try {
+      const added = await editorialApi.addWorkPage(workId, '', after);
+      await editorialApi.addWorkPanel(added.id);
+      navigate(`${boardPath(universeId, workId)}?plate=${encodeURIComponent(added.id)}`);
+    } catch (e) {
+      setSaid(`No plate made: ${e instanceof Error ? e.message : String(e)}`);
+      setPlacing(false);
+    }
+  };
 
   // Every branch renders inside the token root: tokens.css declares the
   // --editorial-* tokens on .editorial-app, and the reader sits outside the
@@ -281,8 +302,8 @@ export default function Reader() {
               for "the previous chapter" and led out of the story instead. */}
           <Link
             className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-            to={universeSectionPath(universeId, 'works')}
-            aria-label="Back to the works"
+            to={`${universeSectionPath(universeId, 'works')}?open=${encodeURIComponent(inStory ? order!.story.id : workId)}`}
+            aria-label="Back to the works, on this story"
           >
             <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
             <span className="editorial-reader-header__back-word">Works</span>
@@ -417,7 +438,24 @@ export default function Reader() {
             {/* The title, then the prose. In brief is the author's plan for the
                 chapter -- what happens in it -- and printed above the first
                 line it gave the chapter away before it was read. */}
-            <h1 className="editorial-reader__chapter-title">{work.data.title}</h1>
+            <h1 className="editorial-reader__chapter-title">
+              {work.data.title}
+              {plated && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="editorial-link editorial-passage-link"
+                    disabled={placing}
+                    onClick={() => void addPicture(0)}
+                    aria-label="Add a picture that opens the chapter"
+                    title="Add a picture that opens the chapter"
+                  >
+                    <FontAwesomeIcon icon={faImage} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </h1>
 
             {platesAfter(0)}
 
@@ -473,6 +511,18 @@ export default function Reader() {
                   >
                     <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
                   </button>
+                  {plated && (
+                    <button
+                      type="button"
+                      className="editorial-link editorial-passage-link"
+                      disabled={placing}
+                      onClick={() => void addPicture(p.index + 1)}
+                      aria-label={`Add a picture after paragraph ${p.index + 1}`}
+                      title="Add a picture after this paragraph"
+                    >
+                      <FontAwesomeIcon icon={faImage} aria-hidden="true" />
+                    </button>
+                  )}
                   {copied === p.index && (
                     <span className="editorial-copied-feedback" role="status">Link copied</span>
                   )}

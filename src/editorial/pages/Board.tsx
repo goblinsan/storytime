@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, WORK_PLATES_REQUEST, type CanonRequest, type MediaAsset, type WorkPage, type WorkPanel } from '../api';
@@ -64,13 +64,24 @@ export default function Board() {
   const importing = useRef(false);
   const [said, setSaid] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // Opened on one plate, from the reader's "add a picture here": that plate,
+  // with its frame's editor open, so the image can be dropped in at once.
+  const [params] = useSearchParams();
+  const wanted = params.get('plate');
+  const [activeId, setActiveId] = useState<string | null>(wanted);
+  const [greeted, setGreeted] = useState(false);
   const [view, setView] = useState<'design' | 'script'>('design');
   const [layoutDirty, setLayoutDirty] = useState(false);
   const leaveDesign = () => !layoutDirty || window.confirm('Discard unsaved layout changes? Save the layout first to keep them.');
 
   const pages = board.data?.pages ?? [];
   const activePage = pages.find((p) => p.id === activeId) ?? pages[0];
+  useEffect(() => {
+    if (greeted || !wanted || !board.data) return;
+    const page = board.data.pages.find((p) => p.id === wanted);
+    if (page?.panels[0]) setEditing(page.panels[0].id);
+    setGreeted(true);
+  }, [greeted, wanted, board.data]);
   const panels = pages.reduce((n, p) => n + p.panels.length, 0);
   /**
    * An illustrated form is prose that stops for a plate, so the studio speaks
@@ -238,7 +249,12 @@ export default function Board() {
               : `${page.panels.length} panels`}</small></span>
           </button>)}
           <button type="button" className="editorial-button editorial-button--secondary" disabled={busy}
-            onClick={() => { if (leaveDesign()) void run(async () => { const added = await editorialApi.addWorkPage(workId, '', plated ? paragraphs : undefined); setActiveId(added.id); }, `New ${leaf} added.`); }}>{plated ? '+ Add plate' : '+ Add page'}</button>
+            onClick={() => { if (leaveDesign()) void run(async () => {
+              const added = await editorialApi.addWorkPage(workId, '', plated ? paragraphs : undefined);
+              // A plate holds one illustration, so it comes with its frame.
+              if (plated) await editorialApi.addWorkPanel(added.id);
+              setActiveId(added.id);
+            }, `New ${leaf} added.`); }}>{plated ? '+ Add plate' : '+ Add page'}</button>
         </nav>
         <main className="page-studio__main">
           <div className="page-studio__view-tabs">
@@ -249,6 +265,7 @@ export default function Board() {
           {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
             page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
             plated={plated} paragraphs={paragraphs}
+            openOn={wanted === activePage.id ? activePage.panels[0]?.id ?? null : null}
             onPlace={(at) => void run(
               () => editorialApi.updateWorkPage(activePage.id, { afterParagraph: at }),
               at === null ? 'The plate is no longer placed in the prose.'
