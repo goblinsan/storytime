@@ -16,6 +16,7 @@ import Proposal from '../components/Proposal';
 import { designFor, pageRatio } from '../pageDesign';
 import { boardPath, printPath, readerPath, universeSectionPath } from '../paths';
 import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
+import { transferredFiles, validatePanelFile } from '../panelImport';
 import { readingOrder } from '../workTree';
 
 type ReadingTheme = 'light' | 'parchment' | 'dark';
@@ -238,25 +239,95 @@ export default function Reader() {
   const platesAfter = (count: number) => (plates.data?.pages ?? [])
     .filter((p) => p.afterParagraph === count).map(plate);
   /**
-   * A new picture, placed here. The plate is made with its one illustration
-   * frame and placed after this passage, and the studio opens on it with the
-   * frame ready for an image: dropped, pasted, uploaded or drawn. Adding one
-   * used to mean finding the studio, adding a plate, adding a frame and then
-   * placing it by passage number.
+   * A new picture, placed here, without leaving the page.
+   *
+   * The picture icon opens a slot where the plate will fall. A picture
+   * dropped, pasted or chosen there becomes the plate: made with its one
+   * frame, placed after this passage, the picture kept in the frame, and the
+   * page shows it where it is. "Draw it" makes the same plate and opens the
+   * studio on it, for a picture that is still to be drawn. Adding one used to
+   * mean finding the studio, adding a plate, adding a frame and then placing
+   * it by passage number.
    */
+  const [slot, setSlot] = useState<number | null>(null);
   const [placing, setPlacing] = useState(false);
-  const addPicture = async (after: number) => {
+  const [over, setOver] = useState(false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const makePlate = async (after: number) => {
+    const added = await editorialApi.addWorkPage(workId, '', after);
+    const frame = await editorialApi.addWorkPanel(added.id);
+    return { plate: added.id, frame: frame.id };
+  };
+  const placePicture = async (after: number, files: File[]) => {
+    if (placing) return;
+    if (files.length !== 1) { setSaid('One picture at a time.'); return; }
+    setPlacing(true);
+    try {
+      await validatePanelFile(files[0]);
+      const made = await makePlate(after);
+      await editorialApi.uploadPicture(universeId, files[0], { type: 'panel', id: made.frame }, 'panel');
+      setSlot(null);
+      setSaid('Placed. Open the studio from the works page to move it or change how it sits.');
+      plates.retry();
+      pictures.retry();
+    } catch (e) {
+      setSaid(`Not placed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setPlacing(false);
+    }
+  };
+  const drawPicture = async (after: number) => {
     if (placing) return;
     setPlacing(true);
     try {
-      const added = await editorialApi.addWorkPage(workId, '', after);
-      await editorialApi.addWorkPanel(added.id);
-      navigate(`${boardPath(universeId, workId)}?plate=${encodeURIComponent(added.id)}`);
+      const made = await makePlate(after);
+      navigate(`${boardPath(universeId, workId)}?plate=${encodeURIComponent(made.plate)}`);
     } catch (e) {
       setSaid(`No plate made: ${e instanceof Error ? e.message : String(e)}`);
       setPlacing(false);
     }
   };
+  // A picture pasted while the slot is open goes into it.
+  useEffect(() => {
+    if (slot === null) return undefined;
+    const onPaste = (e: ClipboardEvent) => {
+      const files = e.clipboardData ? transferredFiles(e.clipboardData) : [];
+      if (files.length) { e.preventDefault(); void placePicture(slot, files); }
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  });
+  /** The slot, open where the plate will fall. */
+  const pictureSlot = (after: number) => (slot === after ? (
+    <div
+      className={`editorial-reader__slot${over ? ' editorial-reader__slot--over' : ''}`}
+      role="group"
+      aria-label={after === 0 ? 'A picture to open the chapter' : `A picture after paragraph ${after}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); void placePicture(after, transferredFiles(e.dataTransfer)); }}
+    >
+      <p className="editorial-reader__slot-text">
+        {placing ? 'Placing…' : 'Drop a picture here, paste one, or choose a file. It will sit exactly here.'}
+      </p>
+      <div className="editorial-reader__slot-actions">
+        <button type="button" className="editorial-button editorial-button--secondary" disabled={placing} onClick={() => chooser.current?.click()}>
+          Choose a picture
+        </button>
+        <button type="button" className="editorial-link" disabled={placing} onClick={() => void drawPicture(after)}>
+          Draw it in the studio
+        </button>
+        <button type="button" className="editorial-link" disabled={placing} onClick={() => setSlot(null)}>Cancel</button>
+      </div>
+      <input
+        ref={chooser}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void placePicture(after, files); }}
+      />
+    </div>
+  ) : null);
 
   // Every branch renders inside the token root: tokens.css declares the
   // --editorial-* tokens on .editorial-app, and the reader sits outside the
@@ -453,7 +524,7 @@ export default function Reader() {
                     type="button"
                     className="editorial-link editorial-passage-link"
                     disabled={placing}
-                    onClick={() => void addPicture(0)}
+                    onClick={() => setSlot(slot === 0 ? null : 0)}
                     aria-label="Add a picture that opens the chapter"
                     title="Add a picture that opens the chapter"
                   >
@@ -463,6 +534,7 @@ export default function Reader() {
               )}
             </h1>
 
+            {pictureSlot(0)}
             {platesAfter(0)}
 
             {paragraphs.length === 0 ? (
@@ -522,7 +594,7 @@ export default function Reader() {
                       type="button"
                       className="editorial-link editorial-passage-link"
                       disabled={placing}
-                      onClick={() => void addPicture(p.index + 1)}
+                      onClick={() => setSlot(slot === p.index + 1 ? null : p.index + 1)}
                       aria-label={`Add a picture after paragraph ${p.index + 1}`}
                       title="Add a picture after this paragraph"
                     >
@@ -534,6 +606,7 @@ export default function Reader() {
                   )}
                 </p>
                 )}
+                {pictureSlot(p.index + 1)}
                 {platesAfter(p.index + 1)}
                 </Fragment>
               ))

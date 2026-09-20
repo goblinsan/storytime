@@ -783,6 +783,35 @@
   }
 }
 
+/* Where a new picture will fall: an open slot between two passages that
+   takes a dropped, pasted or chosen picture, and shows it there. */
+.editorial-reader__slot {
+  margin: 0 0 var(--editorial-em-8, 1em);
+  padding: var(--editorial-space-4, 1rem);
+  border: 2px dashed var(--reader-border, #e5e3dd);
+  border-radius: var(--editorial-radius-md, 6px);
+  background-color: var(--reader-surface, #ffffff);
+  font-family: var(--editorial-font-body, sans-serif);
+  font-size: var(--editorial-font-size-sm, 0.84375rem);
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-3, 0.75rem);
+}
+.editorial-reader__slot--over {
+  border-color: var(--reader-accent, #1e293b);
+  background-color: var(--reader-hover-bg, rgba(0, 0, 0, 0.04));
+}
+.editorial-app .editorial-reader__slot-text {
+  margin: 0;
+  color: var(--reader-muted, #78716c);
+}
+.editorial-reader__slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--editorial-space-3, 0.75rem);
+}
+
 /* A paragraph being edited by hand, where it stands: the box is set in the
    reader's own type, so the words are the size they will be read at. */
 .editorial-reader__edit {
