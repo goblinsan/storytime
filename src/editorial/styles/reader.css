@@ -989,6 +989,7 @@
   font-size: var(--editorial-font-size-sm, 0.84375rem);
   color: #78716c;
 }
+.editorial-app .editorial-print__hint--said { color: var(--editorial-status-critical-text, #991b1b); }
 
 /* The type as it prints: in points, with the same face, leading and
    hyphenation whether it is being measured or set on a sheet. */

@@ -153,6 +153,7 @@ export default function Print() {
   }, [chapters.data, heights, measureKey, set, columns, innerHeight, wholeStory]);
 
   const [choosing, setChoosing] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
 
   // On a screen narrower than the sheet, the sheets are shown smaller, whole.
   const sheetWidth = booklet ? PAPER.landscape.width : paper.width;
@@ -184,9 +185,12 @@ export default function Print() {
   /** A picture's own place on paper, chosen here and kept with the plate. */
   const placePlate = async (page: WorkPage, print: PrintPlates) => {
     setChoosing(page.id);
+    setSaid(null);
     try {
       await editorialApi.updateWorkPage(page.id, { design: { ...designFor(page.design, { plated: true }), print } });
       chapters.retry();
+    } catch (e) {
+      setSaid(`That picture's place was not saved: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setChoosing(null);
     }
@@ -362,6 +366,7 @@ export default function Print() {
             {' Print'}
           </button>
         </div>
+        {said && <p className="editorial-print__hint editorial-print__hint--said" role="alert">{said}</p>}
         <p className="editorial-print__hint">
           {!sheets ? 'Letter paper. Setting the sheets…'
             : booklet

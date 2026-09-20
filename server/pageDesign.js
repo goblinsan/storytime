@@ -4,8 +4,12 @@ export function validatePageDesign(design) {
   const number = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
   if (!object(design)) return 'design must be an object.';
   if (!['grid', 'cinematic', 'hero', 'focus'].includes(design.preset)) return 'Unknown page layout.';
-  if (!['comic', 'manga', 'square', 'landscape'].includes(design.format)) return 'Unknown page format.';
-  if (!['ivory', 'white', 'black'].includes(design.paper)) return 'Unknown paper color.';
+  // 'picture' is the picture's own shape; 'none' is no paper at all: both for
+  // a plate in an illustrated work, which is one picture rather than a page.
+  if (!['comic', 'manga', 'square', 'landscape', 'picture'].includes(design.format)) return 'Unknown page format.';
+  if (!['ivory', 'white', 'black', 'none'].includes(design.paper)) return 'Unknown paper color.';
+  // Where the plate goes on paper, chosen in the print preview; absent means the print's choice.
+  if (design.print !== undefined && !['page', 'column', 'text'].includes(design.print)) return 'Unknown place on paper.';
   if (!number(design.gutter, 0, 5) || !number(design.margin, 0, 10) || !number(design.border, 0, 5)) {
     return 'Page spacing or border is out of range.';
   }

@@ -45,6 +45,20 @@ afterAll(async () => {
 
 const pagesOf = async (id) => (await request(app).get(`/api/derivatives/surface/${id}/pages`)).body.pages;
 
+describe("a plate's design on paper", () => {
+  it("keeps the picture's own shape, no paper, and where it goes on paper; refuses a place it does not know", async () => {
+    const work = (await request(app).post('/api/derivatives').send({ projectId: universeId, type: 'illustrated_novel', title: 'Plates' })).body.id;
+    const page = (await request(app).post(`/api/derivatives/surface/${work}/pages`).send({ afterParagraph: 0 })).body.id;
+    const design = { preset: 'grid', format: 'picture', paper: 'none', gutter: 1.6, margin: 0, border: 0, showText: true, frames: {}, print: 'text' };
+    expect((await request(app).patch(`/api/derivatives/pages/${page}`).send({ design })).status).toBe(200);
+    const kept = (await request(app).get(`/api/derivatives/surface/${work}/pages`)).body.pages[0].design;
+    expect(kept).toMatchObject({ format: 'picture', paper: 'none', print: 'text' });
+    const bad = await request(app).patch(`/api/derivatives/pages/${page}`).send({ design: { ...design, print: 'margin' } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toBe('Unknown place on paper.');
+  });
+});
+
 describe('the pages of a chapter, and the panels on them', () => {
   it('adopts the pages from the script the first time they are read', async () => {
     const pages = await pagesOf(chapterId);
