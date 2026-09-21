@@ -92,7 +92,8 @@ export default function Print() {
   const drawnFor = (panelId: string) => (pictures.data ?? [])
     .filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId);
   const artOf = (page: WorkPage) => (page.panels[0] ? drawnFor(page.panels[0].id)[0] : null) ?? null;
-  const ratioOf = (page: WorkPage) => pageRatio(designFor(page.design, { plated: true }), artOf(page));
+  const book = work.data?.type === 'childrens_book';
+  const ratioOf = (page: WorkPage) => pageRatio(designFor(page.design, { plated: true, book }), artOf(page));
 
   // The tab is named for what is being printed; it is what the printer's
   // dialog and the saved PDF are called.
@@ -187,7 +188,7 @@ export default function Print() {
     setChoosing(page.id);
     setSaid(null);
     try {
-      await editorialApi.updateWorkPage(page.id, { design: { ...designFor(page.design, { plated: true }), print } });
+      await editorialApi.updateWorkPage(page.id, { design: { ...designFor(page.design, { plated: true, book }), print } });
       chapters.retry();
     } catch (e) {
       setSaid(`That picture's place was not saved: ${e instanceof Error ? e.message : String(e)}`);
@@ -203,7 +204,7 @@ export default function Print() {
    * a line above and below.
    */
   const plate = (page: WorkPage, chapter: string, mode: 'page' | 'span' | 'column', withTitle = false, choice = true) => {
-    const design = designFor(page.design, { plated: true });
+    const design = designFor(page.design, { plated: true, book });
     const ratio = ratioOf(page);
     const room = mode === 'page'
       ? innerHeight - (withTitle ? titleHeight(chapter) : 0) - PLATE_SLACK

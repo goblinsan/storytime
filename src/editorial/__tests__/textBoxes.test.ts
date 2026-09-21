@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { BOOK_DESIGN, designFor, fontsOf, newTextBox, textBoxStyle, type TextBox } from '../pageDesign';
+
+describe('a storybook spread', () => {
+  it('starts as two facing pages on white, edge to edge, with no words yet', () => {
+    const d = designFor({}, { book: true });
+    expect(d).toMatchObject({ format: 'spread', paper: 'white', margin: 0, border: 0, texts: [] });
+    expect(designFor({ paper: 'ivory' }, { book: true }).paper).toBe('ivory');
+    expect(designFor({}, { plated: true }).format).toBe('picture');
+    expect(BOOK_DESIGN.texts).toEqual([]);
+  });
+});
+
+describe('a text box', () => {
+  const box: TextBox = {
+    id: 't1', x: 10, y: 20, width: 40, text: 'Once upon a time',
+    style: {
+      font: 'Patrick Hand', size: 3, color: '#123456', align: 'center', weight: 'bold', italic: true, lineHeight: 1.5,
+      dropCap: { on: true, scale: 4, color: '#c00', font: 'Cinzel Decorative' },
+      box: { fill: '#fff', opacity: 0.9, radius: 2, padding: 3, border: { width: 2, color: '#000' }, shadow: true },
+      effect: { stroke: { width: 1, color: '#fff' }, shadow: true },
+    },
+  };
+
+  it('is drawn where it sits, in its face and color, scaled with the page', () => {
+    const s = textBoxStyle(box);
+    expect(s).toMatchObject({ left: '10%', top: '20%', width: '40%', fontSize: '3cqw', color: '#123456', textAlign: 'center', fontWeight: 'bold', fontStyle: 'italic', lineHeight: 1.5 });
+    expect(String(s.fontFamily)).toBe('"Patrick Hand", Charter, Georgia, serif');
+    expect(s.height).toBeUndefined();
+    expect(textBoxStyle({ ...box, height: 30 }).height).toBe('30%');
+  });
+
+  it('carries its first letter, box and letter effects as the stylesheet reads them', () => {
+    const s = textBoxStyle(box);
+    expect(s).toMatchObject({ '--cap-scale': '4em', '--cap-color': '#c00', '--cap-font': '"Cinzel Decorative", Charter, Georgia, serif' });
+    expect(s).toMatchObject({ background: '#fff', opacity: 0.9, borderRadius: '2cqw', padding: '3cqw', border: '2px solid #000' });
+    expect(String(s.boxShadow)).not.toBe('none');
+    expect(s['--letter-stroke']).toBe('1px #fff');
+    expect(String(s['--letter-shadow'])).not.toBe('none');
+  });
+
+  it('has no fill, border, cap or effects until asked', () => {
+    const s = textBoxStyle({ id: 't', x: 0, y: 0, width: 50, text: 'a', style: {} });
+    expect(s).toMatchObject({ background: 'transparent', border: 'none', boxShadow: 'none', '--cap-scale': '1em', '--letter-stroke': '0 transparent', '--letter-shadow': 'none' });
+    expect(String(s.fontFamily)).toBe('Charter, Charter, Georgia, serif');
+  });
+
+  it('names the faces a page asks for, once each', () => {
+    expect(fontsOf([box, { ...box, id: 't2' }, newTextBox()])).toEqual(['Patrick Hand', 'Cinzel Decorative', 'Charter']);
+    expect(newTextBox().id).not.toBe(newTextBox().id);
+  });
+});

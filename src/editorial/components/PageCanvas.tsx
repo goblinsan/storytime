@@ -1,12 +1,21 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react';
 import type { MediaAsset, WorkPage } from '../api';
 import { transferredFiles } from '../panelImport';
-import { artworkStyle, framesFor, letteringOf, LETTERING_NAMES, pageRatio, type PageDesign } from '../pageDesign';
+import { useEffect } from 'react';
+import { artworkStyle, fontsOf, framesFor, letteringOf, LETTERING_NAMES, pageRatio, textBoxStyle, type PageDesign } from '../pageDesign';
 import { mediaUrl } from '../mediaUrl';
+import { ensureFonts } from '../fonts';
 
 export default function PageCanvas({ page, design, pictures, selected, preview = false, miniature = false,
   onSelect, onPointerDown, onKeyDown, onTextPointerDown, onTextKeyDown, canvasRef, onImport,
+  selectedText, onSelectText, onTextBoxPointerDown, onTextBoxKeyDown,
 }: {
+  /** The box of words chosen in the designer. */
+  selectedText?: string | null;
+  onSelectText?: (id: string) => void;
+  /** Given, a box of words can be dragged about the page and resized. */
+  onTextBoxPointerDown?: (e: PointerEvent<HTMLElement>, id: string, resize: boolean) => void;
+  onTextBoxKeyDown?: (e: KeyboardEvent<HTMLElement>, id: string, resize: boolean) => void;
   page: WorkPage; design: PageDesign; pictures: (id: string) => MediaAsset[];
   selected?: string | null; preview?: boolean; miniature?: boolean;
   onImport?: (id: string, files: File[]) => void;
@@ -20,7 +29,11 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
 }) {
   const frames = framesFor(page.panels, design);
   const ratio = pageRatio(design, page.panels[0] ? pictures(page.panels[0].id)[0] : null);
-  return <div className={`page-canvas page-canvas--${design.paper}${miniature ? ' page-canvas--mini' : ''}${preview ? ' page-canvas--preview' : ''}`}
+  const texts = design.texts ?? [];
+  const movableText = Boolean(onTextBoxPointerDown) && !preview && !miniature;
+  // The faces the words ask for, fetched as the page is drawn.
+  useEffect(() => { ensureFonts(fontsOf(design.texts ?? [])); }, [design.texts]);
+  return <div className={`page-canvas page-canvas--${design.paper}${design.format === 'spread' ? ' page-canvas--spread' : ''}${miniature ? ' page-canvas--mini' : ''}${preview ? ' page-canvas--preview' : ''}`}
     style={{ aspectRatio: ratio, '--page-margin': `${design.margin}%`, '--page-border': `${design.border}px` } as CSSProperties}>
     <div className="page-canvas__area" ref={canvasRef}>
       {page.panels.map((panel) => {
@@ -84,7 +97,29 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
             onPointerDown={(e) => onPointerDown?.(e, panel.id, true)} onKeyDown={(e) => onKeyDown?.(e, panel.id)} />}
         </div>;
       })}
-      {page.panels.length === 0 && !miniature && <div className="page-canvas__blank"><span>01</span><h2>A page of possibilities.</h2><p>Choose a layout to start your story.</p></div>}
+      {page.panels.length === 0 && !miniature && texts.length === 0 && <div className="page-canvas__blank"><span>01</span><h2>A page of possibilities.</h2><p>Choose a layout to start your story.</p></div>}
+      {/* The words of a storybook, set on the page itself, over whatever is
+          under them. A box is its own thing to select, move and size. */}
+      {texts.map((box) => (
+        <div key={box.id}
+          className={`page-canvas__textbox${box.style.dropCap?.on ? ' page-canvas__textbox--cap' : ''}${movableText ? ' page-canvas__textbox--movable' : ''}${selectedText === box.id && !preview ? ' is-selected' : ''}`}
+          style={textBoxStyle(box) as CSSProperties}
+          role={movableText ? 'button' : undefined}
+          tabIndex={movableText ? 0 : undefined}
+          aria-label={movableText ? `Move the words: ${box.text.slice(0, 40)}` : undefined}
+          onClick={(e) => { if (movableText) { e.stopPropagation(); onSelectText?.(box.id); } }}
+          onPointerDown={(e) => onTextBoxPointerDown?.(e, box.id, false)}
+          onKeyDown={(e) => {
+            if (!movableText) return;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectText?.(box.id); } else onTextBoxKeyDown?.(e, box.id, false);
+          }}>
+          {box.text.split(/\n+/).map((line, i) => <p key={i}>{line}</p>)}
+          {movableText && <button type="button" className="editorial-button page-canvas__textbox-resize"
+            aria-label="Resize the words' box" title="Drag to size the box"
+            onPointerDown={(e) => onTextBoxPointerDown?.(e, box.id, true)}
+            onKeyDown={(e) => onTextBoxKeyDown?.(e, box.id, true)} />}
+        </div>
+      ))}
     </div>
     {design.paper !== 'none' && <span className="page-canvas__folio">{page.pageNumber}</span>}
   </div>;

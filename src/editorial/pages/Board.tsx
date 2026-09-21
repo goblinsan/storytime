@@ -85,6 +85,8 @@ export default function Board() {
   // Plates on the rail in the order they are read: where each falls in the
   // prose, the unplaced last. A graphic novel's pages are read by number.
   const plated = isPlated(work.data?.type);
+  // A storybook: its plates are spreads, with words set on them.
+  const book = work.data?.type === 'childrens_book';
   const pages = [...(board.data?.pages ?? [])].sort((a, b) => (plated
     ? (a.afterParagraph ?? Infinity) - (b.afterParagraph ?? Infinity) || a.pageNumber - b.pageNumber
     : a.pageNumber - b.pageNumber));
@@ -102,7 +104,7 @@ export default function Board() {
    * is placed into the passage count of the prose beside it.
    */
   const paragraphs = plated ? toParagraphs(work.data?.content ?? '').length : 0;
-  const leaf = plated ? 'plate' : 'page';
+  const leaf = book ? 'spread' : plated ? 'plate' : 'page';
   const mark = plated ? 'illustration' : 'panel';
   // What has been asked of the part as a whole: where its plates fall.
   const forWork = (asked.data ?? [])
@@ -194,7 +196,7 @@ export default function Board() {
         >
           <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
         </Link>
-        <div><span className="page-designer__eyebrow">{plated ? 'Illustration studio' : 'Graphic studio'}</span><div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div></div>
+        <div><span className="page-designer__eyebrow">{book ? 'Storybook studio' : plated ? 'Illustration studio' : 'Graphic studio'}</span><div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div></div>
         {chapters.length > 0 && (
           <nav className="editorial-board__chapters" aria-label="Chapters">
             <Link
@@ -248,7 +250,7 @@ export default function Board() {
           }, `A ${leaf} added at the end.`); }}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-          {plated ? ' New plate' : ' New page'}
+          {book ? ' New spread' : plated ? ' New plate' : ' New page'}
         </button>
       </header>
 
@@ -311,14 +313,14 @@ export default function Board() {
 
       <div className="page-studio">
         <nav className="page-studio__rail" aria-label={plated ? 'Chapter plates' : 'Chapter pages'}>
-          <div className="page-studio__rail-heading">{plated ? 'Plates' : 'Pages'} <span>{pages.length}</span></div>
+          <div className="page-studio__rail-heading">{book ? 'Spreads' : plated ? 'Plates' : 'Pages'} <span>{pages.length}</span></div>
           {pages.map((page, i) => <div key={page.id} className="page-studio__rail-item">
             <button type="button"
               className={`editorial-button editorial-button--ghost page-studio__thumbnail${activePage?.id === page.id ? ' is-selected' : ''}`}
               aria-label={`Go to ${leaf} ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
               onClick={() => { if (page.id !== activePage?.id && leaveDesign()) { setActiveId(page.id); setEditing(null); } }}>
-              <PageCanvas page={page} design={designFor(page.design, { plated })} pictures={drawnFor} miniature preview />
-              <span>{plated ? 'Plate' : 'Page'} {String(page.pageNumber).padStart(2, '0')}<small>{plated
+              <PageCanvas page={page} design={designFor(page.design, { plated, book })} pictures={drawnFor} miniature preview />
+              <span>{book ? 'Spread' : plated ? 'Plate' : 'Page'} {String(page.pageNumber).padStart(2, '0')}<small>{plated
                 ? page.afterParagraph == null ? 'unplaced' : `after ${page.afterParagraph}`
                 : `${page.panels.length} panels`}</small></span>
             </button>
@@ -349,7 +351,7 @@ export default function Board() {
               // A plate holds one illustration, so it comes with its frame.
               if (plated) await editorialApi.addWorkPanel(added.id);
               setActiveId(added.id);
-            }, `New ${leaf} added.`); }}>{plated ? '+ Add plate' : '+ Add page'}</button>
+            }, `New ${leaf} added.`); }}>{book ? '+ Add spread' : plated ? '+ Add plate' : '+ Add page'}</button>
         </nav>
         <main className="page-studio__main">
           <div className="page-studio__view-tabs">
@@ -359,7 +361,7 @@ export default function Board() {
           </div>
           {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
             page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
-            plated={plated} paragraphs={paragraphs}
+            plated={plated} book={book} paragraphs={paragraphs}
             openOn={wanted === activePage.id ? activePage.panels[0]?.id ?? null : null}
             onPlace={(at) => void run(
               () => editorialApi.updateWorkPage(activePage.id, { afterParagraph: at }),

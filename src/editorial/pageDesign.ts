@@ -60,10 +60,50 @@ export function letteringOf(panel: Pick<WorkPanel, 'caption' | 'dialogue' | 'sfx
 export const LETTERING_NAMES: Record<LetteringPiece['kind'], string> = {
   caption: 'caption', balloon: 'balloon', sound: 'sound effect',
 };
+/**
+ * Words set on the page itself, for a storybook: a box of text placed
+ * anywhere on the spread, with its own type, color and dress. Not a panel's
+ * caption or balloon, which belong to a frame; this belongs to the page.
+ * Positions and the width are shares of the page; the type size is a share
+ * of the page's width, so the words scale with the page.
+ */
+export interface TextStyle {
+  /** A family name: one of the FONT_CHOICES, or any Google Font by name. */
+  font?: string;
+  /** As a percentage of the page's width. */
+  size?: number;
+  color?: string;
+  align?: 'left' | 'center' | 'right';
+  weight?: 'normal' | 'bold';
+  italic?: boolean;
+  lineHeight?: number;
+  /** A first letter set large, in its own face and color: a drop cap. */
+  dropCap?: { on: boolean; scale?: number; color?: string; font?: string };
+  /** The box the words sit in: no fill by default. */
+  box?: {
+    fill?: string | null; opacity?: number; radius?: number; padding?: number;
+    border?: { width: number; color: string } | null; shadow?: boolean;
+  };
+  /** What is done to the letters themselves. */
+  effect?: { stroke?: { width: number; color: string } | null; shadow?: boolean };
+}
+export interface TextBox {
+  id: string;
+  x: number; y: number; width: number;
+  /** Absent: as tall as its words. */
+  height?: number;
+  text: string;
+  style: TextStyle;
+}
+
 export interface PageDesign {
   preset: 'grid' | 'cinematic' | 'hero' | 'focus';
-  /** `picture`: the page takes the shape of the picture in its first frame. */
-  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture';
+  /**
+   * `picture`: the page takes the shape of the picture in its first frame.
+   * `spread`: two facing pages of a book, the fold down the middle: a
+   * landscape letter sheet, which folded gives two half-letter pages.
+   */
+  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread';
   /** `none`: no paper at all; the frame stands on the page it is read on. */
   paper: 'ivory' | 'white' | 'black' | 'none';
   gutter: number; margin: number; border: number; showText: boolean;
@@ -74,6 +114,8 @@ export interface PageDesign {
    * all plates applies.
    */
   print?: 'page' | 'column' | 'text';
+  /** Words set on the page, for a storybook. */
+  texts?: TextBox[];
 }
 export const DEFAULT_DESIGN: PageDesign = {
   preset: 'grid', format: 'comic', paper: 'ivory', gutter: 1.6, margin: 5, border: 1.5,
@@ -85,6 +127,7 @@ export const PAGE_FORMATS = {
   square: { label: 'Square · 1:1', ratio: 1 },
   landscape: { label: 'Landscape · 3:2', ratio: 3 / 2 },
   picture: { label: "The picture's own shape", ratio: 2 / 3 },
+  spread: { label: 'Storybook spread · two pages', ratio: 11 / 8.5 },
 };
 export const PAPERS = {
   ivory: 'Warm ivory', white: 'Clean white', black: 'Black ink', none: 'No paper',
@@ -99,6 +142,91 @@ export const PAPERS = {
 export const PLATE_DESIGN: PageDesign = {
   ...DEFAULT_DESIGN, format: 'picture', paper: 'none', margin: 0, border: 0,
 };
+/**
+ * A spread of a storybook, until its author says otherwise: two facing
+ * pages on white, no margin and no frame border, so a picture can run to
+ * the edges, and across the fold.
+ */
+export const BOOK_DESIGN: PageDesign = {
+  ...DEFAULT_DESIGN, format: 'spread', paper: 'white', margin: 0, border: 0, gutter: 0, texts: [],
+};
+
+/**
+ * Faces to choose from without knowing a name: the reader's own serif, a
+ * plain sans, and a handful of Google Fonts a picture book might want. Any
+ * other Google Font can be typed by name.
+ */
+export const FONT_CHOICES: Array<{ family: string; note: string; google?: boolean }> = [
+  { family: 'Charter', note: 'The reading face' },
+  { family: 'Georgia', note: 'A classic serif' },
+  { family: 'Helvetica Neue', note: 'A plain sans' },
+  { family: 'Fredoka', note: 'Round and friendly', google: true },
+  { family: 'Baloo 2', note: 'Bouncy and bold', google: true },
+  { family: 'Patrick Hand', note: 'Handwritten', google: true },
+  { family: 'Caveat', note: 'A quick pen', google: true },
+  { family: 'Amatic SC', note: 'Tall and playful', google: true },
+  { family: 'Lobster', note: 'A swash script', google: true },
+  { family: 'Bangers', note: 'Comic shout', google: true },
+  { family: 'Cinzel Decorative', note: 'Storybook capitals', google: true },
+  { family: 'Alegreya', note: 'A warm book face', google: true },
+];
+/** Faces the system has; anything else is asked of Google Fonts. */
+export const SYSTEM_FONTS = new Set(['Charter', 'Georgia', 'Helvetica Neue', 'Times New Roman', 'Arial', 'Palatino', 'Verdana', 'Courier New', 'Newsreader']);
+
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  font: 'Charter', size: 2.6, color: '#24221f', align: 'left', weight: 'normal', italic: false, lineHeight: 1.35,
+  dropCap: { on: false, scale: 3, color: '', font: '' },
+  box: { fill: null, opacity: 1, radius: 0, padding: 2, border: null, shadow: false },
+  effect: { stroke: null, shadow: false },
+};
+
+let textBoxes = 0;
+/** A new box of words, placed on the right-hand page with some words to replace. */
+export const newTextBox = (): TextBox => ({
+  id: `text-${Date.now().toString(36)}-${(textBoxes += 1)}`,
+  x: 56, y: 12, width: 36, text: 'Once upon a time…', style: { ...DEFAULT_TEXT_STYLE },
+});
+
+const quoted = (family: string) => (/[^a-zA-Z0-9-]/.test(family) ? `"${family}"` : family);
+const withFallback = (family?: string) => (family ? `${quoted(family)}, ` : '') + 'Charter, Georgia, serif';
+
+/**
+ * The style a text box is drawn with, as inline CSS and the variables the
+ * stylesheet reads for the parts inline styles cannot reach: the first
+ * letter, and the letters' outline and shadow.
+ */
+export function textBoxStyle(box: TextBox): Record<string, string | number> {
+  const s = { ...DEFAULT_TEXT_STYLE, ...box.style };
+  const cap = { ...DEFAULT_TEXT_STYLE.dropCap, ...s.dropCap };
+  const frame = { ...DEFAULT_TEXT_STYLE.box, ...s.box };
+  const effect = { ...DEFAULT_TEXT_STYLE.effect, ...s.effect };
+  const out: Record<string, string | number> = {
+    left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`,
+    fontFamily: withFallback(s.font),
+    fontSize: `${s.size}cqw`,
+    color: s.color ?? '#24221f',
+    textAlign: s.align ?? 'left',
+    fontWeight: s.weight ?? 'normal',
+    fontStyle: s.italic ? 'italic' : 'normal',
+    lineHeight: s.lineHeight ?? 1.35,
+    padding: `${frame.padding ?? 0}cqw`,
+    borderRadius: `${frame.radius ?? 0}cqw`,
+    background: frame.fill ? frame.fill : 'transparent',
+    opacity: frame.opacity ?? 1,
+    border: frame.border ? `${frame.border.width}px solid ${frame.border.color}` : 'none',
+    boxShadow: frame.shadow ? '0.3cqw 0.4cqw 0.8cqw rgba(0, 0, 0, 0.35)' : 'none',
+    '--cap-scale': cap.on ? `${cap.scale ?? 3}em` : '1em',
+    '--cap-color': cap.on && cap.color ? cap.color : 'inherit',
+    '--cap-font': cap.on && cap.font ? withFallback(cap.font) : 'inherit',
+    '--letter-stroke': effect.stroke ? `${effect.stroke.width}px ${effect.stroke.color}` : '0 transparent',
+    '--letter-shadow': effect.shadow ? '0.08em 0.1em 0.12em rgba(0, 0, 0, 0.45)' : 'none',
+  };
+  if (box.height !== undefined) out.height = `${box.height}%`;
+  return out;
+}
+
+/** The faces a page's boxes ask for, each once, for loading. */
+export const fontsOf = (texts: TextBox[] = []): string[] => [...new Set(texts.flatMap((t) => [t.style.font, t.style.dropCap?.font]).filter((f): f is string => Boolean(f)))];
 /**
  * How wide a page is for its height: its format's ratio, or the picture's
  * own when the format is the picture's shape and the picture's size is
@@ -151,8 +279,8 @@ export function layoutFrames(count: number, preset: PageDesign['preset']): Panel
   return grid(count, 0, 100, count <= 3 ? 1 : count > 8 ? 3 : 2);
 }
 
-export function designFor(value?: Partial<PageDesign>, { plated = false } = {}): PageDesign {
-  return { ...(plated ? PLATE_DESIGN : DEFAULT_DESIGN), ...value, frames: value?.frames ?? {} };
+export function designFor(value?: Partial<PageDesign>, { plated = false, book = false } = {}): PageDesign {
+  return { ...(book ? BOOK_DESIGN : plated ? PLATE_DESIGN : DEFAULT_DESIGN), ...value, frames: value?.frames ?? {} };
 }
 export function framesFor(panels: WorkPanel[], design: PageDesign): Record<string, PanelFrame> {
   const slots = layoutFrames(panels.length, design.preset);

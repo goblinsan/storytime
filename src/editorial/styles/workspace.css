@@ -6419,6 +6419,27 @@
 .editorial-app .page-canvas__blank h2 { font-family: var(--editorial-font-heading); font-size: 5cqw; font-weight: 400; color: #24221f; margin: var(--editorial-space-4) 0; }
 .editorial-app .page-canvas__blank p { font-size: 2.8cqw; color: #625c52; margin: 0; }
 .page-canvas--mini { box-shadow: 0 1px 4px #00000020; pointer-events: none; }
+/* A storybook spread: the fold down the middle, faint, and never printed. */
+.page-canvas--spread::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed rgba(0, 0, 0, 0.18); pointer-events: none; }
+@media print { .page-canvas--spread::after { display: none; } }
+/* Words set on the page: their own box, in their own face, scaled with the
+   page. The first letter, the letters' outline and shadow read the
+   variables the box's style sets. */
+.page-canvas__textbox { position: absolute; z-index: 2; box-sizing: border-box; overflow: hidden; }
+.editorial-app .page-canvas__textbox p { margin: 0 0 var(--editorial-em-3, 0.4em); font: inherit; color: inherit; line-height: inherit; -webkit-text-stroke: var(--letter-stroke, 0 transparent); text-shadow: var(--letter-shadow, none); }
+.editorial-app .page-canvas__textbox p:last-child { margin-bottom: 0; }
+.page-canvas__textbox--cap p:first-of-type::first-letter { float: left; font-size: var(--cap-scale, 1em); line-height: 0.82; margin: 0.04em 0.08em 0 0; /* scale-exempt: the cap's own kerning, in its em */ color: var(--cap-color, inherit); font-family: var(--cap-font, inherit); }
+.page-canvas__textbox--movable { cursor: grab; touch-action: none; user-select: none; }
+.page-canvas__textbox--movable:active { cursor: grabbing; }
+.page-canvas__textbox--movable:hover { outline: 1px dashed rgba(0, 0, 0, 0.35); }
+.page-canvas__textbox.is-selected { outline: 2px solid var(--editorial-accent-primary); }
+.page-canvas__textbox--movable:focus-visible { outline: 2px solid var(--editorial-border-focus); outline-offset: 2px; }
+.editorial-app .page-canvas__textbox-resize { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; min-height: 0; padding: 0; border: 2px solid #fff; border-radius: 0; background: var(--editorial-accent-primary); cursor: nwse-resize; touch-action: none; opacity: 0; }
+.page-canvas__textbox--movable:hover > .page-canvas__textbox-resize, .page-canvas__textbox.is-selected > .page-canvas__textbox-resize, .editorial-app .page-canvas__textbox-resize:focus-visible { opacity: 1; }
+/* The designer's swatches and the words' own controls. */
+.page-designer__swatch { display: flex; align-items: center; gap: var(--editorial-space-2); }
+.page-designer__swatch input[type="color"] { width: 2.2rem; height: 1.6rem; padding: 0; border: 1px solid var(--editorial-border-strong); border-radius: var(--editorial-radius-control); background: none; }
+.editorial-app .page-designer__words { min-height: 6rem; font-family: var(--editorial-font-reader); }
 .page-canvas--mini .page-canvas__frame { border-width: 1px; }
 .page-canvas--mini .page-canvas__ghost-number { font-size: 15cqw; margin: 0; }
 .page-canvas--mini .page-canvas__folio { display: none; }

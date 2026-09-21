@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
-import { clamp, designFor, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, PAGE_FORMATS, pageRatio, PAPERS, type PageDesign, type PanelFrame, type TextPlacement } from '../pageDesign';
+import {
+  clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
+  PAGE_FORMATS, pageRatio, PAPERS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle,
+} from '../pageDesign';
+import { ensureFont } from '../fonts';
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
 export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport,
-  plated = false, paragraphs = 0, onPlace, openOn = null,
+  plated = false, book = false, paragraphs = 0, onPlace, openOn = null,
 }: {
   /** A frame to open on, when the studio was sent here for it. */
   openOn?: string | null;
+  /** A storybook: its pages are spreads, and carry boxes of words of their own. */
+  book?: boolean;
   page: WorkPage; pictures: (id: string) => MediaAsset[]; busy: boolean;
   onChanged: () => void; renderPanel: (id: string) => ReactNode;
   onImport: (id: string, files: File[]) => Promise<void>;
@@ -19,12 +25,13 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   paragraphs?: number;
   onPlace?: (afterParagraph: number | null) => void;
 }) {
-  const [design, setDesign] = useState(() => designFor(page.design, { plated }));
-  const [saved, setSaved] = useState(() => JSON.stringify(designFor(page.design, { plated })));
+  const [design, setDesign] = useState(() => designFor(page.design, { plated, book }));
+  const [saved, setSaved] = useState(() => JSON.stringify(designFor(page.design, { plated, book })));
   const [past, setPast] = useState<PageDesign[]>([]);
   const [future, setFuture] = useState<PageDesign[]>([]);
   const [selected, setSelected] = useState<string | null>(openOn);
-  const [tab, setTab] = useState<'page' | 'panel'>(openOn ? 'panel' : 'page');
+  const [selectedText, setSelectedText] = useState<string | null>(null);
+  const [tab, setTab] = useState<'page' | 'panel' | 'text'>(openOn ? 'panel' : 'page');
   const [preview, setPreview] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [saving, setSaving] = useState(false);
@@ -41,6 +48,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     width: number; height: number;
     /** Set when a caption, balloon or sound is being dragged rather than a frame. */
     textId?: string; at?: TextPlacement; limit?: { width: number; height: number }; el?: HTMLElement;
+    /** Set when a storybook's box of words is being dragged or sized. */
+    boxId?: string; box?: TextBox; boxHeight?: number;
   } | null>(null);
   const dirty = JSON.stringify(design) !== saved;
   const frames = framesFor(page.panels, design);
@@ -154,6 +163,11 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     if (!g) return;
     const dx = Math.round((e.clientX - g.startX) / g.width * 200) / 2;
     const dy = Math.round((e.clientY - g.startY) / g.height * 200) / 2;
+    if (g.boxId) {
+      const moved = movedBox(g, dx, dy);
+      setDesign({ ...g.before, texts: (g.before.texts ?? []).map((t) => (t.id === g.boxId ? moved : t)) });
+      return;
+    }
     const f = g.frame;
     const next = g.textId
       ? withText(f, g.textId, g.resize ? widenText(g.at!, dx) : placeText(g.at!, g.limit!, dx, dy))
@@ -212,7 +226,70 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     if (at === (page.afterParagraph ?? null)) return;
     onPlace?.(at);
   };
-  const select = (id: string) => { setSelected(id); setTab('panel'); };
+  const select = (id: string) => { setSelected(id); setSelectedText(null); setTab('panel'); };
+
+  /**
+   * The words of a storybook: boxes on the page, each its own thing to
+   * choose, move, size and dress. They live in the design, so undo, redo and
+   * Save layout treat them like the frames.
+   */
+  const texts = design.texts ?? [];
+  const textBox = texts.find((t) => t.id === selectedText) ?? null;
+  const setTexts = (next: TextBox[]) => patch({ texts: next });
+  const setBox = (next: Partial<TextBox>) => {
+    if (!textBox) return;
+    const updated = { ...textBox, ...next };
+    updated.width = clamp(updated.width, 5, 100 - updated.x);
+    if (updated.height !== undefined) updated.height = clamp(updated.height, 2, 100 - updated.y);
+    setTexts(texts.map((t) => (t.id === textBox.id ? updated : t)));
+  };
+  const setStyle = (next: Partial<TextStyle>) => { if (textBox) setBox({ style: { ...textBox.style, ...next } }); };
+  const style: Required<Pick<TextStyle, 'font' | 'size' | 'color' | 'align' | 'weight' | 'italic' | 'lineHeight'>> & TextStyle = { ...DEFAULT_TEXT_STYLE, ...(textBox?.style ?? {}) } as never;
+  const cap = { ...DEFAULT_TEXT_STYLE.dropCap!, ...(style.dropCap ?? {}) };
+  const frameOf = { ...DEFAULT_TEXT_STYLE.box!, ...(style.box ?? {}) };
+  const effect = { ...DEFAULT_TEXT_STYLE.effect!, ...(style.effect ?? {}) };
+  const selectText = (id: string) => { setSelectedText(id); setSelected(null); setTab('text'); };
+  const addText = () => {
+    const box = newTextBox();
+    setTexts([...texts, box]);
+    selectText(box.id);
+  };
+  const removeText = () => {
+    if (!textBox) return;
+    setTexts(texts.filter((t) => t.id !== textBox.id));
+    setSelectedText(null); setTab('page');
+  };
+  const startBox = (e: PointerEvent<HTMLElement>, id: string, resize: boolean) => {
+    if (saving || busy || e.button !== 0 || !canvas.current) return;
+    const box = texts.find((t) => t.id === id);
+    if (!box) return;
+    e.preventDefault(); e.stopPropagation(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId);
+    selectText(id);
+    const rect = canvas.current.getBoundingClientRect();
+    // Sizing starts from the height the box has on the page, so the first drag
+    // does not snap it to nothing.
+    const el = resize ? e.currentTarget.parentElement as HTMLElement : e.currentTarget;
+    const boxHeight = box.height ?? el.getBoundingClientRect().height / rect.height * 100;
+    gesture.current = { startX: e.clientX, startY: e.clientY, id, resize, frame: frames[id] ?? { x: 0, y: 0, width: 0, height: 0, imageX: 50, imageY: 50 }, before: design, width: rect.width, height: rect.height, boxId: id, box, boxHeight };
+  };
+  const movedBox = (g: NonNullable<typeof gesture.current>, dx: number, dy: number): TextBox => {
+    const b = g.box!;
+    return g.resize
+      ? { ...b, width: clamp(b.width + dx, 5, 100 - b.x), height: clamp((g.boxHeight ?? 10) + dy, 2, 100 - b.y) }
+      : { ...b, x: clamp(b.x + dx, 0, 100 - b.width), y: clamp(b.y + dy, 0, 100 - (b.height ?? 0)) };
+  };
+  const keyMoveBox = (e: KeyboardEvent<HTMLElement>, id: string, resize: boolean) => {
+    if (saving || busy || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    const box = texts.find((t) => t.id === id);
+    if (!box) return;
+    e.preventDefault(); e.stopPropagation(); selectText(id);
+    const step = e.shiftKey ? 5 : 0.5;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    const el = resize ? e.currentTarget.parentElement as HTMLElement : e.currentTarget;
+    const boxHeight = box.height ?? (canvas.current ? el.getBoundingClientRect().height / canvas.current.getBoundingClientRect().height * 100 : 10);
+    setTexts(texts.map((t) => (t.id === id ? movedBox({ box, boxHeight, resize } as never, dx, dy) : t)));
+  };
   return <section className={`page-designer${preview ? ' is-preview' : ''}`} aria-label={`Design page ${page.pageNumber}`}
     onPaste={(e) => {
       if (preview || (e.target instanceof HTMLElement && (e.target.closest('input, textarea, [contenteditable="true"], dialog')))) return;
@@ -241,15 +318,17 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
           <PageCanvas page={page} design={design} pictures={pictures} selected={selected} preview={preview}
             onImport={(id, files) => { select(id); if (!busy) void onImport(id, files); }}
             onSelect={select} onPointerDown={start} onKeyDown={keyMove}
-            onTextPointerDown={startText} onTextKeyDown={keyMoveText} canvasRef={canvas} />
+            onTextPointerDown={startText} onTextKeyDown={keyMoveText} canvasRef={canvas}
+            selectedText={selectedText} onSelectText={selectText} onTextBoxPointerDown={startBox} onTextBoxKeyDown={keyMoveBox} />
         </div>
-        <p className="page-designer__hint">{preview ? 'Reading preview · Your page, without the editing guides.' : 'Select a panel · Drag to move · Drag a caption or balloon to place it, its corner to set how wide it runs · Drop or paste an image to add artwork'}</p>
+        <p className="page-designer__hint">{preview ? 'Reading preview · Your page, without the editing guides.' : book ? 'Select a frame or a box of words · Drag to move, its corner to size it · Drop or paste an image into a frame' : 'Select a panel · Drag to move · Drag a caption or balloon to place it, its corner to set how wide it runs · Drop or paste an image to add artwork'}</p>
         <p className="page-designer__save-state" role="status">{message || (dirty ? 'Unsaved layout changes' : 'Layout up to date')}</p>
       </div>
       {!preview && <aside className="page-designer__inspector" aria-label="Design controls">
         <div className="page-designer__tabs">
           <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={tab === 'page'} onClick={() => setTab('page')}>Page design</button>
-          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={tab === 'panel'} onClick={() => setTab('panel')}>Panel {panel?.panelNumber ?? ''}</button>
+          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={tab === 'panel'} onClick={() => setTab('panel')}>{book ? 'Frame' : 'Panel'} {panel?.panelNumber ?? ''}</button>
+          {book && <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={tab === 'text'} onClick={() => setTab('text')}>Words</button>}
         </div>
         <fieldset className="page-designer__controls" disabled={saving || busy}>
           {tab === 'page' ? <>
@@ -287,8 +366,57 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               <Range label="Frame border" value={design.border} max={5} step={0.5} unit="px" onChange={(border) => patch({ border })} />
               <label className="page-designer__check"><input type="checkbox" checked={design.showText} onChange={(e) => patch({ showText: e.target.checked })} />Show captions, dialogue & sound</label>
             </div>
-            <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>
-          </> : panel && frame ? <>
+            <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>{book ? '+ Add a frame' : '+ Add panel'}</button>
+              {book && <button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>+ Add words</button>}</div>
+          </> : tab === 'text' ? (textBox ? <>
+            <div className="page-designer__section"><h3>The words</h3>
+              <textarea className="editorial-field__input page-designer__words" aria-label="The words" value={textBox.text} onChange={(e) => setBox({ text: e.target.value })} />
+              <div className="page-designer__coordinates">{(['x', 'y', 'width'] as const).map((key) => <label key={key} className="page-designer__field">{({ x: 'Left', y: 'Top', width: 'Width' })[key]} %<input type="number" className="editorial-field__input" min={key === 'width' ? 5 : 0} max={100} step={0.5} value={Math.round(textBox[key] * 10) / 10} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n)) setBox({ [key]: n }); }} /></label>)}
+                <label className="page-designer__field">Height %<input type="number" className="editorial-field__input" min={0} max={100} step={0.5} value={textBox.height === undefined ? '' : Math.round(textBox.height * 10) / 10} placeholder="as tall as its words" onChange={(e) => { const n = e.target.valueAsNumber; setBox({ height: Number.isFinite(n) && n > 0 ? n : undefined }); }} /></label></div>
+            </div>
+            <div className="page-designer__section"><h3>Type</h3>
+              <label className="page-designer__field">Face<select className="editorial-field__input" value={FONT_CHOICES.some((f) => f.family === style.font) ? style.font : '__other'} onChange={(e) => { if (e.target.value !== '__other') { ensureFont(e.target.value); setStyle({ font: e.target.value }); } }}>
+                {FONT_CHOICES.map((f) => <option key={f.family} value={f.family}>{f.family} · {f.note}</option>)}
+                <option value="__other">Another Google Font, by name…</option>
+              </select></label>
+              <label className="page-designer__field">Google Font name<input type="text" className="editorial-field__input" value={style.font} placeholder="e.g. Pacifico" onChange={(e) => setStyle({ font: e.target.value })} onBlur={(e) => ensureFont(e.target.value)} /></label>
+              <Range label="Size" value={style.size} min={0.8} max={12} step={0.1} unit="% of page" onChange={(size) => setStyle({ size })} />
+              <Range label="Line height" value={style.lineHeight} min={0.9} max={2.4} step={0.05} unit="" onChange={(lineHeight) => setStyle({ lineHeight })} />
+              <label className="page-designer__field page-designer__swatch">Color<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(style.color) ? style.color : '#24221f'} onChange={(e) => setStyle({ color: e.target.value })} /><span>{style.color}</span></label>
+              <div className="page-designer__coordinates">
+                <label className="page-designer__field">Align<select className="editorial-field__input" value={style.align} onChange={(e) => setStyle({ align: e.target.value as TextStyle['align'] })}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+                <label className="page-designer__field">Weight<select className="editorial-field__input" value={style.weight} onChange={(e) => setStyle({ weight: e.target.value as TextStyle['weight'] })}><option value="normal">Regular</option><option value="bold">Bold</option></select></label>
+              </div>
+              <label className="page-designer__check"><input type="checkbox" checked={style.italic} onChange={(e) => setStyle({ italic: e.target.checked })} />Italic</label>
+            </div>
+            <div className="page-designer__section"><h3>The first letter</h3>
+              <label className="page-designer__check"><input type="checkbox" checked={cap.on} onChange={(e) => setStyle({ dropCap: { ...cap, on: e.target.checked } })} />A large first letter</label>
+              {cap.on && <>
+                <Range label="How large" value={cap.scale ?? 3} min={1.5} max={8} step={0.25} unit="× the type" onChange={(scale) => setStyle({ dropCap: { ...cap, scale } })} />
+                <label className="page-designer__field page-designer__swatch">Its color<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cap.color ?? '') ? cap.color : (/^#[0-9a-fA-F]{6}$/.test(style.color) ? style.color : '#24221f')} onChange={(e) => setStyle({ dropCap: { ...cap, color: e.target.value } })} /><button type="button" className="editorial-link" onClick={() => setStyle({ dropCap: { ...cap, color: '' } })}>same as the words</button></label>
+                <label className="page-designer__field">Its face<input type="text" className="editorial-field__input" value={cap.font ?? ''} placeholder="same as the words, or a Google Font" onChange={(e) => setStyle({ dropCap: { ...cap, font: e.target.value } })} onBlur={(e) => ensureFont(e.target.value)} /></label>
+              </>}
+            </div>
+            <div className="page-designer__section"><h3>The box</h3>
+              <label className="page-designer__check"><input type="checkbox" checked={Boolean(frameOf.fill)} onChange={(e) => setStyle({ box: { ...frameOf, fill: e.target.checked ? '#ffffff' : null } })} />A fill behind the words</label>
+              {frameOf.fill && <label className="page-designer__field page-designer__swatch">Fill<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(frameOf.fill) ? frameOf.fill : '#ffffff'} onChange={(e) => setStyle({ box: { ...frameOf, fill: e.target.value } })} /><span>{frameOf.fill}</span></label>}
+              <Range label="Opacity" value={frameOf.opacity ?? 1} min={0.1} max={1} step={0.05} unit="" onChange={(opacity) => setStyle({ box: { ...frameOf, opacity } })} />
+              <Range label="Padding" value={frameOf.padding ?? 0} min={0} max={8} step={0.25} unit="% of page" onChange={(padding) => setStyle({ box: { ...frameOf, padding } })} />
+              <Range label="Rounded corners" value={frameOf.radius ?? 0} min={0} max={12} step={0.5} unit="% of page" onChange={(radius) => setStyle({ box: { ...frameOf, radius } })} />
+              <label className="page-designer__check"><input type="checkbox" checked={Boolean(frameOf.border)} onChange={(e) => setStyle({ box: { ...frameOf, border: e.target.checked ? { width: 2, color: '#24221f' } : null } })} />A border</label>
+              {frameOf.border && <><Range label="Border width" value={frameOf.border.width} min={0.5} max={10} step={0.5} unit="px" onChange={(width) => setStyle({ box: { ...frameOf, border: { ...frameOf.border!, width } } })} />
+                <label className="page-designer__field page-designer__swatch">Border color<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(frameOf.border.color) ? frameOf.border.color : '#24221f'} onChange={(e) => setStyle({ box: { ...frameOf, border: { ...frameOf.border!, color: e.target.value } } })} /></label></>}
+              <label className="page-designer__check"><input type="checkbox" checked={Boolean(frameOf.shadow)} onChange={(e) => setStyle({ box: { ...frameOf, shadow: e.target.checked } })} />A shadow under the box</label>
+            </div>
+            <div className="page-designer__section"><h3>The letters</h3>
+              <label className="page-designer__check"><input type="checkbox" checked={Boolean(effect.stroke)} onChange={(e) => setStyle({ effect: { ...effect, stroke: e.target.checked ? { width: 1, color: '#ffffff' } : null } })} />An outline around each letter</label>
+              {effect.stroke && <><Range label="Outline width" value={effect.stroke.width} min={0.5} max={5} step={0.25} unit="px" onChange={(width) => setStyle({ effect: { ...effect, stroke: { ...effect.stroke!, width } } })} />
+                <label className="page-designer__field page-designer__swatch">Outline color<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(effect.stroke.color) ? effect.stroke.color : '#ffffff'} onChange={(e) => setStyle({ effect: { ...effect, stroke: { ...effect.stroke!, color: e.target.value } } })} /></label></>}
+              <label className="page-designer__check"><input type="checkbox" checked={Boolean(effect.shadow)} onChange={(e) => setStyle({ effect: { ...effect, shadow: e.target.checked } })} />A shadow under the letters</label>
+            </div>
+            <div className="page-designer__section"><button type="button" className="editorial-link editorial-link--discard" onClick={removeText}>Remove these words</button></div>
+          </> : <div className="page-designer__section"><h2>Words on the page.</h2><p>Select a box of words on the spread to dress it, or add one.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>+ Add words</button></div>)
+          : panel && frame ? <>
             <div className="page-designer__section"><h3>Frame composition</h3><p>Arrow keys move a selected frame, and a caption or balloon once it has the focus. Hold Shift for larger steps.</p>
               <div className="page-designer__coordinates">{(['x', 'y', 'width', 'height'] as const).map((key) => <label key={key} className="page-designer__field">{({ x: 'Left', y: 'Top', width: 'Width', height: 'Height' })[key]} %<input type="number" className="editorial-field__input" min={key === 'width' || key === 'height' ? 2 : 0} max={100} step={0.5} value={Math.round(frame[key] * 10) / 10} onChange={(e) => {
                 const n = e.target.valueAsNumber; if (!Number.isFinite(n)) return;

@@ -213,6 +213,7 @@ export default function Reader() {
    * fetched for a work that has no plates to fetch.
    */
   const plated = isPlated(work.data?.type);
+  const book = work.data?.type === 'childrens_book';
   const plates = useAsync(
     (signal) => (plated ? editorialApi.listWorkPages(workId, signal) : Promise.resolve({ pages: [] })),
     [workId, plated],
@@ -226,7 +227,7 @@ export default function Reader() {
     [pictures.data],
   );
   const plate = (page: WorkPage) => {
-    const design = designFor(page.design, { plated });
+    const design = designFor(page.design, { plated, book });
     const art = page.panels[0] ? drawnFor(page.panels[0].id)[0] : null;
     const ratio = pageRatio(design, art);
     return (

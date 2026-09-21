@@ -57,6 +57,27 @@ describe("a plate's design on paper", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.error).toBe('Unknown place on paper.');
   });
+
+  it('keeps a storybook spread with its boxes of words, and refuses what is not a style', async () => {
+    const work = (await request(app).post('/api/derivatives').send({ projectId: universeId, type: 'childrens_book', title: 'Spreads' })).body.id;
+    const page = (await request(app).post(`/api/derivatives/surface/${work}/pages`).send({ afterParagraph: 0 })).body.id;
+    const text = { id: 't1', x: 55, y: 10, width: 40, text: 'Once upon a time', style: { font: 'Patrick Hand', size: 3, color: '#123', dropCap: { on: true, scale: 4 }, box: { fill: null, border: { width: 1, color: '#000' } }, effect: { stroke: { width: 1, color: '#fff' }, shadow: true } } };
+    const design = { preset: 'grid', format: 'spread', paper: 'white', gutter: 0, margin: 0, border: 0, showText: true, frames: {}, texts: [text] };
+    expect((await request(app).patch(`/api/derivatives/pages/${page}`).send({ design })).status).toBe(200);
+    const kept = (await request(app).get(`/api/derivatives/surface/${work}/pages`)).body.pages[0].design;
+    expect(kept.texts).toEqual([text]);
+    const refused = async (patch, why) => {
+      const res = await request(app).patch(`/api/derivatives/pages/${page}`).send({ design: { ...design, texts: [{ ...text, ...patch }] } });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(why);
+    };
+    await refused({ text: 'x'.repeat(2001) }, 'A text box holds too much.');
+    await refused({ x: 80, width: 40 }, 'A text box is outside the page.');
+    await refused({ style: { font: '<script>' } }, 'A face name is not a name.');
+    await refused({ style: { color: 'url(javascript:alert(1))' } }, 'A color is not a color.');
+    await refused({ style: { size: 40 } }, 'A type size is out of range.');
+    await refused({ style: { dropCap: { on: 'yes' } } }, 'A drop cap is not a drop cap.');
+  });
 });
 
 describe('the pages of a chapter, and the panels on them', () => {

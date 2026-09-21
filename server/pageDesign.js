@@ -6,7 +6,8 @@ export function validatePageDesign(design) {
   if (!['grid', 'cinematic', 'hero', 'focus'].includes(design.preset)) return 'Unknown page layout.';
   // 'picture' is the picture's own shape; 'none' is no paper at all: both for
   // a plate in an illustrated work, which is one picture rather than a page.
-  if (!['comic', 'manga', 'square', 'landscape', 'picture'].includes(design.format)) return 'Unknown page format.';
+  // 'spread' is two facing pages of a storybook, the fold down the middle.
+  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread'].includes(design.format)) return 'Unknown page format.';
   if (!['ivory', 'white', 'black', 'none'].includes(design.paper)) return 'Unknown paper color.';
   // Where the plate goes on paper, chosen in the print preview; absent means the print's choice.
   if (design.print !== undefined && !['page', 'column', 'text'].includes(design.print)) return 'Unknown place on paper.';
@@ -14,6 +15,11 @@ export function validatePageDesign(design) {
     return 'Page spacing or border is out of range.';
   }
   if (typeof design.showText !== 'boolean') return 'showText must be a boolean.';
+  // Words set on the page itself, for a storybook. Absent is the ordinary page.
+  if (design.texts !== undefined) {
+    const error = validateTexts(design.texts, object, number);
+    if (error) return error;
+  }
   if (!object(design.frames) || Object.keys(design.frames).length > 500) return 'Invalid panel frames.';
   for (const frame of Object.values(design.frames)) {
     if (!object(frame) || !number(frame.x, 0, 100) || !number(frame.y, 0, 100)
@@ -32,6 +38,58 @@ export function validatePageDesign(design) {
           return 'A caption or balloon is wider than its panel.';
         }
       }
+    }
+  }
+  return null;
+}
+
+const COLOR = /^[#a-zA-Z0-9(),.%\s-]{0,40}$/;
+const color = (v) => typeof v === 'string' && COLOR.test(v);
+const family = (v) => typeof v === 'string' && v.length <= 80 && !/[<>"'\\]/.test(v);
+
+/**
+ * Each box: where it sits, what it says (at most 2,000 characters), and a
+ * style whose every part is bounded, so a page cannot carry a script, a
+ * megabyte of words or a type size the size of the page.
+ */
+function validateTexts(texts, object, number) {
+  if (!Array.isArray(texts) || texts.length > 40) return 'Too many text boxes.';
+  for (const box of texts) {
+    if (!object(box) || typeof box.id !== 'string' || box.id.length > 40) return 'A text box has no id.';
+    if (!number(box.x, 0, 100) || !number(box.y, 0, 100) || !number(box.width, 5, 100) || box.x + box.width > 100.001) return 'A text box is outside the page.';
+    if (box.height !== undefined && (!number(box.height, 2, 100) || box.y + box.height > 100.001)) return 'A text box is taller than the page.';
+    if (typeof box.text !== 'string' || box.text.length > 2000) return 'A text box holds too much.';
+    const s = box.style;
+    if (!object(s)) return 'A text box has no style.';
+    if (s.font !== undefined && !family(s.font)) return 'A face name is not a name.';
+    if (s.size !== undefined && !number(s.size, 0.5, 20)) return 'A type size is out of range.';
+    if (s.color !== undefined && !color(s.color)) return 'A color is not a color.';
+    if (s.align !== undefined && !['left', 'center', 'right'].includes(s.align)) return 'Unknown alignment.';
+    if (s.weight !== undefined && !['normal', 'bold'].includes(s.weight)) return 'Unknown weight.';
+    if (s.italic !== undefined && typeof s.italic !== 'boolean') return 'italic must be a boolean.';
+    if (s.lineHeight !== undefined && !number(s.lineHeight, 0.8, 3)) return 'A line height is out of range.';
+    if (s.dropCap !== undefined) {
+      const c = s.dropCap;
+      if (!object(c) || typeof c.on !== 'boolean') return 'A drop cap is not a drop cap.';
+      if (c.scale !== undefined && !number(c.scale, 1, 8)) return 'A drop cap is out of range.';
+      if (c.color !== undefined && !color(c.color)) return 'A drop cap color is not a color.';
+      if (c.font !== undefined && !family(c.font)) return 'A drop cap face is not a name.';
+    }
+    if (s.box !== undefined) {
+      const b = s.box;
+      if (!object(b)) return 'A text box frame is not a frame.';
+      if (b.fill !== undefined && b.fill !== null && !color(b.fill)) return 'A fill is not a color.';
+      if (b.opacity !== undefined && !number(b.opacity, 0, 1)) return 'An opacity is out of range.';
+      if (b.radius !== undefined && !number(b.radius, 0, 50)) return 'A corner radius is out of range.';
+      if (b.padding !== undefined && !number(b.padding, 0, 20)) return 'A padding is out of range.';
+      if (b.border !== undefined && b.border !== null && (!object(b.border) || !number(b.border.width, 0, 10) || !color(b.border.color))) return 'A border is not a border.';
+      if (b.shadow !== undefined && typeof b.shadow !== 'boolean') return 'shadow must be a boolean.';
+    }
+    if (s.effect !== undefined) {
+      const e = s.effect;
+      if (!object(e)) return 'A letter effect is not an effect.';
+      if (e.stroke !== undefined && e.stroke !== null && (!object(e.stroke) || !number(e.stroke.width, 0, 5) || !color(e.stroke.color))) return 'A letter outline is not an outline.';
+      if (e.shadow !== undefined && typeof e.shadow !== 'boolean') return 'A letter shadow must be a boolean.';
     }
   }
   return null;
