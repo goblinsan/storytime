@@ -78,6 +78,19 @@ describe('a work as an EPUB', () => {
     expect(opf).toContain('<itemref idref="chapter-1"/>');
     const nav = inflate(entries.find((e) => e.name === 'OEBPS/nav.xhtml'));
     expect(nav).toContain('<a href="chapter-2.xhtml">Two</a>');
+
+    // A cover the work designed becomes the book's cover, ahead of the first picture.
+    const coverPage = (await request(app).post(`/api/derivatives/surface/${story}/pages`).send({})).body.id;
+    await request(app).patch(`/api/derivatives/pages/${coverPage}`).send({ design: { preset: 'grid', format: 'cover', paper: 'white', gutter: 0, margin: 0, border: 0, showText: true, frames: {}, role: 'cover', texts: [] } });
+    const coverPanel = (await request(app).post(`/api/derivatives/pages/${coverPage}/panels`).send({})).body.id;
+    const other = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mNk+M/wn4EBCBgYGAAqAgMBjTzKmAAAAABJRU5ErkJggg==', 'base64');
+    expect((await request(app).post(`/api/media/upload?projectId=${projectId}&kind=panel&subjectType=panel&subjectId=${coverPanel}`).set('content-type', 'image/png').send(other)).status).toBe(201);
+    const again = await request(app).get(`/api/derivatives/surface/${story}/epub`).buffer().parse((r, cb) => {
+      const chunks = []; r.on('data', (c) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    const opf2 = inflate(entriesOf(again.body).find((e) => e.name === 'OEBPS/package.opf'));
+    const coverItem = opf2.split('\n').find((l) => l.includes('cover-image'));
+    expect(coverItem).not.toContain(image.replace('OEBPS/', ''));
   });
 
   it('is one chapter for a work with no parts, and 404 for no work', async () => {

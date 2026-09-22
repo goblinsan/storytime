@@ -77,8 +77,12 @@ export interface TextStyle {
   weight?: 'normal' | 'bold';
   italic?: boolean;
   lineHeight?: number;
-  /** A first letter set large, in its own face and color: a drop cap. */
-  dropCap?: { on: boolean; scale?: number; color?: string; font?: string };
+  /**
+   * A first letter set large, in its own face and color: a drop cap. With a
+   * picture, the picture stands in for the letter: an illuminated initial,
+   * drawn or uploaded, as tall as the cap would be.
+   */
+  dropCap?: { on: boolean; scale?: number; color?: string; font?: string; image?: string | null };
   /** The box the words sit in: no fill by default. */
   box?: {
     fill?: string | null; opacity?: number; radius?: number; padding?: number;
@@ -104,7 +108,9 @@ export interface PageDesign {
    * `spread`: two facing pages of a book, the fold down the middle: a
    * landscape letter sheet, which folded gives two half-letter pages.
    */
-  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread';
+  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread' | 'cover';
+  /** A cover: the page that opens the work, before its first chapter. */
+  role?: 'cover';
   /** `none`: no paper at all; the frame stands on the page it is read on. */
   paper: 'ivory' | 'white' | 'black' | 'none';
   gutter: number; margin: number; border: number; showText: boolean;
@@ -129,6 +135,7 @@ export const PAGE_FORMATS = {
   landscape: { label: 'Landscape · 3:2', ratio: 3 / 2 },
   picture: { label: "The picture's own shape", ratio: 2 / 3 },
   spread: { label: 'Storybook spread · two pages', ratio: 11 / 8.5 },
+  cover: { label: 'Cover · upright', ratio: 5.5 / 8.5 },
 };
 export const PAPERS = {
   ivory: 'Warm ivory', white: 'Clean white', black: 'Black ink', none: 'No paper',
@@ -148,6 +155,20 @@ export const PLATE_DESIGN: PageDesign = {
  * pages on white, no margin and no frame border, so a picture can run to
  * the edges, and across the fold.
  */
+/**
+ * A cover: one upright page, white, edge to edge, with a frame for its
+ * picture and the title set on it. The same page for every form.
+ */
+export const COVER_DESIGN: PageDesign = {
+  ...DEFAULT_DESIGN, preset: 'grid', format: 'cover', paper: 'white', margin: 0, border: 0, gutter: 0, role: 'cover', texts: [],
+};
+/** The title, set across the top of a new cover, to dress as the work wants. */
+export const coverTexts = (title: string): TextBox[] => [{
+  id: 'cover-title', x: 8, y: 8, width: 84, text: title,
+  style: { ...DEFAULT_TEXT_STYLE, size: 7, align: 'center', weight: 'bold', color: '#ffffff', effect: { stroke: null, shadow: true } },
+}];
+export const isCover = (design?: Partial<PageDesign> | null): boolean => design?.role === 'cover';
+
 export const BOOK_DESIGN: PageDesign = {
   ...DEFAULT_DESIGN, preset: 'spread-full', format: 'spread', paper: 'white', margin: 0, border: 0, gutter: 0, texts: [],
 };

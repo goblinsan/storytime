@@ -16,6 +16,9 @@ import NewRecord from '../components/NewRecord';
 import NewWork from '../components/NewWork';
 import RecordTitle from '../components/RecordTitle';
 import Proposal from '../components/Proposal';
+import PageCanvas from '../components/PageCanvas';
+import { COVER_DESIGN, coverTexts, designFor, isCover } from '../pageDesign';
+import { useNavigate } from 'react-router-dom';
 import { DeleteCanon } from '../components/DeleteRecord';
 import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
@@ -443,6 +446,29 @@ function Detail({
   };
   const drafts = depth.drafts ?? [];
   const [reordering, setReordering] = useState(false);
+  /**
+   * The cover: a page of the work's own, designed in the studio like any
+   * page, with a frame for its picture and the title set on it. A story
+   * shows it here and opens with it in print and in the book.
+   */
+  const navigate = useNavigate();
+  const own = useAsync((s) => editorialApi.listWorkPages(work.id, s), [work.id]);
+  const cover = (own.data?.pages ?? []).find((p) => isCover(p.design)) ?? null;
+  const coverArt = useAsync((s) => (cover ? editorialApi.listMedia(universeId, s) : Promise.resolve([])), [universeId, cover?.id]);
+  const coverDrawn = (panelId: string) => (coverArt.data ?? []).filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId);
+  const [makingCover, setMakingCover] = useState(false);
+  const makeCover = async () => {
+    setMakingCover(true);
+    try {
+      const added = await editorialApi.addWorkPage(work.id, '');
+      const frame = await editorialApi.addWorkPanel(added.id);
+      await editorialApi.updateWorkPage(added.id, { design: { ...COVER_DESIGN, frames: { [frame.id]: { x: 0, y: 0, width: 100, height: 100, imageX: 50, imageY: 50 } }, texts: coverTexts(work.title) } });
+      navigate(`${boardPath(universeId, work.id)}?plate=${encodeURIComponent(added.id)}`);
+    } catch (e) {
+      onSaid(`No cover made: ${e instanceof Error ? e.message : String(e)}`);
+      setMakingCover(false);
+    }
+  };
   /** One part moved from one place in the order to another; the rest keep their order. */
   const reorder = async (from: number, to: number) => {
     if (reordering || to < 0 || to >= parts.length) return;
@@ -691,6 +717,30 @@ function Detail({
           </>
         )}
       </p>
+
+      {/* The cover, for a work that is not itself a part. */}
+      {!isPart && (
+        <section className="editorial-cover">
+          {cover ? (
+            <Link className="editorial-cover__page" to={`${boardPath(universeId, work.id)}?plate=${encodeURIComponent(cover.id)}`} aria-label="Design the cover">
+              <PageCanvas page={cover} design={designFor(cover.design)} pictures={coverDrawn} miniature preview />
+            </Link>
+          ) : (
+            <div className="editorial-cover__none" aria-hidden="true" />
+          )}
+          <div className="editorial-cover__about">
+            <h3 className="editorial-section-title">Cover</h3>
+            <p className="editorial-rail__note">
+              {cover
+                ? 'Opens the work in print and in the book. Its picture and title are designed in the studio.'
+                : 'No cover yet. A cover is an upright page with a frame for its picture and the title set on it, designed in the studio.'}
+            </p>
+            {cover
+              ? <Link className="editorial-link" to={`${boardPath(universeId, work.id)}?plate=${encodeURIComponent(cover.id)}`}>Design the cover</Link>
+              : <button type="button" className="editorial-button editorial-button--secondary" disabled={makingCover} onClick={() => void makeCover()}>{makingCover ? 'Making…' : 'Make a cover'}</button>}
+          </div>
+        </section>
+      )}
 
       {/* What it adapts, and what has been made from it. */}
       {(depth.adaptedFrom || (depth.adaptations?.length ?? 0) > 0) && (

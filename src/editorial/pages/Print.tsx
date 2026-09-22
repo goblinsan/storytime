@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import ViewBar from '../components/ViewBar';
 import PageCanvas from '../components/PageCanvas';
-import { designFor, pageRatio } from '../pageDesign';
+import { designFor, isCover, pageRatio } from '../pageDesign';
 import { toParagraphs } from '../readerText';
 import { isPlated } from '../workFormats';
 import { readingOrder } from '../workTree';
@@ -85,9 +85,15 @@ export default function Print() {
     }))) : null),
     [settled, chapterIds.join(','), plated],
   );
+  // The story's own pages hold its cover, when it has designed one.
+  const own = useAsync(
+    (signal) => (wholeStory && order ? editorialApi.listWorkPages(order.story.id, signal) : Promise.resolve({ pages: [] })),
+    [wholeStory, order?.story.id],
+  );
+  const cover = (own.data?.pages ?? []).find((p) => isCover(p.design)) ?? null;
   const pictures = useAsync(
-    (signal) => (plated ? editorialApi.listMedia(universeId, signal) : Promise.resolve([])),
-    [universeId, plated],
+    (signal) => (plated || cover ? editorialApi.listMedia(universeId, signal) : Promise.resolve([])),
+    [universeId, plated, cover?.id],
   );
   const drawnFor = (panelId: string) => (pictures.data ?? [])
     .filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId);
@@ -150,8 +156,8 @@ export default function Print() {
 
   const sheets = useMemo<Sheet[] | null>(() => {
     if (!chapters.data || !heights || heights.for !== measureKey) return null;
-    return paginate(set, (key) => heights.of[key] ?? 0, { columns, innerHeight, titlePage: wholeStory });
-  }, [chapters.data, heights, measureKey, set, columns, innerHeight, wholeStory]);
+    return paginate(set, (key) => heights.of[key] ?? 0, { columns, innerHeight, titlePage: wholeStory, cover });
+  }, [chapters.data, heights, measureKey, set, columns, innerHeight, wholeStory, cover]);
 
   const [choosing, setChoosing] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -251,6 +257,20 @@ export default function Print() {
 
   /** One page's content: a sheet, or a booklet's leaf. */
   const face = (s: Sheet, n: number) => {
+    if (s.kind === 'cover') {
+      // The cover fills the page's height, at its own upright shape.
+      const design = designFor(s.page.design);
+      const ratio = pageRatio(design, artOf(s.page));
+      return (
+        <div className="editorial-print__face editorial-print__face--plate">
+          <div className="editorial-print__plate-room">
+            <figure className="editorial-print__plate editorial-print__plate--page" style={{ width: Math.min(innerWidth, innerHeight * ratio) }}>
+              <PageCanvas page={s.page} design={design} pictures={drawnFor} preview />
+            </figure>
+          </div>
+        </div>
+      );
+    }
     if (s.kind === 'title') {
       return (
         <div className="editorial-print__face editorial-print__face--title">

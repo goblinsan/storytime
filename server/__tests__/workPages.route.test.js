@@ -77,6 +77,19 @@ describe("a plate's design on paper", () => {
     await refused({ style: { color: 'url(javascript:alert(1))' } }, 'A color is not a color.');
     await refused({ style: { size: 40 } }, 'A type size is out of range.');
     await refused({ style: { dropCap: { on: 'yes' } } }, 'A drop cap is not a drop cap.');
+    await refused({ style: { dropCap: { on: true, image: 'https://elsewhere.example/x.png' } } }, 'An illustrated letter must be a kept picture.');
+    const cap = { ...text, style: { dropCap: { on: true, image: '/media-files/0123456789abcdef.png' } } };
+    expect((await request(app).patch(`/api/derivatives/pages/${page}`).send({ design: { ...design, texts: [cap] } })).status).toBe(200);
+  });
+
+  it('keeps a cover page, and refuses a role it does not know', async () => {
+    const work = (await request(app).post('/api/derivatives').send({ projectId: universeId, type: 'story', title: 'Covered' })).body.id;
+    const page = (await request(app).post(`/api/derivatives/surface/${work}/pages`).send({})).body.id;
+    const design = { preset: 'grid', format: 'cover', paper: 'white', gutter: 0, margin: 0, border: 0, showText: true, frames: {}, role: 'cover', texts: [] };
+    expect((await request(app).patch(`/api/derivatives/pages/${page}`).send({ design })).status).toBe(200);
+    expect((await request(app).get(`/api/derivatives/surface/${work}/pages`)).body.pages[0].design.role).toBe('cover');
+    const bad = await request(app).patch(`/api/derivatives/pages/${page}`).send({ design: { ...design, role: 'back' } });
+    expect(bad.body.error).toBe('Unknown page role.');
   });
 });
 

@@ -373,7 +373,10 @@ router.get('/surface/:id/epub', async (req, res) => {
     const kept = await readKept(name);
     return kept ? { name, bytes: kept.bytes, contentType: kept.contentType } : null;
   };
-  const { bytes, filename } = await buildEpub({ title: work.title, chapters }, pictureFor);
+  // The work's own cover, when it has designed one, is the book's cover.
+  const coverPage = (await readPages(db, work.id)).find((p) => p.design?.role === 'cover');
+  const cover = coverPage?.panels?.[0] ? await pictureFor(coverPage.panels[0].id) : null;
+  const { bytes, filename } = await buildEpub({ title: work.title, chapters, cover }, pictureFor);
   res.setHeader('Content-Type', 'application/epub+zip');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   return res.send(bytes);

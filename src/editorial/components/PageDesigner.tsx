@@ -5,12 +5,15 @@ import {
   PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle,
 } from '../pageDesign';
 import { ensureFont } from '../fonts';
+import { mediaUrl } from '../mediaUrl';
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
 export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport,
-  plated = false, book = false, paragraphs = 0, onPlace, openOn = null,
+  plated = false, book = false, paragraphs = 0, onPlace, openOn = null, universeId = '',
 }: {
+  /** The universe, for keeping a picture that stands in for a first letter. */
+  universeId?: string;
   /** A frame to open on, when the studio was sent here for it. */
   openOn?: string | null;
   /** A storybook: its pages are spreads, and carry boxes of words of their own. */
@@ -260,6 +263,18 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     setTexts([...texts, box]);
     selectText(box.id);
   };
+  const capPicker = useRef<HTMLInputElement>(null);
+  const [keepingCap, setKeepingCap] = useState(false);
+  /** A picture for the first letter: kept like any picture, then named in the cap. */
+  const keepCap = async (files: File[]) => {
+    if (!textBox || files.length !== 1 || !universeId) return;
+    setKeepingCap(true);
+    try {
+      const kept = await editorialApi.uploadPicture(universeId, files[0], null, 'reference');
+      setStyle({ dropCap: { ...cap, on: true, image: kept.url } });
+    } catch (e) { setMessage(`Could not keep that picture: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setKeepingCap(false); }
+  };
   const removeText = () => {
     if (!textBox) return;
     setTexts(texts.filter((t) => t.id !== textBox.id));
@@ -420,6 +435,11 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
                 <Range label="How large" value={cap.scale ?? 3} min={1.5} max={8} step={0.25} unit="× the type" onChange={(scale) => setStyle({ dropCap: { ...cap, scale } })} />
                 <label className="page-designer__field page-designer__swatch">Its color<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cap.color ?? '') ? cap.color : (/^#[0-9a-fA-F]{6}$/.test(style.color) ? style.color : '#24221f')} onChange={(e) => setStyle({ dropCap: { ...cap, color: e.target.value } })} /><button type="button" className="editorial-link" onClick={() => setStyle({ dropCap: { ...cap, color: '' } })}>same as the words</button></label>
                 <label className="page-designer__field">Its face<input type="text" className="editorial-field__input" value={cap.font ?? ''} placeholder="same as the words, or a Google Font" onChange={(e) => setStyle({ dropCap: { ...cap, font: e.target.value } })} onBlur={(e) => ensureFont(e.target.value)} /></label>
+                <p className="page-designer__quiet">Or an illustrated letter: a picture of the letter itself, drawn or uploaded, stands in for it at the same size.</p>
+                {cap.image
+                  ? <div className="page-designer__swatch"><img className="page-designer__cap-preview" src={mediaUrl(cap.image)} alt="" /><button type="button" className="editorial-link" onClick={() => setStyle({ dropCap: { ...cap, image: null } })}>Remove the picture</button></div>
+                  : <button type="button" className="editorial-button editorial-button--secondary" disabled={keepingCap || !universeId} onClick={() => capPicker.current?.click()}>{keepingCap ? 'Keeping…' : 'Choose a picture for the letter'}</button>}
+                <input ref={capPicker} type="file" accept="image/*" hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void keepCap(files); }} />
               </>}
             </div>
             <div className="page-designer__section"><h3>The box</h3>

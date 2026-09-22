@@ -113,7 +113,13 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
             if (!movableText) return;
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectText?.(box.id); } else onTextBoxKeyDown?.(e, box.id, false);
           }}>
-          {box.text.split(/\n+/).map((line, i) => <p key={i}>{line}</p>)}
+          {box.text.split(/\n+/).map((line, i) => (
+            // The illustrated letter stands in for the first letter, which
+            // stays in the picture's name for anyone reading with ears.
+            i === 0 && box.style.dropCap?.on && box.style.dropCap.image && line
+              ? <p key={i}><img className="page-canvas__cap" src={mediaUrl(box.style.dropCap.image)} alt={line[0]} draggable={false} />{line.slice(1)}</p>
+              : <p key={i}>{line}</p>
+          ))}
           {movableText && <button type="button" className="editorial-button page-canvas__textbox-resize"
             aria-label="Resize the words' box" title="Drag to size the box"
             onPointerDown={(e) => onTextBoxPointerDown?.(e, box.id, true)}

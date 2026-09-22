@@ -7,6 +7,7 @@ import { toParagraphs } from '../readerText';
 const page = (id: string, afterParagraph: number | null): WorkPage => ({ id, pageNumber: 1, note: '', afterParagraph, panels: [] });
 const shape = (sheets: Sheet[]) => sheets.map((s) => (
   s.kind === 'title' ? 'title'
+    : s.kind === 'cover' ? `cover:${s.page.id}`
     : s.kind === 'plate' ? `plate:${s.page.id}${s.withTitle ? '+title' : ''}`
       : `${s.withTitle ? 'title ' : ''}${s.bands.map((b) => (b.kind === 'span'
         ? `[[${(b.item as { page: WorkPage }).page.id}]]`
@@ -58,6 +59,11 @@ describe('paginate', () => {
   it('puts a paragraph taller than a column in anyway', () => {
     const sheets = paginate(chapter(printBlocks(six.slice(0, 2), [], modes({}))), () => 100, { columns: 2, innerHeight: 30, titlePage: false });
     expect(shape(sheets)).toEqual(['title ¶0 | ¶1']);
+  });
+
+  it('a cover opens the print, before the title page', () => {
+    const sheets = paginate(chapter(printBlocks(six.slice(0, 1), [], modes({}))), heights, { columns: 1, innerHeight: 30, titlePage: true, cover: page('c', null) });
+    expect(shape(sheets)).toEqual(['cover:c', 'title', 'title ¶0']);
   });
 
   it('a chapter with no prose is a sheet with its title', () => {

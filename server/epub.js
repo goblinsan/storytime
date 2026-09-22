@@ -70,7 +70,9 @@ ${body}
 `,
     });
   }
-  const cover = images.size ? [...images.values()][0] : null;
+  // The cover the work designed, else the first picture in the book.
+  if (story.cover && !images.has(story.cover.name)) images.set(story.cover.name, story.cover);
+  const cover = story.cover ? images.get(story.cover.name) : images.size ? [...images.values()][0] : null;
   const titlePage = `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">

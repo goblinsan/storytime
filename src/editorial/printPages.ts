@@ -19,6 +19,7 @@ export type Band =
 
 export type Sheet =
   | { kind: 'title' }
+  | { kind: 'cover'; page: WorkPage }
   | { kind: 'plate'; chapter: string; page: WorkPage; withTitle: boolean }
   | { kind: 'columns'; chapter: string; withTitle: boolean; bands: Band[] };
 
@@ -64,9 +65,11 @@ function balanced(items: PrintItem[], heights: number[], columns: number): Print
 }
 
 export function paginate(chapters: ChapterToSet[], heightOf: (key: string) => number, {
-  columns, innerHeight, titlePage,
-}: { columns: number; innerHeight: number; titlePage: boolean }): Sheet[] {
+  columns, innerHeight, titlePage, cover = null,
+}: { columns: number; innerHeight: number; titlePage: boolean; cover?: WorkPage | null }): Sheet[] {
   const sheets: Sheet[] = [];
+  // The cover opens the print, before the title page.
+  if (cover) sheets.push({ kind: 'cover', page: cover });
   if (titlePage) sheets.push({ kind: 'title' });
   for (const chapter of chapters) {
     // The title goes on the chapter's first sheet, whatever that sheet holds.

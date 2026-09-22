@@ -11,7 +11,7 @@ import DeleteRecord from '../components/DeleteRecord';
 import ViewBar from '../components/ViewBar';
 import { readingOrder } from '../workTree';
 import { validatePanelFile } from '../panelImport';
-import { designFor } from '../pageDesign';
+import { COVER_DESIGN, coverTexts, designFor, isCover } from '../pageDesign';
 import Proposal from '../components/Proposal';
 import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { toParagraphs } from '../readerText';
@@ -103,7 +103,10 @@ export default function Board() {
    * is placed into the passage count of the prose beside it.
    */
   const paragraphs = plated ? toParagraphs(work.data?.content ?? '').length : 0;
-  const leaf = book ? 'spread' : plated ? 'plate' : 'page';
+  // Opened on a work that has parts (a story, a novel, a book) rather than
+  // on one of them: its own pages are its cover.
+  const root = Boolean(order && order.at === -1 && order.pages.length > 0);
+  const leaf = root ? 'cover' : book ? 'spread' : plated ? 'plate' : 'page';
   const mark = plated ? 'illustration' : 'panel';
   // What has been asked of the part as a whole: where its plates fall.
   const forWork = (asked.data ?? [])
@@ -196,14 +199,23 @@ export default function Board() {
           className="editorial-button editorial-button--secondary"
           disabled={busy}
           onClick={() => { if (leaveDesign()) void run(async () => {
+            if (root) {
+              // A cover: one upright page with a frame for its picture and the
+              // title set across the top, to dress as the work wants.
+              const added = await editorialApi.addWorkPage(workId, '');
+              const frame = await editorialApi.addWorkPanel(added.id);
+              await editorialApi.updateWorkPage(added.id, { design: { ...COVER_DESIGN, frames: { [frame.id]: { x: 0, y: 0, width: 100, height: 100, imageX: 50, imageY: 50 } }, texts: coverTexts(work.data?.title ?? '') } });
+              setActiveId(added.id);
+              return;
+            }
             // A new plate falls at the end of the prose until it is placed.
             const added = await editorialApi.addWorkPage(workId, '', plated ? paragraphs : undefined);
             if (plated) await editorialApi.addWorkPanel(added.id);
             setActiveId(added.id);
-          }, `A ${leaf} added at the end.`); }}
+          }, root ? 'A cover added. Drop its picture into the frame and dress the title.' : `A ${leaf} added at the end.`); }}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-          {book ? ' New spread' : plated ? ' New plate' : ' New page'}
+          {root ? ' New cover' : book ? ' New spread' : plated ? ' New plate' : ' New page'}
         </button>
       </ViewBar>
 
@@ -273,7 +285,7 @@ export default function Board() {
               aria-label={`Go to ${leaf} ${page.pageNumber}`} aria-current={activePage?.id === page.id ? 'page' : undefined}
               onClick={() => { if (page.id !== activePage?.id && leaveDesign()) { setActiveId(page.id); setEditing(null); } }}>
               <PageCanvas page={page} design={designFor(page.design, { plated, book })} pictures={drawnFor} miniature preview />
-              <span>{book ? 'Spread' : plated ? 'Plate' : 'Page'} {String(page.pageNumber).padStart(2, '0')}<small>{plated
+              <span>{isCover(page.design) ? 'Cover' : book ? 'Spread' : plated ? 'Plate' : 'Page'} {String(page.pageNumber).padStart(2, '0')}<small>{isCover(page.design) ? 'opens the work' : plated
                 ? page.afterParagraph == null ? 'unplaced' : `after ${page.afterParagraph}`
                 : `${page.panels.length} panels`}</small></span>
             </button>
@@ -314,7 +326,7 @@ export default function Board() {
           </div>
           {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
             page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
-            plated={plated} book={book} paragraphs={paragraphs}
+            plated={plated} book={book || isCover(activePage.design)} paragraphs={paragraphs} universeId={universeId}
             openOn={wanted === activePage.id ? activePage.panels[0]?.id ?? null : null}
             onPlace={(at) => void run(
               () => editorialApi.updateWorkPage(activePage.id, { afterParagraph: at }),

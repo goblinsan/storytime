@@ -11,6 +11,17 @@ describe('a storybook spread', () => {
   });
 });
 
+describe('a cover', () => {
+  it('is an upright white page with the title set on it', async () => {
+    const { COVER_DESIGN, coverTexts, isCover, PAGE_FORMATS } = await import('../pageDesign');
+    expect(COVER_DESIGN).toMatchObject({ format: 'cover', role: 'cover', paper: 'white', margin: 0 });
+    expect(PAGE_FORMATS.cover.ratio).toBeCloseTo(5.5 / 8.5);
+    expect(coverTexts('The Lantern')[0]).toMatchObject({ text: 'The Lantern', style: { align: 'center', weight: 'bold' } });
+    expect(isCover({ role: 'cover' })).toBe(true);
+    expect(isCover({})).toBe(false);
+  });
+});
+
 describe('a text box', () => {
   const box: TextBox = {
     id: 't1', x: 10, y: 20, width: 40, text: 'Once upon a time',

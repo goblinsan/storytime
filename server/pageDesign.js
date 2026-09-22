@@ -8,7 +8,9 @@ export function validatePageDesign(design) {
   // 'picture' is the picture's own shape; 'none' is no paper at all: both for
   // a plate in an illustrated work, which is one picture rather than a page.
   // 'spread' is two facing pages of a storybook, the fold down the middle.
-  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread'].includes(design.format)) return 'Unknown page format.';
+  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread', 'cover'].includes(design.format)) return 'Unknown page format.';
+  // A cover is the page that opens the work.
+  if (design.role !== undefined && design.role !== 'cover') return 'Unknown page role.';
   if (!['ivory', 'white', 'black', 'none'].includes(design.paper)) return 'Unknown paper color.';
   // Where the plate goes on paper, chosen in the print preview; absent means the print's choice.
   if (design.print !== undefined && !['page', 'column', 'text'].includes(design.print)) return 'Unknown place on paper.';
@@ -75,6 +77,8 @@ function validateTexts(texts, object, number) {
       if (c.scale !== undefined && !number(c.scale, 1, 8)) return 'A drop cap is out of range.';
       if (c.color !== undefined && !color(c.color)) return 'A drop cap color is not a color.';
       if (c.font !== undefined && !family(c.font)) return 'A drop cap face is not a name.';
+      // A picture standing in for the letter: only a kept picture of ours.
+      if (c.image !== undefined && c.image !== null && !(typeof c.image === 'string' && /^\/media-files\/[0-9a-f]{16}\.(png|jpg|webp|gif)$/.test(c.image))) return 'An illustrated letter must be a kept picture.';
     }
     if (s.box !== undefined) {
       const b = s.box;
