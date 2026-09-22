@@ -7,11 +7,9 @@ import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import PageCanvas from './PageCanvas';
 import { designFor, isCover, pageRatio } from '../pageDesign';
-import { bookLeaves, facing, openingOf, type Leaf } from '../printBook';
+import { bookLeaves, facing, halfStyle, LEAF_RATIO, openingOf, type Leaf } from '../printBook';
 import { boardPath } from '../paths';
 import type { ReadingOrder } from '../workTree';
-
-const LEAF_RATIO = 5.5 / 8.5;
 
 /**
  * A picture book read as a book: its pages facing each other, two at a
@@ -80,7 +78,7 @@ export default function BookReader({ universeId, workId, order, drawnFor }: {
     return (
       <div key={key} className="editorial-book__leaf">
         {l.half
-          ? <div className="editorial-book__half" style={{ left: l.half === 'right' ? '-100%' : 0 }}>{canvas}</div>
+          ? <div className="editorial-book__half" style={halfStyle(ratio, l.half, 100)}>{canvas}</div>
           : <div className="editorial-book__fit" style={{ width: `${Math.min(100, (ratio / LEAF_RATIO) * 100)}%` }}>{canvas}</div>}
       </div>
     );

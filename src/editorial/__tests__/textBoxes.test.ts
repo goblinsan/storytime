@@ -139,3 +139,38 @@ describe('words taken from the work', () => {
     expect(newTextBox('right', 'Given words').text).toBe('Given words');
   });
 });
+
+describe('the page shaped by its picture', () => {
+  it('keeps the spread its width and gives it the picture\'s height at the width asked', async () => {
+    const { pageToPicture, pageRatio, BOOK_DESIGN } = await import('../pageDesign');
+    const design = { ...BOOK_DESIGN, frames: {} };
+    // A picture 4:5, run across half the spread: 5.5 in wide, so 6.875 in tall.
+    const half = pageToPicture(design, 'f', { width: 800, height: 1000 }, { width: 50, side: 'left' });
+    expect(half?.size).toEqual({ width: 11, height: 6.88 });
+    expect(half?.frames?.f).toMatchObject({ x: 0, y: 0, width: 50, height: 100, fit: 'cover' });
+    expect(pageRatio({ format: 'spread', size: half!.size })).toBeCloseTo(11 / 6.88);
+    // Across 60% from the right edge: past the fold, the words' page narrower.
+    const more = pageToPicture(design, 'f', { width: 800, height: 1000 }, { width: 60, side: 'right' });
+    expect(more?.frames?.f).toMatchObject({ x: 40, width: 60 });
+    expect(more?.size?.height).toBeCloseTo(8.25);
+    // A single page is 5.5 in wide.
+    expect(pageToPicture({ ...design, format: 'page' }, 'f', { width: 1, height: 1 }, { width: 100, side: 'center' })?.size).toEqual({ width: 5.5, height: 5.5 });
+    // A comic page is not sized this way, and a picture with no size cannot size anything.
+    expect(pageToPicture({ ...design, format: 'comic' }, 'f', { width: 1, height: 1 }, { width: 50, side: 'left' })).toBeNull();
+    expect(pageToPicture(design, 'f', {}, { width: 50, side: 'left' })).toBeNull();
+    // A spread's standard shape is untouched by a size it does not have.
+    expect(pageRatio({ format: 'spread' })).toBeCloseTo(11 / 8.5);
+  });
+
+  it('centers a spread of its own height across two leaves', async () => {
+    const { halfStyle } = await import('../printBook');
+    // The standard spread: twice the leaf, the right leaf starting a leaf in.
+    expect(halfStyle(11 / 8.5, 'left', 100)).toEqual({ width: '200%', left: '0%' });
+    expect(halfStyle(11 / 8.5, 'right', 100)).toEqual({ width: '200%', left: '-100%' });
+    // A spread taller than two leaves is narrowed to fit, and centered.
+    const tall = halfStyle(11 / 17, 'left', 100);
+    expect(parseFloat(tall.width)).toBeCloseTo(100);
+    expect(parseFloat(tall.left)).toBeCloseTo(50);
+    expect(parseFloat(halfStyle(11 / 17, 'right', 100).left)).toBeCloseTo(-50);
+  });
+});

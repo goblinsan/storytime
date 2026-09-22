@@ -292,11 +292,38 @@ export const fontsOf = (texts: TextBox[] = []): string[] => [...new Set(texts.fl
  * own when the format is the picture's shape and the picture's size is
  * known. A picture whose size was never recorded falls back to a comic page.
  */
+/** The formats whose size is theirs to set: a custom page, and a spread or single page sized to its picture. */
+const SIZED: ReadonlyArray<PageDesign['format']> = ['custom', 'spread', 'page'];
 export const pageRatio = (design: Pick<PageDesign, 'format' | 'size'>, art?: { width?: number | null; height?: number | null } | null): number => (
   design.format === 'picture' && art?.width && art?.height ? art.width / art.height
-    : design.format === 'custom' && design.size?.width && design.size?.height ? design.size.width / design.size.height
+    : SIZED.includes(design.format) && design.size?.width && design.size?.height ? design.size.width / design.size.height
       : PAGE_FORMATS[design.format].ratio
 );
+
+/** A spread's or single page's width on paper, in inches; the height is what varies. */
+export const PAGE_WIDTHS: Partial<Record<PageDesign['format'], number>> = { spread: 11, page: 5.5 };
+
+/**
+ * The page shaped by its picture rather than the picture by the page: the
+ * picture runs this wide across the page, from this side, and the page's
+ * height becomes the picture's at that width, so the picture runs from
+ * the top edge to the bottom with nothing bare above or below it. A
+ * spread keeps its two pages; the picture may cross the fold or not.
+ */
+export function pageToPicture(
+  design: PageDesign, frameId: string, art: { width?: number | null; height?: number | null },
+  { width, side }: { width: number; side: 'left' | 'right' | 'center' },
+): Partial<PageDesign> | null {
+  const across = PAGE_WIDTHS[design.format];
+  if (!across || !art.width || !art.height) return null;
+  const share = clamp(width, 10, 100);
+  const height = (across * share / 100) / (art.width / art.height);
+  const x = side === 'left' ? 0 : side === 'right' ? 100 - share : (100 - share) / 2;
+  return {
+    size: { width: across, height: Math.round(height * 100) / 100 },
+    frames: { ...design.frames, [frameId]: { x, y: 0, width: share, height: 100, fit: 'cover', imageScale: IMAGE_SCALE.default, imageX: 50, imageY: 50 } },
+  };
+}
 
 /**
  * The frame sized to its picture's own proportions: the width kept and the

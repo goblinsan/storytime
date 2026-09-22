@@ -37,3 +37,18 @@ export function facing(count: number): Array<[number, number]> {
 
 /** Which opening of the book a leaf is on: leaf one opens alone, two and three together. */
 export const openingOf = (leaf: number): number => Math.floor(leaf / 2);
+
+/** One leaf of a picture book: half a landscape letter sheet, upright. */
+export const LEAF_RATIO = 5.5 / 8.5;
+
+/**
+ * A spread's half on a leaf: the spread at twice the leaf's width when it
+ * is the shape of two leaves, narrower when it is taller than that, and
+ * centered across the two leaves, so the left leaf shows its left half and
+ * the right leaf the rest.
+ */
+export const halfStyle = (ratio: number, half: 'left' | 'right', leaf: number) => {
+  const width = 2 * leaf * Math.min(1, ratio / (2 * LEAF_RATIO));
+  const left = half === 'left' ? leaf - width / 2 : -width / 2;
+  return { width: `${width}%`, left: `${left}%` };
+};

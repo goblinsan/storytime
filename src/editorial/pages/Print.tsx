@@ -19,7 +19,7 @@ import {
 } from '../printLayout';
 import { itemKey, paginate, titleKey, type Band, type Sheet } from '../printPages';
 import { impose } from '../printBooklet';
-import { bookLeaves, facing, type Leaf } from '../printBook';
+import { bookLeaves, facing, halfStyle, type Leaf } from '../printBook';
 
 const STORED = 'reader.print';
 const stored = (): PrintOptions => {
@@ -356,7 +356,7 @@ export default function Print() {
     return (
       <div className="editorial-print__page-leaf" style={{ width: LEAF.width, height: LEAF.height }}>
         {l.half
-          ? <div className="editorial-print__page-half" style={{ width: LEAF.width * 2, left: l.half === 'right' ? -LEAF.width : 0 }}>{canvas}</div>
+          ? <div className="editorial-print__page-half" style={(() => { const h = halfStyle(ratio, l.half, 100); return { width: `${parseFloat(h.width) / 100 * LEAF.width}px`, left: `${parseFloat(h.left) / 100 * LEAF.width}px` }; })()}>{canvas}</div>
           : <div className="editorial-print__page-fit" style={{ width: Math.min(LEAF.width, LEAF.height * ratio) }}>{canvas}</div>}
       </div>
     );
