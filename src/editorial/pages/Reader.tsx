@@ -14,6 +14,7 @@ import PageCanvas from '../components/PageCanvas';
 import Proposal from '../components/Proposal';
 import ViewBar from '../components/ViewBar';
 import Marked from '../components/Marked';
+import BookReader from '../components/BookReader';
 import DeleteRecord from '../components/DeleteRecord';
 import { mediaUrl } from '../mediaUrl';
 import { designFor, isCover, pageRatio } from '../pageDesign';
@@ -57,6 +58,9 @@ export default function Reader() {
       && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
   const [size, setSize] = useState(() => Number(read('reader.size', '17')) || 17);
+  // A picture book can be read as a book, its pages turned two at a time;
+  // the prose is the default, so the choice is remembered once made.
+  const [turning, setTurning] = useState(() => read('reader.book', 'prose') === 'pages');
   const [panelOpen, setPanelOpen] = useState(false);
   const [progress, setProgress] = useState(0);
   const [copied, setCopied] = useState<number | null>(null);
@@ -404,6 +408,17 @@ export default function Reader() {
                 : `${writing.length} being written`}
             </a>
           )}
+          {book && order && (
+            <button
+              type="button"
+              className="editorial-button editorial-button--toggle"
+              aria-pressed={turning}
+              title={turning ? 'Back to the words as prose' : 'Read it as a book: its pages facing, turned two at a time'}
+              onClick={() => { const next = !turning; setTurning(next); store('reader.book', next ? 'pages' : 'prose'); }}
+            >
+              {turning ? 'The prose' : 'Turn the pages'}
+            </button>
+          )}
           <button
             type="button"
             className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
@@ -464,7 +479,7 @@ export default function Reader() {
         )}
 
         <div className="editorial-reader__viewport" ref={viewportRef}>
-          <article
+          {book && order && turning ? <BookReader universeId={universeId} workId={workId} order={order} drawnFor={drawnFor} /> : <article
             className="editorial-reader__prose"
             style={{ ['--reader-font-size' as string]: `${size}px` }}
             ref={proseRef}
@@ -649,7 +664,7 @@ export default function Reader() {
                 ) : null}
               </nav>
             )}
-          </article>
+          </article>}
 
           {passage && offerAt && !asking && (
             <div

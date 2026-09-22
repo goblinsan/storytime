@@ -31,3 +31,11 @@ describe('a picture book on paper', () => {
     expect(facing(15).slice(1)).toHaveLength(7);
   });
 });
+
+describe('turning to a leaf', () => {
+  it('opens the book where that leaf is', async () => {
+    const { openingOf } = await import('../printBook');
+    expect([1, 2, 3, 4, 5].map(openingOf)).toEqual([0, 1, 1, 2, 2]);
+    expect(facing(5)[openingOf(4)]).toEqual([4, 5]);
+  });
+});

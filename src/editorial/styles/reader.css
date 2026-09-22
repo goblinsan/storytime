@@ -920,6 +920,20 @@
    parchment or dark is about the type, not about the picture. */
 /* The cover, before the first chapter's title: the book, opened. */
 .editorial-reader__cover { margin-top: 0; margin-bottom: var(--editorial-space-10, 2.5rem); }
+/* A picture book open on the screen: two leaves facing, the spread as wide
+   as the viewport allows and never taller than the room below the header;
+   a spread's half is the spread at twice the leaf's width, seen from one
+   edge; a page of another shape sits centered on its leaf. */
+.editorial-reader .editorial-book { display: flex; flex-direction: column; align-items: center; gap: var(--editorial-space-4); padding: var(--editorial-space-4) var(--editorial-space-4) var(--editorial-space-8); }
+.editorial-reader .editorial-book__spread { display: flex; width: min(100%, calc((100vh - 12rem) * 11 / 8.5)); aspect-ratio: 11 / 8.5; box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020; }
+.editorial-reader .editorial-book__leaf { position: relative; width: 50%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #fff; }
+.editorial-reader .editorial-book__leaf--blank { background: var(--editorial-surface, #f4f1ea); }
+.editorial-reader .editorial-book__leaf + .editorial-book__leaf { border-left: 1px solid #00000014; }
+.editorial-reader .editorial-book__half { position: absolute; top: 0; width: 200%; }
+.editorial-reader .editorial-book__fit { flex: none; }
+.editorial-reader .editorial-book__leaf .page-canvas { box-shadow: none; }
+.editorial-reader .editorial-book__nav { display: flex; align-items: center; gap: var(--editorial-space-4); }
+.editorial-reader .editorial-book__caption { margin: 0; font-size: var(--editorial-font-size-sm); opacity: 0.8; text-align: center; }
 .editorial-reader__plate {
   margin: var(--editorial-space-7, 2rem) auto;
   /* As tall as 39rem at most, so a portrait plate is 26rem wide and a wide
@@ -1059,7 +1073,7 @@
 }
 .editorial-print__page-leaf--blank { background: #fff; }
 .editorial-print__page-leaf + .editorial-print__page-leaf { border-left: 1px dashed #d6d3cd; }
-.editorial-print__page-half { flex: none; }
+.editorial-print__page-half { position: absolute; top: 0; }
 .editorial-print__page-fit { flex: none; }
 .editorial-print__page-leaf .page-canvas { box-shadow: none; }
 .editorial-print__side {

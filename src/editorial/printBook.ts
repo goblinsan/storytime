@@ -34,3 +34,6 @@ export function facing(count: number): Array<[number, number]> {
   for (let left = 0; left <= count; left += 2) out.push([left, left + 1 <= count ? left + 1 : 0]);
   return out;
 }
+
+/** Which opening of the book a leaf is on: leaf one opens alone, two and three together. */
+export const openingOf = (leaf: number): number => Math.floor(leaf / 2);

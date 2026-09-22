@@ -356,7 +356,7 @@ export default function Print() {
     return (
       <div className="editorial-print__page-leaf" style={{ width: LEAF.width, height: LEAF.height }}>
         {l.half
-          ? <div className="editorial-print__page-half" style={{ width: LEAF.width * 2, transform: l.half === 'right' ? `translateX(${-LEAF.width}px)` : undefined }}>{canvas}</div>
+          ? <div className="editorial-print__page-half" style={{ width: LEAF.width * 2, left: l.half === 'right' ? -LEAF.width : 0 }}>{canvas}</div>
           : <div className="editorial-print__page-fit" style={{ width: Math.min(LEAF.width, LEAF.height * ratio) }}>{canvas}</div>}
       </div>
     );
