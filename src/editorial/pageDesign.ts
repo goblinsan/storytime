@@ -213,10 +213,27 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
 
 let textBoxes = 0;
 /** A new box of words, on the right-hand page unless asked for the left, with some words to replace. */
-export const newTextBox = (page: 'left' | 'right' = 'right'): TextBox => ({
+export const newTextBox = (page: 'left' | 'right' = 'right', text = 'Once upon a time…'): TextBox => ({
   id: `text-${Date.now().toString(36)}-${(textBoxes += 1)}`,
-  x: page === 'left' ? 8 : 56, y: 12, width: 36, text: 'Once upon a time…', style: { ...DEFAULT_TEXT_STYLE },
+  x: page === 'left' ? 8 : 56, y: 12, width: 36, text, style: { ...DEFAULT_TEXT_STYLE },
 });
+
+/**
+ * A spread made for words that already exist: the picture fills one page and
+ * the words sit on the other, as a box the studio can then dress and move.
+ */
+export const wordsSpread = (text: string, words: 'left' | 'right' = 'right'): PageDesign => ({
+  ...BOOK_DESIGN, preset: words === 'right' ? 'spread-left' : 'spread-right', frames: {}, texts: [newTextBox(words, text)],
+});
+
+/** The first few words of a passage, enough to know it in a list. */
+export const excerpt = (text: string, length = 40): string => {
+  const plain = text.replace(/\*\*|\*|_/g, '').replace(/\s+/g, ' ').trim();
+  if (plain.length <= length) return plain;
+  const cut = plain.slice(0, length);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > length / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+};
 
 const quoted = (family: string) => (/[^a-zA-Z0-9-]/.test(family) ? `"${family}"` : family);
 const withFallback = (family?: string) => (family ? `${quoted(family)}, ` : '') + 'Charter, Georgia, serif';

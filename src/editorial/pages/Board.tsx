@@ -11,7 +11,7 @@ import DeleteRecord from '../components/DeleteRecord';
 import ViewBar from '../components/ViewBar';
 import { readingOrder } from '../workTree';
 import { validatePanelFile } from '../panelImport';
-import { COVER_DESIGN, coverTexts, designFor, isCover } from '../pageDesign';
+import { COVER_DESIGN, coverTexts, designFor, isCover, wordsSpread } from '../pageDesign';
 import Proposal from '../components/Proposal';
 import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { toParagraphs } from '../readerText';
@@ -103,6 +103,8 @@ export default function Board() {
    * is placed into the passage count of the prose beside it.
    */
   const paragraphs = plated ? toParagraphs(work.data?.content ?? '').length : 0;
+  // A storybook's words, for its spreads to carry.
+  const prose = book ? toParagraphs(work.data?.content ?? '').map((p) => p.text) : [];
   // Opened on a work that has parts (a story, a novel, a book) rather than
   // on one of them: its own pages are its cover.
   const root = Boolean(order && order.at === -1 && order.pages.length > 0);
@@ -121,12 +123,32 @@ export default function Board() {
   const drawnFor = (panelId: string) => (media.data ?? [])
     .filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId);
 
-  const run = async (what: () => Promise<unknown>, done: string) => {
+  /** A spread on a part, the picture on the left page and these words on the right. */
+  const spreadOfWords = async (onWork: string, text: string) => {
+    const added = await editorialApi.addWorkPage(onWork, '');
+    await editorialApi.addWorkPanel(added.id);
+    await editorialApi.updateWorkPage(added.id, { design: wordsSpread(text) });
+    return added;
+  };
+  // The parts of a storybook opened on the story itself, which its spreads
+  // are made on: one spread for each part that has words and no spread yet.
+  const partsWithoutSpreads = async () => {
+    const parts: { id: string; title: string; text: string }[] = [];
+    for (const part of order?.pages ?? []) {
+      if (!part.words) continue;
+      const had = await editorialApi.listWorkPages(part.id);
+      if (had.pages.length) continue;
+      const full = await editorialApi.getWork(part.id);
+      parts.push({ id: part.id, title: part.title, text: toParagraphs(full.content ?? '').map((p) => p.text).join('\n\n') });
+    }
+    return parts;
+  };
+  const run = async <T,>(what: () => Promise<T>, done: string | ((result: T) => string)) => {
     setBusy(true);
     setSaid(null);
     try {
-      await what();
-      setSaid(done);
+      const result = await what();
+      setSaid(typeof done === 'function' ? done(result) : done);
       board.retry();
     } catch (e) {
       setSaid(e instanceof Error ? e.message : String(e));
@@ -317,6 +339,21 @@ export default function Board() {
               if (plated) await editorialApi.addWorkPanel(added.id);
               setActiveId(added.id);
             }, `New ${leaf} added.`); }}>{book ? '+ Add spread' : plated ? '+ Add plate' : '+ Add page'}</button>
+          {book && !root && prose.length > 0 && <button type="button" className="editorial-button editorial-button--secondary" disabled={busy}
+            title="One spread for each passage of this part, its words on the right page and room for a picture on the left"
+            onClick={() => { if (leaveDesign() && window.confirm(`Make ${prose.length} ${prose.length === 1 ? 'spread' : 'spreads'}, one for each passage of the words?`)) void run(async () => {
+              let last: { id: string } | null = null;
+              for (const text of prose) last = await spreadOfWords(workId, text);
+              if (last) setActiveId(last.id);
+            }, `${prose.length} ${prose.length === 1 ? 'spread' : 'spreads'} made from the words. Drop a picture into each.`); }}>+ A spread for each passage</button>}
+          {book && root && (order?.pages.length ?? 0) > 0 && <button type="button" className="editorial-button editorial-button--secondary" disabled={busy}
+            title="One spread on each part of the story that has words and no spread yet, its words on the right page and room for a picture on the left"
+            onClick={() => { if (leaveDesign()) void run(async () => {
+              const parts = await partsWithoutSpreads();
+              if (!parts.length) throw new Error('Every part with words has a spread already.');
+              for (const part of parts) await spreadOfWords(part.id, part.text);
+              return parts;
+            }, (parts) => `${parts.length} ${parts.length === 1 ? 'spread' : 'spreads'} made: ${parts.map((p) => p.title).join(', ')}. Open each part in the studio to drop its picture in.`); }}>+ A spread for each part</button>}
         </nav>
         <main className="page-studio__main">
           <div className="page-studio__view-tabs">
@@ -326,7 +363,7 @@ export default function Board() {
           </div>
           {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
             page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
-            plated={plated} book={book || isCover(activePage.design)} paragraphs={paragraphs} universeId={universeId}
+            plated={plated} book={book || isCover(activePage.design)} paragraphs={paragraphs} universeId={universeId} prose={prose}
             onShapeAll={async (shape) => {
               // Every page of the work takes the shape; its frames and words stay.
               await run(async () => {

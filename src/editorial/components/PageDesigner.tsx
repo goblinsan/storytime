@@ -2,16 +2,17 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
 import {
   clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, frameForPicture, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
-  PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle,
-} from '../pageDesign';
+  PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle, excerpt } from '../pageDesign';
 import { ensureFont } from '../fonts';
 import { mediaUrl } from '../mediaUrl';
 import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
 export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport,
-  plated = false, book = false, paragraphs = 0, onPlace, openOn = null, universeId = '', onShapeAll,
+  plated = false, book = false, paragraphs = 0, onPlace, openOn = null, universeId = '', onShapeAll, prose = [],
 }: {
+  /** The work's own passages, for a box of words to take instead of being typed. */
+  prose?: string[];
   /** Give every page of the work this shape, not only this one. */
   onShapeAll?: (shape: Pick<PageDesign, 'format' | 'size'>) => Promise<void>;
   /** The universe, for keeping a picture that stands in for a first letter. */
@@ -260,10 +261,15 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   const frameOf = { ...DEFAULT_TEXT_STYLE.box!, ...(style.box ?? {}) };
   const effect = { ...DEFAULT_TEXT_STYLE.effect!, ...(style.effect ?? {}) };
   const selectText = (id: string) => { setSelectedText(id); setSelected(null); setTab('text'); };
-  const addText = () => {
-    const box = newTextBox();
+  const addText = (text?: string) => {
+    const box = newTextBox('right', text);
     setTexts([...texts, box]);
     selectText(box.id);
+  };
+  /** A passage of the work, or all of them, put into the selected box. */
+  const takeWords = (which: string) => {
+    if (!which) return;
+    setBox({ text: which === 'all' ? prose.join('\n\n') : prose[Number(which)] ?? '' });
   };
   const capPicker = useRef<HTMLInputElement>(null);
   const [keepingCap, setKeepingCap] = useState(false);
@@ -420,11 +426,20 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             {book ? <div className="page-designer__section"><h3>More on the spread</h3><p>Another frame takes a small place on the right page; words go where you drag them.</p>
               <button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add a frame</button>
               {' '}
-              <button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>+ Add words</button></div>
+              <button type="button" className="editorial-button editorial-button--secondary" onClick={() => addText()}>+ Add words</button>
+              {prose.length > 0 && <>
+                {' '}
+                <button type="button" className="editorial-button editorial-button--secondary" title="A box holding every passage of this part" onClick={() => addText(prose.join('\n\n'))}>+ The work's words</button>
+              </>}</div>
             : !plated && <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>}
           </> : tab === 'text' ? (textBox ? <>
             <div className="page-designer__section"><h3>The words</h3>
               <textarea className="editorial-field__input page-designer__words" aria-label="The words" value={textBox.text} onChange={(e) => setBox({ text: e.target.value })} />
+              {prose.length > 0 && <label className="page-designer__field">From the work<select className="editorial-field__input" value="" onChange={(e) => takeWords(e.target.value)}>
+                <option value="">Put the work's words in this box…</option>
+                <option value="all">{prose.length === 1 ? 'Its one passage' : `All ${prose.length} passages`}</option>
+                {prose.map((p, i) => <option key={i} value={i}>{`Passage ${i + 1} · ${excerpt(p)}`}</option>)}
+              </select></label>}
               <div className="page-designer__coordinates">{(['x', 'y', 'width'] as const).map((key) => <label key={key} className="page-designer__field">{({ x: 'Left', y: 'Top', width: 'Width' })[key]} %<input type="number" className="editorial-field__input" min={key === 'width' ? 5 : 0} max={100} step={0.5} value={Math.round(textBox[key] * 10) / 10} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n)) setBox({ [key]: n }); }} /></label>)}
                 <label className="page-designer__field">Height %<input type="number" className="editorial-field__input" min={0} max={100} step={0.5} value={textBox.height === undefined ? '' : Math.round(textBox.height * 10) / 10} placeholder="as tall as its words" onChange={(e) => { const n = e.target.valueAsNumber; setBox({ height: Number.isFinite(n) && n > 0 ? n : undefined }); }} /></label></div>
             </div>
@@ -474,7 +489,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               <label className="page-designer__check"><input type="checkbox" checked={Boolean(effect.shadow)} onChange={(e) => setStyle({ effect: { ...effect, shadow: e.target.checked } })} />A shadow under the letters</label>
             </div>
             <div className="page-designer__section"><button type="button" className="editorial-link editorial-link--discard" onClick={removeText}>Remove these words</button></div>
-          </> : <div className="page-designer__section"><h2>Words on the page.</h2><p>Select a box of words on the spread to dress it, or add one.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>+ Add words</button></div>)
+          </> : <div className="page-designer__section"><h2>Words on the page.</h2><p>Select a box of words on the spread to dress it, or add one.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={() => addText()}>+ Add words</button></div>)
           : panel && frame ? <>
             <div className="page-designer__section"><h3>Frame composition</h3><p>Arrow keys move a selected frame, and a caption or balloon once it has the focus. Hold Shift for larger steps.</p>
               <div className="page-designer__coordinates">{(['x', 'y', 'width', 'height'] as const).map((key) => <label key={key} className="page-designer__field">{({ x: 'Left', y: 'Top', width: 'Width', height: 'Height' })[key]} %<input type="number" className="editorial-field__input" min={key === 'width' || key === 'height' ? 2 : 0} max={100} step={0.5} value={Math.round(frame[key] * 10) / 10} onChange={(e) => {

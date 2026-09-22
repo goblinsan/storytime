@@ -106,3 +106,22 @@ describe('a spread layout', () => {
     expect(SPREAD_LAYOUTS.find((l) => l.id === 'spread-left')?.words).toBe('right');
   });
 });
+
+describe('words taken from the work', () => {
+  it('makes a spread that carries the words on one page and leaves the other to the picture', async () => {
+    const { wordsSpread } = await import('../pageDesign');
+    const right = wordsSpread('Once, a **turtle**.');
+    expect(right).toMatchObject({ format: 'spread', preset: 'spread-left', frames: {} });
+    expect(right.texts).toHaveLength(1);
+    expect(right.texts?.[0]).toMatchObject({ text: 'Once, a **turtle**.', x: 56 });
+    expect(wordsSpread('x', 'left')).toMatchObject({ preset: 'spread-right' });
+    expect(wordsSpread('x', 'left').texts?.[0].x).toBe(8);
+  });
+
+  it('names a passage by its first words, without their marks', async () => {
+    const { excerpt } = await import('../pageDesign');
+    expect(excerpt('**Cherry** had a bag.')).toBe('Cherry had a bag.');
+    expect(excerpt('She had a tiny pearl bag that clicked when she opened it.')).toBe('She had a tiny pearl bag that clicked…');
+    expect(newTextBox('right', 'Given words').text).toBe('Given words');
+  });
+});

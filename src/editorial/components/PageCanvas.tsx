@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from 'react';
 import type { MediaAsset, WorkPage } from '../api';
 import { transferredFiles } from '../panelImport';
 import { useEffect } from 'react';
+import Marked from './Marked';
 import { artworkStyle, fontsOf, framesFor, letteringOf, LETTERING_NAMES, pageRatio, textBoxStyle, type PageDesign } from '../pageDesign';
 import { mediaUrl } from '../mediaUrl';
 import { ensureFonts } from '../fonts';
@@ -115,13 +116,15 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
             if (!movableText) return;
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectText?.(box.id); } else onTextBoxKeyDown?.(e, box.id, false);
           }}>
-          {box.text.split(/\n+/).map((line, i) => (
+          {box.text.split(/\n+/).map((line, i) => {
             // The illustrated letter stands in for the first letter, which
-            // stays in the picture's name for anyone reading with ears.
-            i === 0 && box.style.dropCap?.on && box.style.dropCap.image && line
-              ? <p key={i}><img className="page-canvas__cap" src={mediaUrl(box.style.dropCap.image)} alt={line[0]} draggable={false} />{line.slice(1)}</p>
-              : <p key={i}>{line}</p>
-          ))}
+            // stays in the picture's name for anyone reading with ears. A
+            // mark before that letter (**Once) is stepped over, not shown.
+            const lead = /^(\*\*|\*|_)?(.)/.exec(line);
+            return i === 0 && box.style.dropCap?.on && box.style.dropCap.image && lead
+              ? <p key={i}><img className="page-canvas__cap" src={mediaUrl(box.style.dropCap.image)} alt={lead[2]} draggable={false} /><Marked text={(lead[1] ?? '') + line.slice(lead[0].length)} /></p>
+              : <p key={i}><Marked text={line} /></p>;
+          })}
           {movableText && <button type="button" className="editorial-button page-canvas__textbox-resize"
             aria-label="Resize the words' box" title="Drag to size the box"
             onPointerDown={(e) => onTextBoxPointerDown?.(e, box.id, true)}
