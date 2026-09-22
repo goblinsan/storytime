@@ -70,6 +70,8 @@ export default function Print() {
   const booklet = options.layout === 'booklet';
 
   const work = useAsync((signal) => editorialApi.getWork(workId, signal), [workId]);
+  // A PDF is made on the server by a browser of its own; offered only where it has one.
+  const pdf = useAsync((signal) => editorialApi.pdfAvailable(signal), []);
   const tree = useAsync((signal) => editorialApi.listWorkTree(universeId, signal), [universeId]);
   const order = useMemo(
     () => (tree.data ? readingOrder(tree.data.works, workId) : null), [tree.data, workId],
@@ -415,14 +417,19 @@ export default function Print() {
           <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" />
           {' EPUB'}
         </a>
-        <a
-          className="editorial-button editorial-button--ghost"
-          href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`}
-          download
-        >
-          <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
-          {' PDF'}
-        </a>
+        {pdf.data?.available === false
+          ? <button type="button" className="editorial-button editorial-button--ghost" disabled title="This server has no browser to render a PDF with. Use Print and save as PDF from the dialog.">
+            <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
+            {' PDF'}
+          </button>
+          : <a
+            className="editorial-button editorial-button--ghost"
+            href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`}
+            download
+          >
+            <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
+            {' PDF'}
+          </a>}
         <button
           type="button"
           className="editorial-button editorial-button--secondary"

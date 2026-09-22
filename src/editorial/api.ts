@@ -2001,6 +2001,11 @@ export const editorialApi = {
     return request('PATCH', `/derivatives/panels/${encodeURIComponent(panelId)}`, { signal, body: patch });
   },
 
+  /** Whether the server can render a PDF of the print view. */
+  async pdfAvailable(signal?: AbortSignal): Promise<{ available: boolean }> {
+    return request<{ available: boolean }>('GET', '/derivatives/pdf', { signal });
+  },
+
   async deleteWorkPanel(panelId: string, signal?: AbortSignal) {
     return request('DELETE', `/derivatives/panels/${encodeURIComponent(panelId)}`, { signal });
   },

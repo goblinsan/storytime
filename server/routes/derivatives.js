@@ -387,6 +387,11 @@ router.get('/surface/:id/epub', async (req, res) => {
  * preview shows: one sheet, one page, no dialog in between. The query is
  * the print view's own choices, passed through.
  */
+/** Whether this server can make a PDF at all, so the print view offers it only where it can. */
+router.get('/pdf', async (_req, res) => {
+  res.json({ available: await pdfAvailable() });
+});
+
 router.get('/surface/:id/pdf', async (req, res) => {
   const work = await db.get('SELECT id, title, project_id AS "projectId" FROM derivative_works WHERE id = ?', req.params.id);
   if (!work) return res.status(404).json({ error: 'Work not found' });

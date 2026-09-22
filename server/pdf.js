@@ -11,11 +11,36 @@ import { env } from './env.js';
  * Rendering here removes the dialog: the page size is the sheet's, the
  * margins are none, and every sheet is one page.
  *
- * Needs playwright-core and a Chromium it can find, which the workstation
- * has and the deployed container does not; where it is missing, the route
- * says so and the print dialog remains.
+ * Needs playwright-core and a Chromium it can find: the one named by
+ * CONTESORA_CHROMIUM, the system's (the container installs Alpine's), or
+ * the one playwright downloaded on a workstation. Where none is found, the
+ * route says so, the print view does not offer the button, and the print
+ * dialog remains.
  */
-export const printOrigin = () => (env('PRINT_ORIGIN') ?? 'http://localhost:5173').replace(/\/+$/, '');
+/** The built client's base, as vite.config.ts and app.js have it. */
+const CLIENT_BASE = '/storytime';
+/**
+ * Where the print view is rendered from: in production the server itself,
+ * which serves the built client; in development the Vite server.
+ */
+export const printOrigin = () => (env('PRINT_ORIGIN')
+  ?? (process.env.NODE_ENV === 'production' ? `http://127.0.0.1:${process.env.PORT || 3001}${CLIENT_BASE}` : 'http://localhost:5173')).replace(/\/+$/, '');
+
+/** Where a system Chromium is usually installed, tried in order. */
+export const SYSTEM_CHROMIUM = ['/usr/bin/chromium-browser', '/usr/bin/chromium', '/usr/lib/chromium/chromium', '/usr/bin/google-chrome'];
+
+/**
+ * The browser to render with: the one named, else the first system one
+ * present, else playwright's own download, if present. Null when none is.
+ * A system browser runs as root in the container, which Chromium's sandbox
+ * refuses, so it is launched without one.
+ */
+export function chromiumPath({ named = env('CHROMIUM'), own = null, exists = existsSync } = {}) {
+  if (named) return exists(named) ? { path: named, system: true } : null;
+  const system = SYSTEM_CHROMIUM.find((p) => exists(p));
+  if (system) return { path: system, system: true };
+  return own && exists(own) ? { path: own, system: false } : null;
+}
 
 /** Where the print view of a work is, with its choices. */
 export const printUrlFor = (universeId, workId, query = '') => (
@@ -34,11 +59,11 @@ async function browserKit() {
   return chromium;
 }
 
+const ownPath = (kit) => { try { return kit.executablePath(); } catch { return null; } };
 /** Whether a PDF can be rendered here at all. */
 export async function pdfAvailable() {
   const kit = await browserKit();
-  if (!kit) return false;
-  try { return existsSync(kit.executablePath()); } catch { return false; }
+  return Boolean(kit && chromiumPath({ own: ownPath(kit) }));
 }
 
 /**
@@ -47,8 +72,9 @@ export async function pdfAvailable() {
  */
 export async function renderPdf(url, { timeoutMs = 120_000 } = {}) {
   const kit = await browserKit();
-  if (!kit) throw new Error('PDF rendering is not available here.');
-  const browser = await kit.launch();
+  const found = kit && chromiumPath({ own: ownPath(kit) });
+  if (!found) throw new Error('PDF rendering is not available here.');
+  const browser = await kit.launch({ executablePath: found.path, args: found.system ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : [] });
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
