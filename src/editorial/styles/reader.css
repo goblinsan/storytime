@@ -1044,6 +1044,24 @@
   overflow: hidden;
 }
 .editorial-print__leaf + .editorial-print__leaf { border-left: 1px dashed #d6d3cd; }
+/* A picture book's leaf: the page to the leaf's edges, no margin, the fold
+   between two. A spread's half shows the spread from one edge; a page of
+   another shape sits centered. */
+.editorial-print__page-leaf {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+}
+.editorial-print__page-leaf--blank { background: #fff; }
+.editorial-print__page-leaf + .editorial-print__page-leaf { border-left: 1px dashed #d6d3cd; }
+.editorial-print__page-half { flex: none; }
+.editorial-print__page-fit { flex: none; }
+.editorial-print__page-leaf .page-canvas { box-shadow: none; }
 .editorial-print__side {
   position: absolute;
   top: 0.1in;
@@ -1163,6 +1181,7 @@
   .editorial-print__plate-choice,
   .editorial-print__side { display: none; }
   .editorial-print__leaf + .editorial-print__leaf { border-left: none; }
+  .editorial-print__page-leaf + .editorial-print__page-leaf { border-left: none; }
   .editorial-print__plate .page-canvas,
   .editorial-print__plate .page-canvas__frame {
     print-color-adjust: exact;

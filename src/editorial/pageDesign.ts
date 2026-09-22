@@ -108,13 +108,13 @@ export interface TextBox {
 
 export interface PageDesign {
   /** A comic page's rhythm, or a storybook spread's layout. */
-  preset: 'grid' | 'cinematic' | 'hero' | 'focus' | SpreadPreset;
+  preset: 'grid' | 'cinematic' | 'hero' | 'focus' | SpreadPreset | PagePreset;
   /**
    * `picture`: the page takes the shape of the picture in its first frame.
    * `spread`: two facing pages of a book, the fold down the middle: a
    * landscape letter sheet, which folded gives two half-letter pages.
    */
-  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread' | 'cover' | 'custom';
+  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread' | 'page' | 'cover' | 'custom';
   /** The page's own size, width by height in any one unit, when the format is custom. */
   size?: { width: number; height: number };
   /** A cover: the page that opens the work, before its first chapter. */
@@ -143,6 +143,7 @@ export const PAGE_FORMATS = {
   landscape: { label: 'Landscape · 3:2', ratio: 3 / 2 },
   picture: { label: "The picture's own shape", ratio: 2 / 3 },
   spread: { label: 'Storybook spread · two pages', ratio: 11 / 8.5 },
+  page: { label: 'Storybook page · one side of a spread', ratio: 5.5 / 8.5 },
   cover: { label: 'Cover · upright', ratio: 5.5 / 8.5 },
   custom: { label: 'Custom size…', ratio: 1 },
 };
@@ -213,18 +214,29 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
 
 let textBoxes = 0;
 /** A new box of words, on the right-hand page unless asked for the left, with some words to replace. */
-export const newTextBox = (page: 'left' | 'right' = 'right', text = 'Once upon a time…'): TextBox => ({
+/**
+ * Where a box of words starts out: on the left or right page of a spread,
+ * across the top or bottom of a single page, or down the page on its own.
+ */
+export type WordsPlace = 'left' | 'right' | 'top' | 'bottom' | 'page';
+export const WORDS_PLACES: Record<WordsPlace, Pick<TextBox, 'x' | 'y' | 'width'>> = {
+  left: { x: 8, y: 12, width: 36 }, right: { x: 56, y: 12, width: 36 },
+  top: { x: 8, y: 6, width: 84 }, bottom: { x: 8, y: 66, width: 84 }, page: { x: 10, y: 12, width: 80 },
+};
+export const newTextBox = (place: WordsPlace = 'right', text = 'Once upon a time…'): TextBox => ({
   id: `text-${Date.now().toString(36)}-${(textBoxes += 1)}`,
-  x: page === 'left' ? 8 : 56, y: 12, width: 36, text, style: { ...DEFAULT_TEXT_STYLE },
+  ...WORDS_PLACES[place], text, style: { ...DEFAULT_TEXT_STYLE },
 });
 
 /**
- * A spread made for words that already exist: the picture fills one page and
- * the words sit on the other, as a box the studio can then dress and move.
+ * A page or spread made for words that already exist: the picture takes its
+ * place and the words theirs, as a box the studio can then dress and move. A
+ * single page puts the picture over the words; a spread puts the picture on
+ * the left page and the words on the right.
  */
-export const wordsSpread = (text: string, words: 'left' | 'right' = 'right'): PageDesign => ({
-  ...BOOK_DESIGN, preset: words === 'right' ? 'spread-left' : 'spread-right', frames: {}, texts: [newTextBox(words, text)],
-});
+export const wordsLayout = (text: string, as: 'page' | 'spread' = 'page'): PageDesign => (as === 'spread'
+  ? { ...BOOK_DESIGN, preset: 'spread-left', frames: {}, texts: [newTextBox('right', text)] }
+  : { ...BOOK_DESIGN, format: 'page', preset: 'page-top', frames: {}, texts: [newTextBox('bottom', text)] });
 
 /** The first few words of a passage, enough to know it in a list. */
 export const excerpt = (text: string, length = 40): string => {
@@ -320,6 +332,21 @@ export const SPREAD_LAYOUTS: ReadonlyArray<{ id: SpreadPreset; name: string; det
 ];
 export const isSpreadPreset = (preset: string): preset is SpreadPreset => preset.startsWith('spread-');
 
+/**
+ * A storybook's single page, one side of a spread: two of them face each
+ * other when the book is printed or read, so fourteen pages make seven
+ * spreads without any page having to be drawn across the fold.
+ */
+export type PagePreset = 'page-full' | 'page-top' | 'page-bottom' | 'page-picture' | 'page-words';
+export const PAGE_LAYOUTS: ReadonlyArray<{ id: PagePreset; name: string; detail: string; count: number; words?: WordsPlace }> = [
+  { id: 'page-full', name: 'Words over the picture', detail: 'The picture fills the page; the words sit over its foot', count: 1, words: 'bottom' },
+  { id: 'page-top', name: 'Picture above, words below', detail: 'The picture takes the top of the page and the words the rest', count: 1, words: 'bottom' },
+  { id: 'page-bottom', name: 'Words above, picture below', detail: 'The words open the page and the picture fills the rest', count: 1, words: 'top' },
+  { id: 'page-picture', name: 'Picture only', detail: 'The picture fills the page and nothing is written on it', count: 1 },
+  { id: 'page-words', name: 'Words only', detail: 'A page of words with no picture', count: 0, words: 'page' },
+];
+export const isPagePreset = (preset: string): preset is PagePreset => preset.startsWith('page-');
+
 export const LAYOUTS = [
   { id: 'grid', name: 'Classic', detail: 'A steady, balanced rhythm', count: 6 },
   { id: 'cinematic', name: 'Widescreen', detail: 'Room for the world to breathe', count: 3 },
@@ -359,6 +386,14 @@ export function layoutFrames(count: number, preset: PageDesign['preset']): Panel
       return frame((i % columns) * 100 / inRow, y + row * height / rows, 100 / inRow, height / rows);
     });
   };
+  if (isPagePreset(preset)) {
+    const set: PanelFrame[] = preset === 'page-words' ? []
+      : preset === 'page-top' ? [frame(0, 0, 100, 62)]
+        : preset === 'page-bottom' ? [frame(0, 38, 100, 62)]
+          : [frame(0, 0, 100, 100)];
+    // More pictures than the layout has places for take small places at the foot.
+    return [...set, ...grid(Math.max(0, count - set.length), 64, 30, 2)].slice(0, count);
+  }
   if (isSpreadPreset(preset)) {
     const set: PanelFrame[] = preset === 'spread-full' ? [frame(0, 0, 100, 100)]
       : preset === 'spread-pages' ? [frame(0, 0, 50, 100), frame(50, 0, 50, 100)]

@@ -109,13 +109,27 @@ describe('a spread layout', () => {
 
 describe('words taken from the work', () => {
   it('makes a spread that carries the words on one page and leaves the other to the picture', async () => {
-    const { wordsSpread } = await import('../pageDesign');
-    const right = wordsSpread('Once, a **turtle**.');
+    const { wordsLayout } = await import('../pageDesign');
+    const right = wordsLayout('Once, a **turtle**.', 'spread');
     expect(right).toMatchObject({ format: 'spread', preset: 'spread-left', frames: {} });
     expect(right.texts).toHaveLength(1);
     expect(right.texts?.[0]).toMatchObject({ text: 'Once, a **turtle**.', x: 56 });
-    expect(wordsSpread('x', 'left')).toMatchObject({ preset: 'spread-right' });
-    expect(wordsSpread('x', 'left').texts?.[0].x).toBe(8);
+  });
+
+  it('makes a single page, one side of a spread, with the picture above the words', async () => {
+    const { wordsLayout, layoutFrames, PAGE_FORMATS, pageRatio } = await import('../pageDesign');
+    const page = wordsLayout('Once.');
+    expect(page).toMatchObject({ format: 'page', preset: 'page-top', frames: {} });
+    expect(page.texts?.[0]).toMatchObject({ text: 'Once.', x: 8, y: 66, width: 84 });
+    // Two single pages side by side are one spread.
+    expect(PAGE_FORMATS.page.ratio * 2).toBeCloseTo(PAGE_FORMATS.spread.ratio);
+    expect(pageRatio({ format: 'page' })).toBeCloseTo(5.5 / 8.5);
+    expect(layoutFrames(1, 'page-top')[0]).toMatchObject({ x: 0, y: 0, width: 100, height: 62 });
+    expect(layoutFrames(1, 'page-bottom')[0]).toMatchObject({ y: 38, height: 62 });
+    expect(layoutFrames(0, 'page-words')).toEqual([]);
+    expect(layoutFrames(1, 'page-full')[0]).toMatchObject({ width: 100, height: 100 });
+    // A second picture on a page laid out for one takes a small place at the foot.
+    expect(layoutFrames(2, 'page-top')[1].y).toBeGreaterThanOrEqual(64);
   });
 
   it('names a passage by its first words, without their marks', async () => {

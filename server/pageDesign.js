@@ -3,12 +3,13 @@ export function validatePageDesign(design) {
   const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
   const number = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
   if (!object(design)) return 'design must be an object.';
-  // The comic page's rhythms, and a storybook spread's layouts.
-  if (!['grid', 'cinematic', 'hero', 'focus', 'spread-full', 'spread-pages', 'spread-left', 'spread-right', 'spread-quads', 'spread-trio'].includes(design.preset)) return 'Unknown page layout.';
+  // The comic page's rhythms, a storybook spread's layouts, and a storybook single page's.
+  if (!['grid', 'cinematic', 'hero', 'focus', 'spread-full', 'spread-pages', 'spread-left', 'spread-right', 'spread-quads', 'spread-trio',
+    'page-full', 'page-top', 'page-bottom', 'page-picture', 'page-words'].includes(design.preset)) return 'Unknown page layout.';
   // 'picture' is the picture's own shape; 'none' is no paper at all: both for
   // a plate in an illustrated work, which is one picture rather than a page.
-  // 'spread' is two facing pages of a storybook, the fold down the middle.
-  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread', 'cover', 'custom'].includes(design.format)) return 'Unknown page format.';
+  // 'spread' is two facing pages of a storybook, the fold down the middle; 'page' is one side of it.
+  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread', 'page', 'cover', 'custom'].includes(design.format)) return 'Unknown page format.';
   // A custom size: width by height in any one unit, within reason.
   if (design.size !== undefined && (!object(design.size) || !number(design.size.width, 0.5, 200) || !number(design.size.height, 0.5, 200))) return 'A page size is out of range.';
   // A cover is the page that opens the work.

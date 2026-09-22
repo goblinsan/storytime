@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
 import {
   clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, frameForPicture, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
-  PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle, excerpt } from '../pageDesign';
+  PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, PAGE_LAYOUTS, WORDS_PLACES, isSpreadPreset, isPagePreset, type WordsPlace, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle, excerpt } from '../pageDesign';
 import { ensureFont } from '../fonts';
 import { mediaUrl } from '../mediaUrl';
 import PageCanvas from './PageCanvas';
@@ -101,13 +101,16 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
    * frames; made if there are none), and a spread that puts the words on one
    * page gets a box of words there when it has none yet.
    */
-  const preset = async (id: PageDesign['preset'], count: number, words?: 'left' | 'right') => {
+  const preset = async (id: PageDesign['preset'], count: number, words?: WordsPlace) => {
     const texts = words && !(design.texts ?? []).length ? [newTextBox(words)] : design.texts;
-    if (page.panels.length) { patch({ preset: id, frames: {}, texts }); return; }
+    // A spread's layout wants the spread's shape; a single page's layout wants
+    // one page, unless the page already has a single-page shape of its own.
+    const format = isSpreadPreset(id) ? 'spread' : isPagePreset(id) && design.format === 'spread' ? 'page' : design.format;
+    if (page.panels.length) { patch({ preset: id, format, frames: {}, texts }); return; }
     setSaving(true);
     try {
       for (let i = 0; i < count; i++) await editorialApi.addWorkPanel(page.id);
-      change({ ...design, preset: id, frames: {}, texts }); onChanged();
+      change({ ...design, preset: id, format, frames: {}, texts }); onChanged();
     } catch (e) { setMessage(`Could not create the layout: ${e instanceof Error ? e.message : String(e)}`); onChanged(); }
     finally { setSaving(false); }
   };
@@ -369,7 +372,14 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               <div className="page-designer__presets page-designer__presets--spread">{SPREAD_LAYOUTS.map((item) => <button type="button" key={item.id}
                 className={`editorial-button editorial-button--secondary page-designer__preset${design.preset === item.id ? ' is-selected' : ''}`}
                 aria-pressed={design.preset === item.id} title={item.detail} onClick={() => void preset(item.id, item.count, item.words)}>
-                <span className="page-designer__diagram page-designer__diagram--spread" aria-hidden="true">{layoutFrames(item.count, item.id).map((f, i) => <i key={i} style={{ left: `${f.x}%`, top: `${f.y}%`, width: `${f.width}%`, height: `${f.height}%` }} />)}{item.words && <b style={{ left: item.words === 'left' ? '8%' : '56%' }} />}</span>
+                <span className="page-designer__diagram page-designer__diagram--spread" aria-hidden="true">{layoutFrames(item.count, item.id).map((f, i) => <i key={i} style={{ left: `${f.x}%`, top: `${f.y}%`, width: `${f.width}%`, height: `${f.height}%` }} />)}{item.words && <b style={{ left: `${WORDS_PLACES[item.words].x}%` }} />}</span>
+                <strong>{item.name}</strong><small>{item.detail}</small>
+              </button>)}</div>
+              <h3>Or a single page.</h3><p>One side of a spread: two of these face each other in the printed book, so a page for each part of the story reads as a spread for every two.</p>
+              <div className="page-designer__presets page-designer__presets--spread">{PAGE_LAYOUTS.map((item) => <button type="button" key={item.id}
+                className={`editorial-button editorial-button--secondary page-designer__preset${design.preset === item.id ? ' is-selected' : ''}`}
+                aria-pressed={design.preset === item.id} title={item.detail} onClick={() => void preset(item.id, item.count, item.words)}>
+                <span className="page-designer__diagram page-designer__diagram--page" aria-hidden="true">{layoutFrames(item.count, item.id).map((f, i) => <i key={i} style={{ left: `${f.x}%`, top: `${f.y}%`, width: `${f.width}%`, height: `${f.height}%` }} />)}{item.words && <b style={{ left: `${WORDS_PLACES[item.words].x}%`, top: `${WORDS_PLACES[item.words].y}%`, width: `${WORDS_PLACES[item.words].width}%` }} />}</span>
                 <strong>{item.name}</strong><small>{item.detail}</small>
               </button>)}</div>
               {page.panels.length > 0 && <button type="button" className="editorial-link" onClick={() => patch({ frames: {} })}>Put the frames back where the layout has them</button>}

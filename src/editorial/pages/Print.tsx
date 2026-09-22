@@ -19,6 +19,7 @@ import {
 } from '../printLayout';
 import { itemKey, paginate, titleKey, type Band, type Sheet } from '../printPages';
 import { impose } from '../printBooklet';
+import { bookLeaves, facing, type Leaf } from '../printBook';
 
 const STORED = 'reader.print';
 const stored = (): PrintOptions => {
@@ -76,8 +77,11 @@ export default function Print() {
   // In a story whenever the story is a work other than this chapter: a story
   // of one chapter still has its cover and its title page.
   const inStory = Boolean(order && order.story.id !== workId);
+  // Opened on the story itself rather than on one of its chapters: what is
+  // printed is the story, its chapters in order, not the story's own record.
+  const fromRoot = Boolean(order && order.at === -1 && order.pages.length > 0);
   const plated = isPlated(work.data?.type);
-  const wholeStory = options.scope === 'story' && Boolean(order) && inStory;
+  const wholeStory = (options.scope === 'story' && Boolean(order) && inStory) || fromRoot;
   // Which chapters go to paper: this one, or every written one of the story.
   const chapterIds = wholeStory && order ? order.pages.filter((p) => p.words > 0).map((p) => p.id) : [workId];
   const settled = work.status === 'ready' && tree.status !== 'loading';
@@ -106,6 +110,10 @@ export default function Print() {
   const artOf = (page: WorkPage) => (page.panels[0] ? drawnFor(page.panels[0].id)[0] : null) ?? null;
   const book = work.data?.type === 'childrens_book';
   const ratioOf = (page: WorkPage) => pageRatio(designFor(page.design, { plated: true, book }), artOf(page));
+  // A picture book prints as its pages, in the order they are read.
+  const leaves = useMemo<Array<Leaf | null> | null>(() => (book && chapters.data
+    ? bookLeaves(cover, chapters.data.flatMap((c) => [...c.pages].sort((a, b) => (a.afterParagraph ?? Infinity) - (b.afterParagraph ?? Infinity) || a.pageNumber - b.pageNumber)))
+    : null), [book, chapters.data, cover]);
 
   // The tab is named for what is being printed; it is what the printer's
   // dialog and the saved PDF are called.
@@ -169,7 +177,7 @@ export default function Print() {
   const [said, setSaid] = useState<string | null>(null);
 
   // On a screen narrower than the sheet, the sheets are shown smaller, whole.
-  const sheetWidth = booklet ? PAPER.landscape.width : paper.width;
+  const sheetWidth = booklet || book ? PAPER.landscape.width : paper.width;
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
     const fit = () => setZoom(Math.min(1, (window.innerWidth - 32) / sheetWidth));
@@ -181,7 +189,7 @@ export default function Print() {
   const frame = (children: ReactNode) => (
     <Surface name="print">
       <div className="editorial-app editorial-print" style={{ ['--print-size' as string]: `${options.size}pt` }}>
-        <style>{`@page { size: letter ${booklet ? 'landscape' : options.paper}; margin: 0; }`}</style>
+        <style>{`@page { size: letter ${booklet || book ? 'landscape' : options.paper}; margin: 0; }`}</style>
         {children}
       </div>
     </Surface>
@@ -334,6 +342,44 @@ export default function Print() {
     ));
   };
 
+  /**
+   * A picture book's leaf: the page at the leaf's own size, one side of a
+   * landscape sheet with no margin, since a picture book's pages run to
+   * their edges. A spread's half is the spread at twice the leaf's width,
+   * shown from its left or right edge. A page of another shape fits inside.
+   */
+  const leafFace = (l: Leaf | null) => {
+    if (!l) return <div className="editorial-print__page-leaf editorial-print__page-leaf--blank" style={{ width: LEAF.width, height: LEAF.height }} />;
+    const design = designFor(l.page.design, { plated: true, book: true });
+    const canvas = <PageCanvas page={l.page} design={design} pictures={drawnFor} preview />;
+    const ratio = pageRatio(design, artOf(l.page));
+    return (
+      <div className="editorial-print__page-leaf" style={{ width: LEAF.width, height: LEAF.height }}>
+        {l.half
+          ? <div className="editorial-print__page-half" style={{ width: LEAF.width * 2, transform: l.half === 'right' ? `translateX(${-LEAF.width}px)` : undefined }}>{canvas}</div>
+          : <div className="editorial-print__page-fit" style={{ width: Math.min(LEAF.width, LEAF.height * ratio) }}>{canvas}</div>}
+      </div>
+    );
+  };
+  const bookSheet = (key: number, left: Leaf | null, right: Leaf | null, last: boolean, label?: string) => (
+    <section key={key} className={`editorial-print__sheet editorial-print__sheet--booklet${last ? ' editorial-print__sheet--last' : ''}`}
+      style={{ width: PAPER.landscape.width, height: PAPER.landscape.height }} aria-label={label}>
+      {label && <span className="editorial-print__side">{label}</span>}
+      {leafFace(left)}
+      {leafFace(right)}
+    </section>
+  );
+  /** The book open: its pages facing each other, two to a landscape sheet. */
+  const bookOpen = (all: Array<Leaf | null>) => {
+    const pairs = facing(all.length);
+    return pairs.map(([l, r], n) => bookSheet(n, l ? all[l - 1] : null, r ? all[r - 1] : null, n === pairs.length - 1));
+  };
+  /** The book folded: its leaves imposed as any booklet's are. */
+  const bookFolded = (all: Array<Leaf | null>) => {
+    const laid = impose(all.length);
+    return laid.map((side, n) => bookSheet(n, side.left ? all[side.left - 1] : null, side.right ? all[side.right - 1] : null, n === laid.length - 1, `Sheet ${side.sheet} · ${side.side}`));
+  };
+
   const choice = <T extends string | number>(
     label: string, value: T, choices: Array<[T, string]>, pick: (v: T) => void,
   ) => (
@@ -355,7 +401,9 @@ export default function Print() {
     </div>
   );
 
-  const count = sheets ? (booklet ? impose(sheets.length).length / 2 : sheets.length) : 0;
+  const count = book ? (leaves ? (booklet ? impose(leaves.length).length / 2 : facing(leaves.length).length) : 0)
+    : sheets ? (booklet ? impose(sheets.length).length / 2 : sheets.length) : 0;
+  const ready = book ? Boolean(leaves) : Boolean(sheets);
   return frame(
     <>
       <ViewBar universeId={universeId} workId={workId} title={wholeStory && order ? order.story.title : work.data.title} type={work.data.type} order={order} view="print" printQuery={printOptionsQuery(options)}>
@@ -379,7 +427,7 @@ export default function Print() {
           type="button"
           className="editorial-button editorial-button--secondary"
           onClick={() => window.print()}
-          disabled={!sheets}
+          disabled={!ready}
         >
           <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
           {' Print'}
@@ -388,14 +436,17 @@ export default function Print() {
       <header className="editorial-print__options">
         {inStory && choice('Print', options.scope, [['chapter', 'This chapter'], ['story', 'The whole story']], (scope) => choose({ scope }))}
         {choice('Layout', options.layout, [['sheets', 'Sheets'], ['booklet', 'Folded booklet']], (layout) => choose({ layout }))}
-        {!booklet && choice('Paper', options.paper, [['landscape', 'Landscape'], ['portrait', 'Portrait']], (paper) => choose({ paper }))}
-        {!booklet && choice('Columns', options.columns, [[1, 'One'], [2, 'Two']], (columns) => choose({ columns }))}
-        {plated && choice('Pictures', options.plates, PLATE_CHOICES, (plates) => choose({ plates }))}
-        {choice('Type', options.size, PRINT_SIZES.map((s) => [s, `${s} pt`]), (size) => choose({ size }))}
+        {!booklet && !book && choice('Paper', options.paper, [['landscape', 'Landscape'], ['portrait', 'Portrait']], (paper) => choose({ paper }))}
+        {!booklet && !book && choice('Columns', options.columns, [[1, 'One'], [2, 'Two']], (columns) => choose({ columns }))}
+        {plated && !book && choice('Pictures', options.plates, PLATE_CHOICES, (plates) => choose({ plates }))}
+        {!book && choice('Type', options.size, PRINT_SIZES.map((s) => [s, `${s} pt`]), (size) => choose({ size }))}
 
         {said && <p className="editorial-print__hint editorial-print__hint--said" role="alert">{said}</p>}
         <p className="editorial-print__hint">
-          {!sheets ? 'Letter paper. Setting the sheets…'
+          {book && leaves ? (booklet
+            ? `A picture book of ${leaves.length === 1 ? 'one page' : `${leaves.length} pages`} folded from ${count === 1 ? 'one letter sheet' : `${count} letter sheets`}, landscape, its pages to the edge. Print both sides, flipping on the short edge; fold the stack in half and staple along the fold. Download PDF gives the same sheets as a file.`
+            : `A picture book of ${leaves.length === 1 ? 'one page' : `${leaves.length} pages`}, open: ${count === 1 ? 'one landscape letter sheet' : `${count} landscape letter sheets`}, two pages facing on each, to the edge. A spread takes a sheet of its own. Download PDF gives exactly these sheets as a file.`)
+            : !sheets ? 'Letter paper. Setting the sheets…'
             : booklet
               ? `A booklet of ${sheets.length === 1 ? 'one leaf' : `${sheets.length} leaves`} on ${count === 1 ? 'one letter sheet' : `${count} letter sheets`}, landscape. Print both sides, flipping on the short edge; fold the stack in half and staple along the fold. Download PDF gives the same sheets as a file.`
               : `Letter paper, ${sheets.length === 1 ? 'one sheet' : `${sheets.length} sheets`}, as they will print. Download PDF gives exactly these sheets as a file; the print dialog's own margins can cut a sheet's foot onto a page of its own, so set them to none there. Point at a picture to choose where it goes.`}
@@ -429,7 +480,11 @@ export default function Print() {
               </div>
             ))}
           </div>
-          {sheets && (
+          {book && leaves ? (
+            <div className="editorial-print__sheets editorial-print__paper" style={{ zoom }} lang="en">
+              {booklet ? bookFolded(leaves) : bookOpen(leaves)}
+            </div>
+          ) : sheets && (
             <div className="editorial-print__sheets editorial-print__paper" style={{ zoom }} lang="en">
               {booklet ? folded(sheets) : flat(sheets)}
             </div>
