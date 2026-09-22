@@ -250,9 +250,12 @@ router.patch('/surface/:id', async (req, res) => {
   const existing = await db.get('SELECT id FROM derivative_works WHERE id = ?', req.params.id);
   if (!existing) return res.status(404).json({ error: 'Work not found' });
 
-  const { title, description, content, status, imageStyle, imageStyleNegative, audience } = req.body ?? {};
+  const { title, description, content, status, imageStyle, imageStyleNegative, audience, type } = req.body ?? {};
   if (audience != null && !knownAudience(audience)) {
     return res.status(400).json({ error: `No audience called '${audience}'.` });
+  }
+  if (type !== undefined && !WORK_TYPES.includes(type)) {
+    return res.status(400).json({ error: `No form called '${type}'.` });
   }
   // Why the old prose is being kept, when it is more than an edit: accepting a
   // composed chapter says so, and the list of drafts says it back.
@@ -273,6 +276,16 @@ router.patch('/surface/:id', async (req, res) => {
       SELECT arc.project_id AS "projectId" FROM arc_acts a JOIN story_arcs arc ON arc.id = a.arc_id WHERE a.id = ?
     `, req.body.actId);
     if (!act || act.projectId !== universe) return res.status(400).json({ error: 'That act is not in this universe.' });
+  }
+
+  // A work's form is the whole story's: a storybook turned into an
+  // illustrated novel takes its parts with it, and a part changed changes
+  // the story it is part of. Pages, frames and pictures are kept as they
+  // are; only how the form is read, composed and printed changes.
+  if (type !== undefined) {
+    const own = await db.get('SELECT parent_id AS "parentId" FROM derivative_works WHERE id = ?', req.params.id);
+    const root = own?.parentId ?? req.params.id;
+    await db.run('UPDATE derivative_works SET type = ?, updated_at = ? WHERE id = ? OR parent_id = ?', type, new Date().toISOString(), root, root);
   }
 
   await db.run(`

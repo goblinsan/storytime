@@ -6296,6 +6296,36 @@
 .page-designer__eyebrow { display: block; font-size: var(--editorial-font-size-xs); text-transform: uppercase; letter-spacing: 0.16em; color: var(--editorial-text-muted); }
 .page-studio { display: grid; grid-template-columns: 164px minmax(0, 1fr); min-height: calc(100vh - 100px); }
 .page-studio__rail { display: flex; flex-direction: column; gap: var(--editorial-space-5); padding: var(--editorial-space-5) var(--editorial-space-4); border-right: 1px solid var(--editorial-border-subtle); background: var(--editorial-surface); }
+/* One bar across the reader, the studio and the print view: the way back,
+   the chapters, the title, the three views, then the view's own controls.
+   It takes the reader's colors where the reader sets them, and the
+   workspace's elsewhere. */
+.editorial-viewbar {
+  position: sticky; top: 0; z-index: 40;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--editorial-space-3);
+  min-height: 48px; padding: 0 var(--editorial-space-4);
+  background: var(--reader-header-bg, var(--editorial-surface)); color: var(--reader-text, var(--editorial-text));
+  border-bottom: 1px solid var(--reader-border, var(--editorial-border-subtle));
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font-family: var(--editorial-font-body);
+}
+.editorial-viewbar__place, .editorial-viewbar__right, .editorial-viewbar__chapters, .editorial-viewbar__views { display: flex; align-items: center; gap: var(--editorial-space-1); min-width: 0; }
+.editorial-viewbar__right { justify-content: flex-end; gap: var(--editorial-space-3); }
+.editorial-viewbar__views { gap: 0; margin-right: var(--editorial-space-2); border: 1px solid var(--reader-border, var(--editorial-border-strong)); border-radius: var(--editorial-radius-control); overflow: hidden; }
+.editorial-app .editorial-viewbar__view { padding: var(--editorial-space-1) var(--editorial-space-3); font-size: var(--editorial-font-size-sm); text-decoration: none; color: var(--reader-muted, var(--editorial-text-muted)); }
+.editorial-app .editorial-viewbar__view + .editorial-viewbar__view { border-left: 1px solid var(--reader-border, var(--editorial-border-strong)); }
+.editorial-app .editorial-viewbar__view.is-current { color: var(--reader-text, var(--editorial-text)); background: var(--reader-active-bg, var(--editorial-row-selected)); font-weight: var(--editorial-weight-semibold); }
+.editorial-app .editorial-viewbar__back { color: var(--reader-muted, var(--editorial-text-muted)); white-space: nowrap; }
+.editorial-viewbar__word { font-size: var(--editorial-font-size-xs); }
+.editorial-app .editorial-viewbar__pick { width: auto; max-width: 16rem; font-size: var(--editorial-font-size-xs); padding-top: var(--editorial-space-1); padding-bottom: var(--editorial-space-1); }
+.editorial-app .editorial-viewbar__none { opacity: 0.35; cursor: default; }
+.editorial-viewbar__title { text-align: center; min-width: 0; overflow: hidden; }
+.editorial-viewbar__name { display: block; font-size: var(--editorial-font-size-sm); font-weight: var(--editorial-weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editorial-viewbar__meta { display: block; font-size: var(--editorial-font-size-xs); color: var(--reader-muted, var(--editorial-text-muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) { .editorial-viewbar { grid-template-columns: auto 1fr auto; } .editorial-viewbar__meta, .editorial-viewbar__pick { display: none; } }
+@media print { .editorial-viewbar { display: none; } }
+.editorial-app .editorial-workform { display: inline-block; width: auto; padding: 0 var(--editorial-space-2); font-size: inherit; }
+
 /* A plate on the rail, with its order and its delete beside it. */
 .page-studio__rail-item { display: flex; flex-direction: column; gap: var(--editorial-space-1); }
 .page-studio__rail-tools { display: flex; align-items: center; justify-content: center; gap: var(--editorial-space-1); }

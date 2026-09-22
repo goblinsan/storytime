@@ -29,6 +29,25 @@ const order = (work, ids) => request(app).put(`/api/derivatives/surface/${work}/
 const listed = async (work) => (await request(app).get(`/api/derivatives/surface/${work}`)).body.parts
   .map((p) => [p.partNumber, p.title]);
 
+describe("a work's form", () => {
+  it('changes with its parts, keeps their pages, and refuses a form it does not know', async () => {
+    const work = await story();
+    const a = await part(work, 'A');
+    const page = (await request(app).post(`/api/derivatives/surface/${a}/pages`).send({ afterParagraph: 0 })).body.id;
+    expect((await request(app).patch(`/api/derivatives/surface/${work}`).send({ type: 'graphic_novel' })).status).toBe(200);
+    const read = async (id) => (await request(app).get(`/api/derivatives/${id}`)).body.type;
+    expect(await read(work)).toBe('graphic_novel');
+    expect(await read(a)).toBe('graphic_novel');
+    expect((await request(app).get(`/api/derivatives/surface/${a}/pages`)).body.pages.map((p) => p.id)).toEqual([page]);
+    // Changed on a part, the whole story changes.
+    expect((await request(app).patch(`/api/derivatives/surface/${a}`).send({ type: 'childrens_book' })).status).toBe(200);
+    expect(await read(work)).toBe('childrens_book');
+    const bad = await request(app).patch(`/api/derivatives/surface/${work}`).send({ type: 'opera' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toBe("No form called 'opera'.");
+  });
+});
+
 describe("the order of a work's parts", () => {
   it('renumbers the parts in the order given, so a prologue written last can come first', async () => {
     const work = await story();

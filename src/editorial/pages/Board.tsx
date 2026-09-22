@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowLeft, faChevronDown, faChevronLeft, faChevronRight, faChevronUp, faPlus } from '@fortawesome/free-solid-svg-icons';
+import { faChevronDown, faChevronUp, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, WORK_PLATES_REQUEST, type CanonRequest, type MediaAsset, type WorkPage, type WorkPanel } from '../api';
 import Collaborate from '../components/Collaborate';
 import PageDesigner from '../components/PageDesigner';
 import PageCanvas from '../components/PageCanvas';
 import PanelArtwork from '../components/PanelArtwork';
 import DeleteRecord from '../components/DeleteRecord';
+import ViewBar from '../components/ViewBar';
 import { readingOrder } from '../workTree';
 import { validatePanelFile } from '../panelImport';
 import { designFor } from '../pageDesign';
@@ -17,7 +18,7 @@ import { toParagraphs } from '../readerText';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { formName, isPlated } from '../workFormats';
 import { themeStyle } from '../themes';
-import { boardPath, universeSectionPath } from '../paths';
+
 
 /**
  * The board sits outside the shell, so nothing above it has painted the
@@ -62,12 +63,10 @@ export default function Board() {
   // says when it files; this is the page hearing it.
   useRefreshOnFiled(asked.retry);
   const board = useAsync((signal) => editorialApi.listWorkPages(workId, signal), [workId]);
-  const navigate = useNavigate();
   // The chapters on either side, and all of them: the studio is entered for
   // one chapter, and the next one used to mean leaving and coming back.
   const tree = useAsync((signal) => editorialApi.listWorkTree(universeId, signal), [universeId]);
   const order = tree.data ? readingOrder(tree.data.works, workId) : null;
-  const chapters = order && order.pages.length > 1 ? order.pages : [];
   const [busy, setBusy] = useState(false);
   const importing = useRef(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -187,58 +186,11 @@ export default function Board() {
       style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)}
       data-appearance={appearance}
     >
-      <header className="editorial-board__head">
-        <Link
-          className="editorial-button editorial-button--icon"
-          to={`${universeSectionPath(universeId, 'works')}?open=${encodeURIComponent(workId)}`}
-          aria-label="Back to works"
-          onClick={(e) => { if (!leaveDesign()) e.preventDefault(); }}
-        >
-          <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
-        </Link>
-        <div><span className="page-designer__eyebrow">{book ? 'Storybook studio' : plated ? 'Illustration studio' : 'Graphic studio'}</span><div className="editorial-board__title">{work.data?.title ?? 'Pages'}</div></div>
-        {chapters.length > 0 && (
-          <nav className="editorial-board__chapters" aria-label="Chapters">
-            <Link
-              className={`editorial-button editorial-button--icon${order?.previous ? '' : ' editorial-board__chapters-none'}`}
-              to={order?.previous ? boardPath(universeId, order.previous.id) : '#'}
-              aria-label={order?.previous ? `Previous: ${order.previous.title}` : 'No previous chapter'}
-              aria-disabled={!order?.previous}
-              title={order?.previous?.title}
-              onClick={(e) => { if (!order?.previous || !leaveDesign()) e.preventDefault(); }}
-            >
-              <FontAwesomeIcon icon={faChevronLeft} aria-hidden="true" />
-            </Link>
-            <select
-              className="editorial-field__input editorial-board__chapter-pick"
-              aria-label="Chapter"
-              value={workId}
-              onChange={(e) => { if (leaveDesign()) navigate(boardPath(universeId, e.target.value)); }}
-            >
-              {chapters.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.partNumber != null ? `${c.partNumber}. ${c.title}` : c.title}
-                </option>
-              ))}
-            </select>
-            <Link
-              className={`editorial-button editorial-button--icon${order?.next ? '' : ' editorial-board__chapters-none'}`}
-              to={order?.next ? boardPath(universeId, order.next.id) : '#'}
-              aria-label={order?.next ? `Next: ${order.next.title}` : 'No next chapter'}
-              aria-disabled={!order?.next}
-              title={order?.next?.title}
-              onClick={(e) => { if (!order?.next || !leaveDesign()) e.preventDefault(); }}
-            >
-              <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" />
-            </Link>
-          </nav>
-        )}
-        <div className="editorial-board__meta">
-          {[formName(work.data?.type), `${pages.length} ${pages.length === 1 ? leaf : `${leaf}s`}`,
-            `${panels} ${panels === 1 ? mark : `${mark}s`}`,
-            plated ? `${paragraphs} ${paragraphs === 1 ? 'passage' : 'passages'} of prose` : null,
-          ].filter(Boolean).join(' · ')}
-        </div>
+      <ViewBar universeId={universeId} workId={workId} title={work.data?.title ?? 'Pages'} type={work.data?.type} order={order} view="studio" before={leaveDesign}
+        meta={[formName(work.data?.type), `${pages.length} ${pages.length === 1 ? leaf : `${leaf}s`}`,
+          `${panels} ${panels === 1 ? mark : `${mark}s`}`,
+          plated ? `${paragraphs} ${paragraphs === 1 ? 'passage' : 'passages'} of prose` : null,
+        ].filter(Boolean).join(' · ')}>
         <button
           type="button"
           className="editorial-button editorial-button--secondary"
@@ -246,13 +198,14 @@ export default function Board() {
           onClick={() => { if (leaveDesign()) void run(async () => {
             // A new plate falls at the end of the prose until it is placed.
             const added = await editorialApi.addWorkPage(workId, '', plated ? paragraphs : undefined);
+            if (plated) await editorialApi.addWorkPanel(added.id);
             setActiveId(added.id);
           }, `A ${leaf} added at the end.`); }}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
           {book ? ' New spread' : plated ? ' New plate' : ' New page'}
         </button>
-      </header>
+      </ViewBar>
 
       {said && <p className="editorial-board__said" role="status">{said}</p>}
 

@@ -2,21 +2,21 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowLeft, faBars, faChevronLeft, faChevronRight, faImage, faLink, faPenToSquare, faPrint, faTextHeight,
-  faWandMagicSparkles, faXmark,
+  faImage, faLink, faPenToSquare, faTextHeight, faWandMagicSparkles,
 } from '@fortawesome/free-solid-svg-icons';
 import { editorialApi, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import { passageAnchor, readingMinutes, toParagraphs } from '../readerText';
-import { isPlated, isReadable } from '../workFormats';
+import { isPlated } from '../workFormats';
 import PageCanvas from '../components/PageCanvas';
 import Proposal from '../components/Proposal';
+import ViewBar from '../components/ViewBar';
 import DeleteRecord from '../components/DeleteRecord';
 import { mediaUrl } from '../mediaUrl';
 import { designFor, pageRatio } from '../pageDesign';
-import { boardPath, printPath, readerPath, universeSectionPath } from '../paths';
+import { boardPath, readerPath, universeSectionPath } from '../paths';
 import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
 import { transferredFiles, validatePanelFile } from '../panelImport';
 import { readingOrder } from '../workTree';
@@ -56,7 +56,6 @@ export default function Reader() {
       && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
   const [size, setSize] = useState(() => Number(read('reader.size', '17')) || 17);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [progress, setProgress] = useState(0);
   const [copied, setCopied] = useState<number | null>(null);
@@ -379,119 +378,40 @@ export default function Reader() {
   }
 
   const inStory = Boolean(order && order.pages.length > 1);
-  // The drawer is this story's contents. A work that stands alone has no
-  // contents, so it lists the other works that can be read instead.
-  const contents = inStory
-    ? order!.pages
-    : (tree.data?.works ?? []).filter((w) => !w.parentId && w.words > 0 && isReadable(w.type));
   const minutes = readingMinutes(work.data.content ?? '');
 
   return frame(
     <>
-        <header className="editorial-reader-header">
+        <ViewBar universeId={universeId} workId={workId} title={work.data.title} type={work.data.type} order={order} view="read"
+          meta={`${minutes} min`}>
+          {fixes.length > 0 && (
+            <a className="editorial-link editorial-reader-header__fixes" href="#fixes">
+              {ready.length
+                ? `${ready.length} to review`
+                : `${writing.length} being written`}
+            </a>
+          )}
           <button
             type="button"
             className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open chapter list"
-            aria-expanded={drawerOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+            aria-label="Typography settings"
+            aria-expanded={panelOpen}
           >
-            <FontAwesomeIcon icon={faBars} aria-hidden="true" />
+            <FontAwesomeIcon icon={faTextHeight} aria-hidden="true" />
           </button>
-
-          {/* Where the arrow goes is said, because an arrow alone was taken
-              for "the previous chapter" and led out of the story instead. */}
-          <Link
-            className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-            to={`${universeSectionPath(universeId, 'works')}?open=${encodeURIComponent(inStory ? order!.story.id : workId)}`}
-            aria-label="Back to the works, on this story"
-          >
-            <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
-            <span className="editorial-reader-header__back-word">Works</span>
-          </Link>
-
-          <div className="editorial-reader-header__title">{work.data.title}</div>
-
-          <div className="editorial-reader-header__meta">{minutes} min</div>
-
-          {/* The chapter before and after, from the top of the page as well
-              as the foot of it. */}
-          {inStory && (
-            <nav className="editorial-reader-header__turn" aria-label="Chapters">
-              {order!.previous ? (
-                <Link
-                  className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-                  to={readerPath(universeId, order!.previous.id)}
-                  aria-label={`Previous: ${order!.previous.title}`}
-                  title={order!.previous.title}
-                >
-                  <FontAwesomeIcon icon={faChevronLeft} aria-hidden="true" />
-                  <span className="editorial-reader-header__turn-word">Previous</span>
-                </Link>
-              ) : (
-                <span className="editorial-button editorial-button--icon editorial-reader-header__back-btn editorial-reader-header__turn-none" aria-hidden="true">
-                  <FontAwesomeIcon icon={faChevronLeft} />
-                  <span className="editorial-reader-header__turn-word">Previous</span>
-                </span>
-              )}
-              {order!.next ? (
-                <Link
-                  className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-                  to={readerPath(universeId, order!.next.id)}
-                  aria-label={`Next: ${order!.next.title}`}
-                  title={order!.next.title}
-                >
-                  <span className="editorial-reader-header__turn-word">Next</span>
-                  <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" />
-                </Link>
-              ) : (
-                <span className="editorial-button editorial-button--icon editorial-reader-header__back-btn editorial-reader-header__turn-none" aria-hidden="true">
-                  <span className="editorial-reader-header__turn-word">Next</span>
-                  <FontAwesomeIcon icon={faChevronRight} />
-                </span>
-              )}
-            </nav>
-          )}
-
-          <div className="editorial-reader-header__actions">
-            {fixes.length > 0 && (
-              <a className="editorial-link editorial-reader-header__fixes" href="#fixes">
-                {ready.length
-                  ? `${ready.length} to review`
-                  : `${writing.length} being written`}
-              </a>
-            )}
-            <Link
-              className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-              to={printPath(universeId, workId)}
-              aria-label="Set out for printing"
-              title="Print"
-            >
-              <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
-            </Link>
-            <button
-              type="button"
-              className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-              onClick={() => setPanelOpen((v) => !v)}
-              aria-label="Typography settings"
-              aria-expanded={panelOpen}
-            >
-              <FontAwesomeIcon icon={faTextHeight} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="editorial-reader-progress">
-            <div
-              className="editorial-reader-progress__bar"
-              style={{ transform: `scaleX(${progress})` }}
-              role="progressbar"
-              aria-label="Reading progress"
-              aria-valuenow={Math.round(progress * 100)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            />
-          </div>
-        </header>
+        </ViewBar>
+        <div className="editorial-reader-progress">
+          <div
+            className="editorial-reader-progress__bar"
+            style={{ transform: `scaleX(${progress})` }}
+            role="progressbar"
+            aria-label="Reading progress"
+            aria-valuenow={Math.round(progress * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          />
+        </div>
 
         {panelOpen && (
           <div className="editorial-reader-typography-panel">
@@ -769,54 +689,7 @@ export default function Reader() {
           {said && <span className="editorial-copied-feedback" role="status">{said}</span>}
         </div>
 
-        {drawerOpen && (
-          <div
-            className="editorial-sidebar-backdrop editorial-sidebar-backdrop--visible"
-            role="presentation"
-            aria-hidden="true"
-            onClick={() => setDrawerOpen(false)}
-          />
-        )}
 
-        <nav
-          className={`editorial-chapter-drawer ${drawerOpen ? 'editorial-chapter-drawer--open' : ''}`}
-          aria-label="Chapters"
-        >
-          <div className="editorial-reader-header">
-            <div className="editorial-reader-header__title">
-              {inStory ? order!.story.title : 'In this universe'}
-            </div>
-            <button
-              type="button"
-              className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-              onClick={() => setDrawerOpen(false)}
-              aria-label="Close chapter list"
-            >
-              <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
-            </button>
-          </div>
-          {contents.map((w) => (w.words > 0 ? (
-            <Link
-              key={w.id}
-              className={`editorial-chapter-drawer__item${w.id === workId ? ' editorial-chapter-drawer__item--active' : ''}`}
-              to={readerPath(universeId, w.id)}
-              onClick={() => setDrawerOpen(false)}
-              aria-current={w.id === workId ? 'page' : undefined}
-            >
-              {inStory && w.partNumber != null && (
-                <span className="editorial-chapter-drawer__item-num">{`Part ${w.partNumber}`}</span>
-              )}
-              {w.title}
-            </Link>
-          ) : (
-            // In the contents, because it is part of the story; not a link,
-            // because there is nothing on the other side of it yet.
-            <span key={w.id} className="editorial-chapter-drawer__item editorial-chapter-drawer__item--unwritten">
-              {w.partNumber != null && <span className="editorial-chapter-drawer__item-num">{`Part ${w.partNumber} · not written yet`}</span>}
-              {w.title}
-            </span>
-          )))}
-        </nav>
     </>,
   );
 }

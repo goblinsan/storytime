@@ -159,8 +159,9 @@
 
 /* Reading Progress Bar */
 .editorial-reader-progress {
-  position: absolute;
-  bottom: 0;
+  position: sticky;
+  top: 48px;
+  z-index: 39;
   left: 0;
   right: 0;
   height: 2px;

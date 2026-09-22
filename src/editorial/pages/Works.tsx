@@ -19,8 +19,8 @@ import Proposal from '../components/Proposal';
 import { DeleteCanon } from '../components/DeleteRecord';
 import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
-import { audienceLabel, contentName, formName, formatLabel, hasPages, isPaneled, isReadable } from '../workFormats';
-import { boardPath, readerPath, universeSectionPath, type UniverseSection } from '../paths';
+import { WORK_FORMATS, audienceLabel, contentName, formName, formatLabel, hasPages, isReadable } from '../workFormats';
+import { boardPath, printPath, readerPath, type UniverseSection, universeSectionPath } from '../paths';
 
 /**
  * Where everything is put together.
@@ -641,30 +641,43 @@ function Detail({
               .filter((f) => !f.noAgent && !PICTURE_KEYS.has(f.key) && !(f.key === 'content' && work.words > WRITTEN))
               .map((f) => f.key).filter((k) => !drafting.has(k)), brief)}
           />
+          {/* The three views of a work, named as they are named in every
+              view's own bar: Read, Studio, Print. */}
           {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
-            <Link
-              className="editorial-link"
-              to={readerPath(universeId, parts.length ? parts[0].id : work.id)}
-            >
-              {parts.length ? 'Read from the start' : 'Read it'}
-            </Link>
+            <Link className="editorial-link" to={readerPath(universeId, parts.length ? parts[0].id : work.id)}>Read</Link>
           )}
-          {/* A drawn form is read as pages and panels rather than as a column
-              of text: the board is where its panels are. An illustrated one is
-              read as prose, and the same studio is where its plates are made. */}
           {hasPages(work.type) && (
-            <Link
-              className="editorial-link"
-              to={boardPath(universeId, isPart || !parts.length ? work.id : parts[0].id)}
-            >
-              {isPaneled(work.type) ? 'See the pages' : 'Compose the illustrations'}
-            </Link>
+            <Link className="editorial-link" to={boardPath(universeId, isPart || !parts.length ? work.id : parts[0].id)}>Studio</Link>
+          )}
+          {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
+            <Link className="editorial-link" to={printPath(universeId, parts.length ? parts[0].id : work.id, parts.length ? 'scope=story' : '')}>Print</Link>
           )}
         </div>
       </div>
 
       <p className="editorial-rail__note">
-        {[formName(work.type), audienceLabel(work.audience), work.status ? inWords(work.status) : null,
+        {/* The form can be changed: a storybook that grows into an illustrated
+            novel keeps its pages, frames and pictures; only how it is read,
+            composed and printed changes, and its parts change with it. */}
+        {isPart ? formName(work.type) : (
+          <select
+            className="editorial-field__input editorial-workform"
+            aria-label="Form"
+            value={work.type}
+            onChange={async (e) => {
+              const type = e.target.value;
+              try {
+                await editorialApi.updateWorkRecord(work.id, { type });
+                onSaid(`Now ${formName(type).match(/^[aeiou]/i) ? 'an' : 'a'} ${formName(type).toLowerCase()}. Its pages and pictures are kept; the reader, studio and print treat it as one.`);
+                onChanged();
+              } catch (err) { onSaid(`Not changed: ${err instanceof Error ? err.message : String(err)}`); }
+            }}
+          >
+            {WORK_FORMATS.map((f) => <option key={f.key} value={f.key}>{f.one}</option>)}
+          </select>
+        )}
+        {' · '}
+        {[audienceLabel(work.audience), work.status ? inWords(work.status) : null,
           parts.length
             ? `${plural(partWords, 'word')} across ${plural(parts.length, 'part')}`
             : work.words ? plural(work.words, 'word') : null].filter(Boolean).join(' · ')}

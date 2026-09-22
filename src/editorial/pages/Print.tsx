@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowLeft, faBookOpen, faFilePdf, faPrint } from '@fortawesome/free-solid-svg-icons';
+import { faBookOpen, faFilePdf, faPrint } from '@fortawesome/free-solid-svg-icons';
 import { API_BASE, editorialApi, type DerivativeWork, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
+import ViewBar from '../components/ViewBar';
 import PageCanvas from '../components/PageCanvas';
 import { designFor, pageRatio } from '../pageDesign';
 import { toParagraphs } from '../readerText';
 import { isPlated } from '../workFormats';
-import { readerPath } from '../paths';
 import { readingOrder } from '../workTree';
 import {
   plateModeFor, PRINT_DEFAULTS, PRINT_SIZES, printBlocks, printOptionsFrom, printOptionsQuery,
@@ -332,52 +332,41 @@ export default function Print() {
   const count = sheets ? (booklet ? impose(sheets.length).length / 2 : sheets.length) : 0;
   return frame(
     <>
-      <header className="editorial-print__options">
-        <Link
-          className="editorial-button editorial-button--icon editorial-reader-header__back-btn"
-          to={readerPath(universeId, workId)}
-          aria-label="Back to reading"
+      <ViewBar universeId={universeId} workId={workId} title={wholeStory && order ? order.story.title : work.data.title} type={work.data.type} order={order} view="print" printQuery={printOptionsQuery(options)}>
+        <a
+          className="editorial-button editorial-button--ghost"
+          href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/epub`}
+          download
         >
-          <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
-        </Link>
+          <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" />
+          {' EPUB'}
+        </a>
+        <a
+          className="editorial-button editorial-button--ghost"
+          href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`}
+          download
+        >
+          <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
+          {' PDF'}
+        </a>
+        <button
+          type="button"
+          className="editorial-button editorial-button--secondary"
+          onClick={() => window.print()}
+          disabled={!sheets}
+        >
+          <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
+          {' Print'}
+        </button>
+      </ViewBar>
+      <header className="editorial-print__options">
         {inStory && choice('Print', options.scope, [['chapter', 'This chapter'], ['story', 'The whole story']], (scope) => choose({ scope }))}
         {choice('Layout', options.layout, [['sheets', 'Sheets'], ['booklet', 'Folded booklet']], (layout) => choose({ layout }))}
         {!booklet && choice('Paper', options.paper, [['landscape', 'Landscape'], ['portrait', 'Portrait']], (paper) => choose({ paper }))}
         {!booklet && choice('Columns', options.columns, [[1, 'One'], [2, 'Two']], (columns) => choose({ columns }))}
         {plated && choice('Pictures', options.plates, PLATE_CHOICES, (plates) => choose({ plates }))}
         {choice('Type', options.size, PRINT_SIZES.map((s) => [s, `${s} pt`]), (size) => choose({ size }))}
-        <div className="editorial-print__go">
-          {/* The same story as one file for a reader app: every written
-              chapter, the pictures where they fall. */}
-          <a
-            className="editorial-button editorial-button--ghost"
-            href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/epub`}
-            download
-          >
-            <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" />
-            {' Download EPUB'}
-          </a>
-          {/* The sheets as a PDF, rendered by the server's own browser so
-              they come out exactly as shown: the print dialog's own margins
-              and page size otherwise cut a sheet's foot onto a page of its own. */}
-          <a
-            className="editorial-button editorial-button--ghost"
-            href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`}
-            download
-          >
-            <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
-            {' Download PDF'}
-          </a>
-          <button
-            type="button"
-            className="editorial-button editorial-button--secondary"
-            onClick={() => window.print()}
-            disabled={!sheets}
-          >
-            <FontAwesomeIcon icon={faPrint} aria-hidden="true" />
-            {' Print'}
-          </button>
-        </div>
+
         {said && <p className="editorial-print__hint editorial-print__hint--said" role="alert">{said}</p>}
         <p className="editorial-print__hint">
           {!sheets ? 'Letter paper. Setting the sheets…'
