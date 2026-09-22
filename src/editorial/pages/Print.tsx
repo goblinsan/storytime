@@ -87,10 +87,13 @@ export default function Print() {
     }))) : null),
     [settled, chapterIds.join(','), plated],
   );
-  // The story's own pages hold its cover, when it has designed one.
+  // The story's own pages hold its cover, when it has designed one. It opens
+  // the whole story, and the first chapter printed on its own; a work that
+  // stands alone keeps its cover among its own pages.
+  const opensHere = Boolean(order && (wholeStory || (order.story.id !== workId && !order.previous) || order.story.id === workId));
   const own = useAsync(
-    (signal) => (wholeStory && order ? editorialApi.listWorkPages(order.story.id, signal) : Promise.resolve({ pages: [] })),
-    [wholeStory, order?.story.id],
+    (signal) => (opensHere && order ? editorialApi.listWorkPages(order.story.id, signal) : Promise.resolve({ pages: [] })),
+    [opensHere, order?.story.id],
   );
   const cover = (own.data?.pages ?? []).find((p) => isCover(p.design)) ?? null;
   const pictures = useAsync(
