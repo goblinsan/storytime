@@ -89,6 +89,10 @@ app.use('/storytime/media-files', mediaFilesRouter());
 
 const distDir = path.join(__dirname, '..', 'dist');
 app.use(express.static(distDir));
+// The built client is served under its own base too, so the server can
+// render the print view from itself (server/pdf.js) the way the public
+// proxy presents it, with the prefix the bundle's asset paths carry.
+app.use('/storytime', express.static(distDir));
 app.get(/^(?!\/(api|reference|media-files|storytime\/(api|reference|media-files))).*/, (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });
