@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
 import {
-  clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
+  clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, frameForPicture, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
   PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle,
 } from '../pageDesign';
 import { ensureFont } from '../fonts';
@@ -10,8 +10,10 @@ import PageCanvas from './PageCanvas';
 import { transferredFiles } from '../panelImport';
 
 export default function PageDesigner({ page, pictures, busy, onChanged, renderPanel, onDirty, onAddPanel, onImport,
-  plated = false, book = false, paragraphs = 0, onPlace, openOn = null, universeId = '',
+  plated = false, book = false, paragraphs = 0, onPlace, openOn = null, universeId = '', onShapeAll,
 }: {
+  /** Give every page of the work this shape, not only this one. */
+  onShapeAll?: (shape: Pick<PageDesign, 'format' | 'size'>) => Promise<void>;
   /** The universe, for keeping a picture that stands in for a first letter. */
   universeId?: string;
   /** A frame to open on, when the studio was sent here for it. */
@@ -396,7 +398,16 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
                     : `Between passage ${page.afterParagraph} and passage ${page.afterParagraph + 1}.`}</p>
             </div>}
             <div className="page-designer__section"><h3>{book ? 'The page' : 'Paper & spacing'}</h3>
-              <label className="page-designer__field">{book ? 'Shape' : 'Page format'}<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'] })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
+              <label className="page-designer__field">{book ? 'Shape' : 'Page format'}<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'], ...(e.target.value === 'custom' && !design.size ? { size: { width: 8, height: 10 } } : {}) })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
+              {design.format === 'custom' && <div className="page-designer__coordinates">
+                <label className="page-designer__field">Width<input type="number" className="editorial-field__input" min={0.5} max={200} step={0.25} value={design.size?.width ?? 8} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n > 0) patch({ size: { width: n, height: design.size?.height ?? 10 } }); }} /></label>
+                <label className="page-designer__field">Height<input type="number" className="editorial-field__input" min={0.5} max={200} step={0.25} value={design.size?.height ?? 10} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n > 0) patch({ size: { width: design.size?.width ?? 8, height: n } }); }} /></label>
+                <p className="page-designer__quiet">In any one unit: inches, centimetres, or the picture's pixels. Only the proportion is kept; the print sets the paper.</p>
+              </div>}
+              {onShapeAll && <button type="button" className="editorial-link" disabled={saving || busy}
+                onClick={() => { if (window.confirm('Give every page of this work this shape? Each page keeps its frames and words.')) void onShapeAll({ format: design.format, size: design.size }); }}>
+                Give every page of the work this shape
+              </button>}
               <label className="page-designer__field">Paper<select className="editorial-field__input" value={design.paper} onChange={(e) => patch({ paper: e.target.value as PageDesign['paper'] })}>{Object.entries(PAPERS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
               {!plated && <Range label="Gutter" value={design.gutter} max={5} step={0.2} unit="%" onChange={(gutter) => patch({ gutter })} />}
               <Range label={book ? 'Room around the pictures' : 'Page margin'} value={design.margin} max={10} step={0.5} unit="%" onChange={(margin) => patch({ margin })} />
@@ -475,6 +486,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             </div>
             {pictures(panel.id).length > 0 && <div className="page-designer__section"><h3>The picture in the frame</h3>
               <p>The frame's corner handle sizes the frame; these size the picture inside it.</p>
+              {pictures(panel.id)[0]?.width && pictures(panel.id)[0]?.height ? <button type="button" className="editorial-button editorial-button--secondary"
+                onClick={() => { const next = frameForPicture(frame, pageRatio(design, pictures(page.panels[0]?.id ?? '')[0] ?? null), pictures(panel.id)[0]); patch({ frames: { ...frames, [selected!]: next } }); }}>
+                Size the frame to the picture
+              </button> : null}
               <label className="page-designer__field">Fit<select className="editorial-field__input" value={frame.fit ?? 'cover'} onChange={(e) => setFrame({ fit: e.target.value as PanelFrame['fit'] })}>
                 <option value="cover">Fill the frame, cropped at the edges</option>
                 <option value="contain">The whole picture, inside the frame</option>

@@ -8,7 +8,9 @@ export function validatePageDesign(design) {
   // 'picture' is the picture's own shape; 'none' is no paper at all: both for
   // a plate in an illustrated work, which is one picture rather than a page.
   // 'spread' is two facing pages of a storybook, the fold down the middle.
-  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread', 'cover'].includes(design.format)) return 'Unknown page format.';
+  if (!['comic', 'manga', 'square', 'landscape', 'picture', 'spread', 'cover', 'custom'].includes(design.format)) return 'Unknown page format.';
+  // A custom size: width by height in any one unit, within reason.
+  if (design.size !== undefined && (!object(design.size) || !number(design.size.width, 0.5, 200) || !number(design.size.height, 0.5, 200))) return 'A page size is out of range.';
   // A cover is the page that opens the work.
   if (design.role !== undefined && design.role !== 'cover') return 'Unknown page role.';
   if (!['ivory', 'white', 'black', 'none'].includes(design.paper)) return 'Unknown paper color.';

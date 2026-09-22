@@ -11,6 +11,24 @@ describe('a storybook spread', () => {
   });
 });
 
+describe('a page of its own size, and a frame sized to its picture', () => {
+  it('reads a custom size as its proportion', async () => {
+    const { pageRatio } = await import('../pageDesign');
+    expect(pageRatio({ format: 'custom', size: { width: 8, height: 10 } })).toBeCloseTo(0.8);
+    expect(pageRatio({ format: 'custom' })).toBe(1);
+  });
+
+  it('sizes the frame to the picture, keeping the width where it fits and the height where it does not', async () => {
+    const { frameForPicture } = await import('../pageDesign');
+    const frame = { x: 10, y: 10, width: 50, height: 20, imageX: 50, imageY: 50 };
+    // A square page and a 2:1 picture: the height is half the width.
+    expect(frameForPicture(frame, 1, { width: 200, height: 100 })).toMatchObject({ width: 50, height: 25 });
+    // A landscape page (2:1) and a square picture: the frame is twice as tall in shares.
+    expect(frameForPicture(frame, 2, { width: 100, height: 100 })).toMatchObject({ width: 45, height: 90 });
+    expect(frameForPicture(frame, 1, { width: null, height: null })).toEqual(frame);
+  });
+});
+
 describe('a picture in its frame', () => {
   it('fills the frame unless told to fit whole inside it', async () => {
     const { artworkStyle } = await import('../pageDesign');

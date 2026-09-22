@@ -114,7 +114,9 @@ export interface PageDesign {
    * `spread`: two facing pages of a book, the fold down the middle: a
    * landscape letter sheet, which folded gives two half-letter pages.
    */
-  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread' | 'cover';
+  format: 'comic' | 'manga' | 'square' | 'landscape' | 'picture' | 'spread' | 'cover' | 'custom';
+  /** The page's own size, width by height in any one unit, when the format is custom. */
+  size?: { width: number; height: number };
   /** A cover: the page that opens the work, before its first chapter. */
   role?: 'cover';
   /** `none`: no paper at all; the frame stands on the page it is read on. */
@@ -142,6 +144,7 @@ export const PAGE_FORMATS = {
   picture: { label: "The picture's own shape", ratio: 2 / 3 },
   spread: { label: 'Storybook spread · two pages', ratio: 11 / 8.5 },
   cover: { label: 'Cover · upright', ratio: 5.5 / 8.5 },
+  custom: { label: 'Custom size…', ratio: 1 },
 };
 export const PAPERS = {
   ivory: 'Warm ivory', white: 'Clean white', black: 'Black ink', none: 'No paper',
@@ -260,9 +263,29 @@ export const fontsOf = (texts: TextBox[] = []): string[] => [...new Set(texts.fl
  * own when the format is the picture's shape and the picture's size is
  * known. A picture whose size was never recorded falls back to a comic page.
  */
-export const pageRatio = (design: Pick<PageDesign, 'format'>, art?: { width?: number | null; height?: number | null } | null): number => (
-  design.format === 'picture' && art?.width && art?.height ? art.width / art.height : PAGE_FORMATS[design.format].ratio
+export const pageRatio = (design: Pick<PageDesign, 'format' | 'size'>, art?: { width?: number | null; height?: number | null } | null): number => (
+  design.format === 'picture' && art?.width && art?.height ? art.width / art.height
+    : design.format === 'custom' && design.size?.width && design.size?.height ? design.size.width / design.size.height
+      : PAGE_FORMATS[design.format].ratio
 );
+
+/**
+ * The frame sized to its picture's own proportions: the width kept and the
+ * height set to match, or, where that would run off the page, the height
+ * kept and the width set. Frame shares are of a page that is not square, so
+ * the page's ratio is part of the sum.
+ */
+export function frameForPicture(frame: PanelFrame, pageRatioValue: number, art: { width?: number | null; height?: number | null }): PanelFrame {
+  if (!art.width || !art.height) return frame;
+  const r = art.width / art.height;
+  let width = frame.width;
+  let height = width * pageRatioValue / r;
+  if (frame.y + height > 100) {
+    height = 100 - frame.y;
+    width = height * r / pageRatioValue;
+  }
+  return { ...frame, width: clamp(width, 2, 100 - frame.x), height: clamp(height, 2, 100 - frame.y) };
+}
 /**
  * How a storybook spread lays out its pictures: across both pages, one to a
  * page, a picture on one page with the words on the other, or several

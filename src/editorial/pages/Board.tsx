@@ -327,6 +327,14 @@ export default function Board() {
           {activePage ? view === 'design' ? <PageDesigner key={activePage.id}
             page={activePage} pictures={drawnFor} busy={busy} onDirty={setLayoutDirty} onImport={importImage}
             plated={plated} book={book || isCover(activePage.design)} paragraphs={paragraphs} universeId={universeId}
+            onShapeAll={async (shape) => {
+              // Every page of the work takes the shape; its frames and words stay.
+              await run(async () => {
+                for (const p of pages) {
+                  await editorialApi.updateWorkPage(p.id, { design: { ...designFor(p.design, { plated, book }), format: shape.format, size: shape.size } });
+                }
+              }, `Every ${leaf} is now ${shape.format === 'custom' && shape.size ? `${shape.size.width} by ${shape.size.height}` : shape.format}.`);
+            }}
             openOn={wanted === activePage.id ? activePage.panels[0]?.id ?? null : null}
             onPlace={(at) => void run(
               () => editorialApi.updateWorkPage(activePage.id, { afterParagraph: at }),
