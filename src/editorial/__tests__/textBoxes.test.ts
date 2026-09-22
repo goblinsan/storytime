@@ -165,8 +165,12 @@ describe('the page shaped by its picture', () => {
   it('centers a spread of its own height across two leaves', async () => {
     const { halfStyle } = await import('../printBook');
     // The standard spread: twice the leaf, the right leaf starting a leaf in.
-    expect(halfStyle(11 / 8.5, 'left', 100)).toEqual({ width: '200%', left: '0%' });
-    expect(halfStyle(11 / 8.5, 'right', 100)).toEqual({ width: '200%', left: '-100%' });
+    expect(halfStyle(11 / 8.5, 'left', 100)).toEqual({ width: '200%', left: '0%', top: '0%' });
+    expect(halfStyle(11 / 8.5, 'right', 100)).toEqual({ width: '200%', left: '-100%', top: '0%' });
+    // A spread shorter than two leaves sits a little way down each, the same on both.
+    const short = halfStyle(11 / 8.25, 'left', 100);
+    expect(parseFloat(short.top)).toBeCloseTo((100 - 200 * (5.5 / 8.5) / (11 / 8.25)) / 2, 5);
+    expect(halfStyle(11 / 8.25, 'right', 100).top).toBe(short.top);
     // A spread taller than two leaves is narrowed to fit, and centered.
     const tall = halfStyle(11 / 17, 'left', 100);
     expect(parseFloat(tall.width)).toBeCloseTo(100);

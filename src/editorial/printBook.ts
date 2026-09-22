@@ -45,10 +45,15 @@ export const LEAF_RATIO = 5.5 / 8.5;
  * A spread's half on a leaf: the spread at twice the leaf's width when it
  * is the shape of two leaves, narrower when it is taller than that, and
  * centered across the two leaves, so the left leaf shows its left half and
- * the right leaf the rest.
+ * the right leaf the rest, and centered down the leaf when shorter than
+ * it. The offsets are worked out rather than left to a transform, which
+ * paged output has been seen to apply differently on the two leaves.
+ * Widths are in per cent of the leaf's width, the top in per cent of its
+ * height.
  */
 export const halfStyle = (ratio: number, half: 'left' | 'right', leaf: number) => {
   const width = 2 * leaf * Math.min(1, ratio / (2 * LEAF_RATIO));
   const left = half === 'left' ? leaf - width / 2 : -width / 2;
-  return { width: `${width}%`, left: `${left}%` };
+  const height = (width / leaf) * LEAF_RATIO / ratio * leaf;
+  return { width: `${width}%`, left: `${left}%`, top: `${Math.max(0, (leaf - height) / 2)}%` };
 };
