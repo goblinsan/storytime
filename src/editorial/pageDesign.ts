@@ -1,4 +1,5 @@
 import type { WorkPanel } from './api';
+import { mediaUrl } from './mediaUrl';
 
 /**
  * Where one caption, balloon or sound effect sits, as a share of its panel.
@@ -12,6 +13,13 @@ export interface TextPlacement { x: number; y: number; width?: number }
 
 export interface PanelFrame {
   x: number; y: number; width: number; height: number; imageX: number; imageY: number;
+  /**
+   * The page's backdrop rather than a picture on it: drawn first, under
+   * every other frame and the words, filling the page and cropped to it,
+   * with none of a frame's chrome. Not the picture the page takes its
+   * shape from.
+   */
+  background?: boolean;
   /**
    * How large the artwork is drawn inside the frame, as a percentage.
    *
@@ -93,6 +101,8 @@ export interface TextStyle {
   box?: {
     fill?: string | null; opacity?: number; radius?: number; padding?: number;
     border?: { width: number; color: string } | null; shadow?: boolean;
+    /** A kept picture behind the words, filling the box. */
+    image?: string | null;
   };
   /** What is done to the letters themselves. */
   effect?: { stroke?: { width: number; color: string } | null; shadow?: boolean };
@@ -271,7 +281,9 @@ export function textBoxStyle(box: TextBox): Record<string, string | number> {
     lineHeight: s.lineHeight ?? 1.35,
     padding: `${frame.padding ?? 0}cqw`,
     borderRadius: `${frame.radius ?? 0}cqw`,
-    background: frame.fill ? frame.fill : 'transparent',
+    backgroundColor: frame.fill ? frame.fill : 'transparent',
+    backgroundImage: frame.image ? `url("${mediaUrl(frame.image)}")` : 'none',
+    backgroundSize: 'cover', backgroundPosition: 'center',
     opacity: frame.opacity ?? 1,
     border: frame.border ? `${frame.border.width}px solid ${frame.border.color}` : 'none',
     boxShadow: frame.shadow ? '0.3cqw 0.4cqw 0.8cqw rgba(0, 0, 0, 0.35)' : 'none',

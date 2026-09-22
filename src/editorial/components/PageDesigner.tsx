@@ -78,11 +78,13 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
    * placed and sized; its height follows the picture. So dragging a corner
    * scales the picture, and nothing of it is ever cut off.
    */
+  // The frame the page is shaped by: the first that is not the page's backdrop.
+  const firstPanel = page.panels.find((p) => !frames[p.id]?.background);
   const whole = (id: string, f: PanelFrame, d: PageDesign = design): PanelFrame => {
-    if (!book) return f;
+    if (!book || f.background) return f;
     const art = pictures(id)[0];
     if (!art?.width || !art?.height) return f;
-    const r = pageRatio(d, page.panels[0] ? pictures(page.panels[0].id)[0] ?? null : null);
+    const r = pageRatio(d, firstPanel ? pictures(firstPanel.id)[0] ?? null : null);
     return { ...frameForPicture(f, r, art), fit: 'contain' };
   };
   const setFrame = (next: Partial<PanelFrame>) => {
@@ -125,7 +127,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     // A layout that gives the picture a whole page, or the whole spread, sizes
     // the page to the picture when there is one: the picture fills its page
     // from the top edge to the bottom, and nothing is bare above or below.
-    const first = page.panels[0];
+    const first = firstPanel;
     const art = first ? pictures(first.id)[0] : undefined;
     const share: { width: number; side: 'left' | 'right' | 'center' } | null = id === 'spread-left' ? { width: 50, side: 'left' }
       : id === 'spread-right' ? { width: 50, side: 'right' }
@@ -313,16 +315,16 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
    * than wide dropped across a whole spread takes one page of it instead,
    * since a portrait wants a page, not a spread.
    */
-  const firstArt = page.panels[0] ? pictures(page.panels[0].id)[0] : undefined;
+  const firstArt = firstPanel ? pictures(firstPanel.id)[0] : undefined;
   /** How the page is shaped to its first picture: at the frame's width, or one page of a spread for a portrait dropped across it. */
   const shapeToFirst = (): Partial<PageDesign> | null => {
-    if (!book || !firstArt?.width || !firstArt.height || !page.panels[0]) return null;
-    const f = frames[page.panels[0].id];
+    if (!book || !firstArt?.width || !firstArt.height || !firstPanel) return null;
+    const f = frames[firstPanel.id];
     if (!f) return null;
     const portraitAcross = f.width >= 99 && firstArt.width < firstArt.height && design.format === 'spread';
     const share = portraitAcross ? { width: 50, side: 'left' as const }
       : { width: Math.round(f.width), side: f.x < 1 ? 'left' as const : f.x + f.width > 99 ? 'right' as const : 'center' as const };
-    return pageToPicture(design, page.panels[0].id, firstArt, share);
+    return pageToPicture(design, firstPanel.id, firstArt, share);
   };
   const shaped = (next: Partial<PageDesign>) => {
     patch(next);
@@ -336,8 +338,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   useEffect(() => {
     const was = sawArt.current;
     sawArt.current = firstArt?.id;
-    if (!book || was || !firstArt?.width || !firstArt.height || !page.panels[0] || design.size) return;
-    const f = frames[page.panels[0].id];
+    if (!book || was || !firstArt?.width || !firstArt.height || !firstPanel || design.size) return;
+    const f = frames[firstPanel.id];
     if (!f) return;
     const ratio = pageRatio(design, firstArt);
     const cropped = Math.abs((f.width / f.height) * ratio - firstArt.width / firstArt.height) > 0.02;
@@ -359,6 +361,30 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
   /** A picture for the first letter: kept like any picture, then named in the cap. */
+  const boxPicker = useRef<HTMLInputElement>(null);
+  const [keepingBox, setKeepingBox] = useState(false);
+  /** A picture behind the words of a box: kept like any picture, then named in the box. */
+  const keepBoxImage = async (files: File[]) => {
+    if (!textBox || files.length !== 1 || !universeId) return;
+    setKeepingBox(true);
+    try {
+      const kept = await editorialApi.uploadPicture(universeId, files[0], null, 'reference');
+      setStyle({ box: { ...frameOf, image: kept.url } });
+    } catch (e) { setMessage(`Could not keep that picture: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setKeepingBox(false); }
+  };
+  /** A frame for the page's backdrop: added, filled, and opened for its picture. */
+  const addBackdrop = async () => {
+    setSaving(true);
+    try {
+      const added = await editorialApi.addWorkPanel(page.id);
+      change({ ...design, frames: { ...frames, [added.id]: { x: 0, y: 0, width: 100, height: 100, imageX: 50, imageY: 50, fit: 'cover', background: true } } });
+      onChanged();
+      setSelected(added.id); setSelectedText(null); setTab('panel');
+      setMessage('A frame for the backdrop. Choose its picture, then save the layout.');
+    } catch (e) { setMessage(`Could not add the backdrop: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setSaving(false); }
+  };
   const keepCap = async (files: File[]) => {
     if (!textBox || files.length !== 1 || !universeId) return;
     setKeepingCap(true);
@@ -498,6 +524,12 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             <div className="page-designer__section"><h3>{book ? 'The page' : 'Paper & spacing'}</h3>
               <label className="page-designer__field">{book ? 'Shape' : 'Page format'}<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'], size: e.target.value === 'custom' ? design.size ?? { width: 8, height: 10 } : undefined })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
               {PAGE_WIDTHS[design.format] && <label className="page-designer__field">Height in inches · the {design.format} is {PAGE_WIDTHS[design.format]} wide<input type="number" className="editorial-field__input" min={2} max={40} step={0.05} value={design.size?.height ?? Math.round(PAGE_WIDTHS[design.format]! / PAGE_FORMATS[design.format].ratio * 100) / 100} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= 2) patch({ size: { width: PAGE_WIDTHS[design.format]!, height: Math.round(n * 100) / 100 } }); }} /></label>}
+              {book && <div className="page-designer__section page-designer__section--nested"><h3>Behind the words</h3>
+                {(() => { const backdrop = page.panels.find((p) => frames[p.id]?.background); return backdrop
+                  ? <p>A picture fills the page behind everything else (frame {backdrop.panelNumber}). <button type="button" className="editorial-link" onClick={() => { setSelected(backdrop.id); setTab('panel'); }}>Choose or change it</button></p>
+                  : <><p>A picture filling the whole page, under the words and any other frame, cropped to the page.</p>
+                    <button type="button" className="editorial-button editorial-button--secondary" disabled={saving || busy} onClick={() => void addBackdrop()}>+ A picture behind the words</button></>; })()}
+              </div>}
               {PAGE_WIDTHS[design.format] && firstArt?.width && <div className="page-designer__pair"><button type="button" className="editorial-button editorial-button--secondary" title="The picture whole, the page as tall as it" onClick={() => { const next = shapeToFirst(); if (next) shaped(next); }}>{design.format === 'spread' ? 'Size the spread to the picture' : 'Size the page to the picture'}</button></div>}
               {PAGE_WIDTHS[design.format] && design.size && <p className="page-designer__hint">Sized to its picture. <button type="button" className="editorial-link" onClick={() => patch({ size: undefined })}>Back to the standard {design.format}</button></p>}
               {design.format === 'custom' && <div className="page-designer__coordinates">
@@ -563,6 +595,12 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               </>}
             </div>
             <div className="page-designer__section"><h3>The box</h3>
+              <div className="page-designer__field">A picture behind the words
+                {frameOf.image
+                  ? <div className="page-designer__swatch"><img className="page-designer__cap-preview" src={mediaUrl(frameOf.image)} alt="" /><button type="button" className="editorial-link" onClick={() => setStyle({ box: { ...frameOf, image: null } })}>Remove the picture</button></div>
+                  : <div><button type="button" className="editorial-button editorial-button--secondary" disabled={keepingBox || !universeId} onClick={() => boxPicker.current?.click()}>{keepingBox ? 'Keeping…' : 'Choose a picture…'}</button></div>}
+                <input ref={boxPicker} type="file" accept="image/*" hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void keepBoxImage(files); }} />
+              </div>
               <label className="page-designer__check"><input type="checkbox" checked={Boolean(frameOf.fill)} onChange={(e) => setStyle({ box: { ...frameOf, fill: e.target.checked ? '#ffffff' : null } })} />A fill behind the words</label>
               {frameOf.fill && <label className="page-designer__field page-designer__swatch">Fill<input type="color" value={/^#[0-9a-fA-F]{6}$/.test(frameOf.fill) ? frameOf.fill : '#ffffff'} onChange={(e) => setStyle({ box: { ...frameOf, fill: e.target.value } })} /><span>{frameOf.fill}</span></label>}
               <Range label="Opacity" value={frameOf.opacity ?? 1} min={0.1} max={1} step={0.05} unit="" onChange={(opacity) => setStyle({ box: { ...frameOf, opacity } })} />
@@ -590,6 +628,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               {Object.keys(frame.text ?? {}).length > 0 && <button type="button" className="editorial-link"
                 onClick={() => setFrame({ text: undefined })}>Return the words to their default places</button>}
             </div>
+            {book && <div className="page-designer__section"><label className="page-designer__check"><input type="checkbox" checked={Boolean(frame.background)}
+              onChange={(e) => (e.target.checked
+                ? patch({ frames: { ...frames, [selected!]: { ...frame, x: 0, y: 0, width: 100, height: 100, fit: 'cover', imageScale: IMAGE_SCALE.default, imageX: 50, imageY: 50, background: true } } })
+                : setFrame({ background: false }))} />Behind the words, filling the page</label></div>}
             <div className="page-designer__section"><h3>{pictures(panel.id).length ? 'Another picture' : 'The picture'}</h3>
               <p>Drop or paste a picture onto the frame, or choose a file.{book ? ' It is shown whole, and the page takes its shape.' : ''}</p>
               <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length && !busy) void onImport(panel.id, files); }} />

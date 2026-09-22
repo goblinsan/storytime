@@ -37,11 +37,12 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
   return <div className={`page-canvas page-canvas--${design.paper}${design.format === 'spread' ? ' page-canvas--spread' : ''}${miniature ? ' page-canvas--mini' : ''}${preview ? ' page-canvas--preview' : ''}`}
     style={{ aspectRatio: ratio, '--page-margin': `${design.margin}%`, '--page-border': `${design.border}px` } as CSSProperties}>
     <div className="page-canvas__area" ref={canvasRef}>
-      {page.panels.map((panel) => {
+      {/* A backdrop is drawn first, so everything else lies over it. */}
+      {[...page.panels].sort((a, b) => Number(Boolean(frames[b.id]?.background)) - Number(Boolean(frames[a.id]?.background))).map((panel) => {
         const frame = frames[panel.id];
         const art = pictures(panel.id)[0];
         const movable = Boolean(onTextPointerDown) && !preview && !miniature;
-        return <div key={panel.id} className={`page-canvas__slot${selected === panel.id && !preview ? ' is-selected' : ''}`}
+        return <div key={panel.id} className={`page-canvas__slot${frame.background ? ' page-canvas__slot--background' : ''}${selected === panel.id && !preview ? ' is-selected' : ''}`}
           style={{ left: `${frame.x}%`, top: `${frame.y}%`, width: `${frame.width}%`, height: `${frame.height}%`,
             padding: `${design.gutter * ratio / 2}% ${design.gutter / 2}%` }}>
           <div className={`page-canvas__frame${selected === panel.id && !preview ? ' is-selected' : ''}`}

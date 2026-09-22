@@ -34,6 +34,8 @@ export function validatePageDesign(design) {
       || !number(frame.imageX, 0, 100) || !number(frame.imageY, 0, 100)) return 'A panel frame is outside the page.';
     if (frame.imageScale !== undefined && !number(frame.imageScale, 50, 400)) return 'Artwork scale is out of range.';
     if (frame.fit !== undefined && !['cover', 'contain'].includes(frame.fit)) return 'Unknown picture fit.';
+    // The page's backdrop, under everything else.
+    if (frame.background !== undefined && typeof frame.background !== 'boolean') return 'background must be a boolean.';
     // Lettering moved by hand. Absent is the ordinary case: the words are
     // wherever the automatic column puts them.
     if (frame.text !== undefined) {
@@ -93,6 +95,8 @@ function validateTexts(texts, object, number) {
       if (b.padding !== undefined && !number(b.padding, 0, 20)) return 'A padding is out of range.';
       if (b.border !== undefined && b.border !== null && (!object(b.border) || !number(b.border.width, 0, 10) || !color(b.border.color))) return 'A border is not a border.';
       if (b.shadow !== undefined && typeof b.shadow !== 'boolean') return 'shadow must be a boolean.';
+      // A picture behind the words: only a kept picture of ours.
+      if (b.image !== undefined && b.image !== null && !(typeof b.image === 'string' && /^\/media-files\/[0-9a-f]{16}\.(png|jpg|webp|gif)$/.test(b.image))) return 'A picture behind the words must be a kept picture.';
     }
     if (s.effect !== undefined) {
       const e = s.effect;

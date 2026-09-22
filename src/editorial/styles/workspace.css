@@ -6406,6 +6406,9 @@
 .page-canvas__frame[role='button'] { cursor: grab; touch-action: none; user-select: none; }
 .page-canvas__frame[role='button']:active { cursor: grabbing; }
 .page-canvas__slot.is-selected { z-index: 2; }
+/* The page's backdrop: no number, and nothing of a frame's edge. */
+.page-canvas__slot--background .page-canvas__number { display: none; }
+.page-canvas__slot--background .page-canvas__frame { box-shadow: none; }
 /* The outline sits on the frame, which is the element that says it is chosen:
    the slot carries the gutter, so an outline there floats off the artwork. */
 .page-canvas__frame.is-selected { outline: 2px solid var(--editorial-accent-primary); }

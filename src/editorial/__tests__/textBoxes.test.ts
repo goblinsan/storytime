@@ -72,7 +72,7 @@ describe('a text box', () => {
   it('carries its first letter, box and letter effects as the stylesheet reads them', () => {
     const s = textBoxStyle(box);
     expect(s).toMatchObject({ '--cap-scale': '4em', '--cap-color': '#c00', '--cap-font': '"Cinzel Decorative", Charter, Georgia, serif' });
-    expect(s).toMatchObject({ background: '#fff', opacity: 0.9, borderRadius: '2cqw', padding: '3cqw', border: '2px solid #000' });
+    expect(s).toMatchObject({ backgroundColor: '#fff', opacity: 0.9, borderRadius: '2cqw', padding: '3cqw', border: '2px solid #000' });
     expect(String(s.boxShadow)).not.toBe('none');
     expect(s['--letter-stroke']).toBe('1px #fff');
     expect(String(s['--letter-shadow'])).not.toBe('none');
@@ -80,7 +80,7 @@ describe('a text box', () => {
 
   it('has no fill, border, cap or effects until asked', () => {
     const s = textBoxStyle({ id: 't', x: 0, y: 0, width: 50, text: 'a', style: {} });
-    expect(s).toMatchObject({ background: 'transparent', border: 'none', boxShadow: 'none', '--cap-scale': '1em', '--letter-stroke': '0 transparent', '--letter-shadow': 'none' });
+    expect(s).toMatchObject({ backgroundColor: 'transparent', backgroundImage: 'none', border: 'none', boxShadow: 'none', '--cap-scale': '1em', '--letter-stroke': '0 transparent', '--letter-shadow': 'none' });
     expect(String(s.fontFamily)).toBe('Charter, Charter, Georgia, serif');
   });
 
@@ -176,5 +176,17 @@ describe('the page shaped by its picture', () => {
     expect(parseFloat(tall.width)).toBeCloseTo(100);
     expect(parseFloat(tall.left)).toBeCloseTo(50);
     expect(parseFloat(halfStyle(11 / 17, 'right', 100).left)).toBeCloseTo(-50);
+  });
+});
+
+describe('a picture behind the words', () => {
+  it('fills the box with a kept picture, the fill color under it', async () => {
+    const { textBoxStyle, newTextBox } = await import('../pageDesign');
+    const box = newTextBox('right', 'x');
+    box.style = { ...box.style, box: { fill: '#fff', image: '/media-files/0123456789abcdef.png' } };
+    const s = textBoxStyle(box);
+    expect(s.backgroundColor).toBe('#fff');
+    expect(String(s.backgroundImage)).toMatch(/^url\(".*\/media-files\/0123456789abcdef\.png"\)$/);
+    expect(s.backgroundSize).toBe('cover');
   });
 });
