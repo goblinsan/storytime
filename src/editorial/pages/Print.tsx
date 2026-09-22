@@ -72,7 +72,9 @@ export default function Print() {
   const order = useMemo(
     () => (tree.data ? readingOrder(tree.data.works, workId) : null), [tree.data, workId],
   );
-  const inStory = Boolean(order && order.pages.length > 1);
+  // In a story whenever the story is a work other than this chapter: a story
+  // of one chapter still has its cover and its title page.
+  const inStory = Boolean(order && order.story.id !== workId);
   const plated = isPlated(work.data?.type);
   const wholeStory = options.scope === 'story' && Boolean(order) && inStory;
   // Which chapters go to paper: this one, or every written one of the story.
