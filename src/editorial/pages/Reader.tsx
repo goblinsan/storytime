@@ -15,7 +15,7 @@ import Proposal from '../components/Proposal';
 import ViewBar from '../components/ViewBar';
 import DeleteRecord from '../components/DeleteRecord';
 import { mediaUrl } from '../mediaUrl';
-import { designFor, pageRatio } from '../pageDesign';
+import { designFor, isCover, pageRatio } from '../pageDesign';
 import { boardPath, readerPath, universeSectionPath } from '../paths';
 import { fixAnchor, fixBrief, fixPassageOf, selectedPassage, type SelectedPassage } from '../readerFix';
 import { transferredFiles, validatePanelFile } from '../panelImport';
@@ -213,13 +213,25 @@ export default function Reader() {
    */
   const plated = isPlated(work.data?.type);
   const book = work.data?.type === 'childrens_book';
+  /**
+   * The cover opens the reading, once: on the story's first chapter, before
+   * its title. It is a page of the story's own, so it is fetched from the
+   * story rather than the chapter; a work that stands alone keeps its cover
+   * among its own pages.
+   */
+  const firstChapter = Boolean(order && order.story.id !== workId && !order.previous);
+  const storyPages = useAsync(
+    (signal) => (firstChapter && order ? editorialApi.listWorkPages(order.story.id, signal) : Promise.resolve({ pages: [] })),
+    [firstChapter, order?.story.id],
+  );
   const plates = useAsync(
     (signal) => (plated ? editorialApi.listWorkPages(workId, signal) : Promise.resolve({ pages: [] })),
     [workId, plated],
   );
+  const cover = [...(storyPages.data?.pages ?? []), ...(plates.data?.pages ?? [])].find((p) => isCover(p.design)) ?? null;
   const pictures = useAsync(
-    (signal) => (plated ? editorialApi.listMedia(universeId, signal) : Promise.resolve([])),
-    [universeId, plated],
+    (signal) => (plated || cover ? editorialApi.listMedia(universeId, signal) : Promise.resolve([])),
+    [universeId, plated, cover?.id],
   );
   const drawnFor = useCallback(
     (panelId: string) => (pictures.data ?? []).filter((a) => a.subject?.type === 'panel' && String(a.subject.id) === panelId),
@@ -459,6 +471,11 @@ export default function Reader() {
             {/* The title, then the prose. In brief is the author's plan for the
                 chapter -- what happens in it -- and printed above the first
                 line it gave the chapter away before it was read. */}
+            {cover && (
+              <figure className="editorial-reader__plate editorial-reader__cover" style={{ ['--plate-ratio' as string]: pageRatio(designFor(cover.design), cover.panels[0] ? drawnFor(cover.panels[0].id)[0] : null) }}>
+                <PageCanvas page={cover} design={designFor(cover.design)} pictures={drawnFor} preview />
+              </figure>
+            )}
             <h1 className="editorial-reader__chapter-title">
               {work.data.title}
               {plated && (
@@ -559,7 +576,7 @@ export default function Reader() {
             {/* Placed past the end of the prose, or not placed at all: still
                 read, at the end, rather than silently left out. */}
             {(plates.data?.pages ?? [])
-              .filter((p) => p.afterParagraph == null || p.afterParagraph > paragraphs.length)
+              .filter((p) => !isCover(p.design) && (p.afterParagraph == null || p.afterParagraph > paragraphs.length))
               .map(plate)}
 
             {fixes.length > 0 && (

@@ -918,6 +918,8 @@
 /* A plate inside the reading: a printed page the column stops on. Its own
    paper, because a plate is printed rather than themed -- the reader's
    parchment or dark is about the type, not about the picture. */
+/* The cover, before the first chapter's title: the book, opened. */
+.editorial-reader__cover { margin-top: 0; margin-bottom: var(--editorial-space-10, 2.5rem); }
 .editorial-reader__plate {
   margin: var(--editorial-space-7, 2rem) auto;
   /* As tall as 39rem at most, so a portrait plate is 26rem wide and a wide
