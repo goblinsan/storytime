@@ -924,8 +924,10 @@
    as the viewport allows and never taller than the room below the header;
    a spread's half is the spread at twice the leaf's width, seen from one
    edge; a page of another shape sits centered on its leaf. */
-.editorial-reader .editorial-book { display: flex; flex-direction: column; align-items: center; gap: var(--editorial-space-4); padding: var(--editorial-space-4) var(--editorial-space-4) var(--editorial-space-8); }
-.editorial-reader .editorial-book__spread { display: flex; width: min(100%, calc((100vh - 12rem) * 11 / 8.5)); aspect-ratio: 11 / 8.5; box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020; }
+.editorial-reader .editorial-book { display: flex; flex-direction: column; align-items: center; width: 100%; box-sizing: border-box; gap: var(--editorial-space-4); padding: var(--editorial-space-4) var(--editorial-space-4) var(--editorial-space-8); }
+/* As wide as the window allows, or as tall as the room under the header,
+   whichever the opening's shape reaches first. */
+.editorial-reader .editorial-book__spread { display: flex; width: min(calc(100vw - 3rem), calc((100vh - 12rem) * var(--opening-ratio, 1.2941))); max-width: 100%; aspect-ratio: var(--opening-ratio, 11 / 8.5); box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020; }
 .editorial-reader .editorial-book__leaf { position: relative; width: 50%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #fff; }
 .editorial-reader .editorial-book__leaf--blank { background: var(--editorial-surface, #f4f1ea); }
 .editorial-reader .editorial-book__leaf + .editorial-book__leaf { border-left: 1px solid #00000014; }

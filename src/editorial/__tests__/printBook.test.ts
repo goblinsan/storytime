@@ -39,3 +39,19 @@ describe('turning to a leaf', () => {
     expect(facing(5)[openingOf(4)]).toEqual([4, 5]);
   });
 });
+
+describe('the shape of an opening on the screen', () => {
+  it('is two standard leaves for a standard book, and the spread\'s own shape for a spread sized to its picture', async () => {
+    const { openingRatio, halfStyle, LEAF_RATIO } = await import('../printBook');
+    expect(openingRatio({ ratio: LEAF_RATIO }, { ratio: LEAF_RATIO })).toBeCloseTo(11 / 8.5);
+    expect(openingRatio(null, { ratio: LEAF_RATIO })).toBeCloseTo(11 / 8.5);
+    // A spread 11 by 6.6, read at 11 by 6.6.
+    const sized = openingRatio({ ratio: 11 / 6.6, half: 'left' }, { ratio: 11 / 6.6, half: 'right' });
+    expect(sized).toBeCloseTo(11 / 6.6);
+    // On such an opening the halves fill it exactly, nothing above or below.
+    expect(halfStyle(11 / 6.6, 'left', 100, sized / 2)).toEqual({ width: '200%', left: '0%', top: '0%' });
+    // Two single pages of different heights: the opening is as tall as the taller.
+    expect(openingRatio({ ratio: 5.5 / 6 }, { ratio: LEAF_RATIO })).toBeCloseTo(11 / 8.5);
+    expect(openingRatio({ ratio: 5.5 / 6 }, { ratio: 5.5 / 7 })).toBeCloseTo(11 / 7);
+  });
+});

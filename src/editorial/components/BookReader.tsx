@@ -7,7 +7,7 @@ import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import PageCanvas from './PageCanvas';
 import { designFor, isCover, pageRatio } from '../pageDesign';
-import { bookLeaves, facing, halfStyle, LEAF_RATIO, openingOf, type Leaf } from '../printBook';
+import { bookLeaves, facing, halfStyle, openingOf, openingRatio, type Leaf } from '../printBook';
 import { boardPath } from '../paths';
 import type { ReadingOrder } from '../workTree';
 
@@ -70,28 +70,34 @@ export default function BookReader({ universeId, workId, order, drawnFor }: {
   if (gathered.status === 'error') return <ErrorState title="Could not gather the pages" error={gathered.error} onRetry={gathered.retry} />;
   if (!book) return <LoadingState label="Gathering the pages…" />;
 
+  const ratioOf = (l: Leaf) => pageRatio(designFor(l.page.design, { plated: true, book: true }), l.page.panels[0] ? drawnFor(l.page.panels[0].id)[0] : null);
+  const [left, right] = book.openings[at] ?? [0, 0];
+  const leftLeaf = left ? book.leaves[left - 1] : null;
+  const rightLeaf = right ? book.leaves[right - 1] : null;
+  // The opening is the shape of what is on it; each leaf is half of that.
+  const opening = openingRatio(leftLeaf ? { ratio: ratioOf(leftLeaf), half: leftLeaf.half } : null, rightLeaf ? { ratio: ratioOf(rightLeaf), half: rightLeaf.half } : null);
+  const leafRatio = opening / 2;
   const leaf = (l: Leaf | null, key: string) => {
     if (!l) return <div key={key} className="editorial-book__leaf editorial-book__leaf--blank" />;
     const design = designFor(l.page.design, { plated: true, book: true });
-    const ratio = pageRatio(design, l.page.panels[0] ? drawnFor(l.page.panels[0].id)[0] : null);
+    const ratio = ratioOf(l);
     const canvas = <PageCanvas page={l.page} design={design} pictures={drawnFor} preview />;
     return (
       <div key={key} className="editorial-book__leaf">
         {l.half
-          ? <div className="editorial-book__half" style={halfStyle(ratio, l.half, 100)}>{canvas}</div>
-          : <div className="editorial-book__fit" style={{ width: `${Math.min(100, (ratio / LEAF_RATIO) * 100)}%` }}>{canvas}</div>}
+          ? <div className="editorial-book__half" style={halfStyle(ratio, l.half, 100, leafRatio)}>{canvas}</div>
+          : <div className="editorial-book__fit" style={{ width: `${Math.min(100, (ratio / leafRatio) * 100)}%` }}>{canvas}</div>}
       </div>
     );
   };
-  const [left, right] = book.openings[at] ?? [0, 0];
   const shown = [left, right].filter(Boolean).map((k) => book.leaves[k - 1]).filter((l): l is Leaf => Boolean(l));
   const parts = [...new Set(shown.map((l) => book.byPage.get(l.page.id)).filter(Boolean))] as { id: string; title: string }[];
   const numbers = [left, right].filter(Boolean);
   return (
     <div className="editorial-book" aria-label="The book, open">
-      <div className="editorial-book__spread">
-        {leaf(left ? book.leaves[left - 1] : null, 'left')}
-        {leaf(right ? book.leaves[right - 1] : null, 'right')}
+      <div className="editorial-book__spread" style={{ ['--opening-ratio' as string]: opening }}>
+        {leaf(leftLeaf, 'left')}
+        {leaf(rightLeaf, 'right')}
       </div>
       <div className="editorial-book__nav">
         <button type="button" className="editorial-button editorial-button--icon" aria-label="Previous pages" title="Previous pages (←)" disabled={at === 0} onClick={() => turn(-1)}>

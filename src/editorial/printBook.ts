@@ -51,9 +51,23 @@ export const LEAF_RATIO = 5.5 / 8.5;
  * Widths are in per cent of the leaf's width, the top in per cent of its
  * height.
  */
-export const halfStyle = (ratio: number, half: 'left' | 'right', leaf: number) => {
-  const width = 2 * leaf * Math.min(1, ratio / (2 * LEAF_RATIO));
+export const halfStyle = (ratio: number, half: 'left' | 'right', leaf: number, leafRatio = LEAF_RATIO) => {
+  const width = 2 * leaf * Math.min(1, ratio / (2 * leafRatio));
   const left = half === 'left' ? leaf - width / 2 : -width / 2;
-  const height = (width / leaf) * LEAF_RATIO / ratio * leaf;
+  const height = (width / leaf) * leafRatio / ratio * leaf;
   return { width: `${width}%`, left: `${left}%`, top: `${Math.max(0, (leaf - height) / 2)}%` };
 };
+
+/**
+ * The shape of an opening on the screen, where there is no paper to fill:
+ * as wide as a spread and as tall as the tallest thing on it, a spread at
+ * the spread's width or a single page at half of it. Two standard leaves
+ * make the standard opening; a spread sized to its picture is read at its
+ * own shape. Ratios are width over height; a blank leaf has none.
+ */
+export function openingRatio(left: { ratio: number; half?: 'left' | 'right' } | null, right: { ratio: number; half?: 'left' | 'right' } | null): number {
+  const heights = [left, right].filter((l): l is NonNullable<typeof l> => Boolean(l))
+    .map((l) => (l.half ? 2 * LEAF_RATIO : LEAF_RATIO) * 8.5 / l.ratio);
+  const height = heights.length ? Math.max(...heights) : 8.5;
+  return (2 * LEAF_RATIO * 8.5) / height;
+}
