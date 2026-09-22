@@ -486,10 +486,21 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             </div>
             {pictures(panel.id).length > 0 && <div className="page-designer__section"><h3>The picture in the frame</h3>
               <p>The frame's corner handle sizes the frame; these size the picture inside it.</p>
-              {pictures(panel.id)[0]?.width && pictures(panel.id)[0]?.height ? <button type="button" className="editorial-button editorial-button--secondary"
-                onClick={() => { const next = frameForPicture(frame, pageRatio(design, pictures(page.panels[0]?.id ?? '')[0] ?? null), pictures(panel.id)[0]); patch({ frames: { ...frames, [selected!]: next } }); }}>
-                Size the frame to the picture
-              </button> : null}
+              {pictures(panel.id)[0]?.width && pictures(panel.id)[0]?.height ? <div className="page-designer__pair">
+                <button type="button" className="editorial-button editorial-button--secondary"
+                  onClick={() => { const next = frameForPicture(frame, pageRatio(design, pictures(page.panels[0]?.id ?? '')[0] ?? null), pictures(panel.id)[0]); patch({ frames: { ...frames, [selected!]: next } }); }}>
+                  Size the frame to the picture
+                </button>
+                {/* The other way round: the page takes the picture's shape and
+                    the frame fills it, so nothing of the page shows around. A
+                    frame sized to its picture on a taller page leaves the rest
+                    of the page bare below it, which is a page choice, not a
+                    frame one. */}
+                {page.panels[0]?.id === panel.id && <button type="button" className="editorial-button editorial-button--secondary"
+                  onClick={() => patch({ format: 'picture', frames: { ...frames, [selected!]: { ...frame, x: 0, y: 0, width: 100, height: 100, fit: 'cover', imageScale: IMAGE_SCALE.default, imageX: 50, imageY: 50 } } })}>
+                  Make the page the picture's size
+                </button>}
+              </div> : null}
               <label className="page-designer__field">Fit<select className="editorial-field__input" value={frame.fit ?? 'cover'} onChange={(e) => setFrame({ fit: e.target.value as PanelFrame['fit'] })}>
                 <option value="cover">Fill the frame, cropped at the edges</option>
                 <option value="contain">The whole picture, inside the frame</option>
