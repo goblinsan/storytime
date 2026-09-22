@@ -6437,6 +6437,11 @@
 .editorial-app .page-canvas__textbox-resize { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; min-height: 0; padding: 0; border: 2px solid #fff; border-radius: 0; background: var(--editorial-accent-primary); cursor: nwse-resize; touch-action: none; opacity: 0; }
 .page-canvas__textbox--movable:hover > .page-canvas__textbox-resize, .page-canvas__textbox.is-selected > .page-canvas__textbox-resize, .editorial-app .page-canvas__textbox-resize:focus-visible { opacity: 1; }
 /* The designer's swatches and the words' own controls. */
+/* A spread's layout diagram: two pages side by side, the fold between, and
+   a mark where the words go. */
+.page-designer__diagram--spread { aspect-ratio: 11 / 8.5; height: auto; }
+.page-designer__diagram--spread::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed currentColor; opacity: 0.4; }
+.page-designer__diagram--spread b { position: absolute; top: 14%; width: 36%; height: 30%; border-radius: var(--editorial-radius-xs, 2px); background: repeating-linear-gradient(currentColor 0 2px, transparent 2px 5px); opacity: 0.45; }
 .page-designer__swatch { display: flex; align-items: center; gap: var(--editorial-space-2); }
 .page-designer__swatch input[type="color"] { width: 2.2rem; height: 1.6rem; padding: 0; border: 1px solid var(--editorial-border-strong); border-radius: var(--editorial-radius-control); background: none; }
 .editorial-app .page-designer__words { min-height: 6rem; font-family: var(--editorial-font-reader); }

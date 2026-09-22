@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
 import {
   clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
-  PAGE_FORMATS, pageRatio, PAPERS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle,
+  PAGE_FORMATS, pageRatio, PAPERS, SPREAD_LAYOUTS, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle,
 } from '../pageDesign';
 import { ensureFont } from '../fonts';
 import PageCanvas from './PageCanvas';
@@ -90,12 +90,18 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     } catch (e) { setMessage(`Could not save: ${e instanceof Error ? e.message : String(e)}`); }
     finally { setSaving(false); }
   };
-  const preset = async (id: PageDesign['preset'], count: number) => {
-    if (page.panels.length) { patch({ preset: id, frames: {} }); return; }
+  /**
+   * A layout chosen: the frames take its places (kept if there already are
+   * frames; made if there are none), and a spread that puts the words on one
+   * page gets a box of words there when it has none yet.
+   */
+  const preset = async (id: PageDesign['preset'], count: number, words?: 'left' | 'right') => {
+    const texts = words && !(design.texts ?? []).length ? [newTextBox(words)] : design.texts;
+    if (page.panels.length) { patch({ preset: id, frames: {}, texts }); return; }
     setSaving(true);
     try {
       for (let i = 0; i < count; i++) await editorialApi.addWorkPanel(page.id);
-      change({ ...design, preset: id, frames: {} }); onChanged();
+      change({ ...design, preset: id, frames: {}, texts }); onChanged();
     } catch (e) { setMessage(`Could not create the layout: ${e instanceof Error ? e.message : String(e)}`); onChanged(); }
     finally { setSaving(false); }
   };
@@ -332,7 +338,23 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
         </div>
         <fieldset className="page-designer__controls" disabled={saving || busy}>
           {tab === 'page' ? <>
-            <div className="page-designer__section"><h2>Set the rhythm.</h2><p>A layout is a starting point. Shape every frame to fit the story.</p>
+            {/* Each form has its own ways of laying out a page. A comic page has a
+                rhythm of panels; a storybook spread has its pictures across the
+                pages or on one of them, with the words on the other; a plate in
+                prose is one illustration and has no layout to choose. */}
+            {book ? <div className="page-designer__section"><h2>Lay out the spread.</h2><p>Pictures across both pages, one to a page, or several small ones. Every frame can be dragged and sized afterwards; the layout is where it starts.</p>
+              <div className="page-designer__presets page-designer__presets--spread">{SPREAD_LAYOUTS.map((item) => <button type="button" key={item.id}
+                className={`editorial-button editorial-button--secondary page-designer__preset${design.preset === item.id ? ' is-selected' : ''}`}
+                aria-pressed={design.preset === item.id} title={item.detail} onClick={() => void preset(item.id, item.count, item.words)}>
+                <span className="page-designer__diagram page-designer__diagram--spread" aria-hidden="true">{layoutFrames(item.count, item.id).map((f, i) => <i key={i} style={{ left: `${f.x}%`, top: `${f.y}%`, width: `${f.width}%`, height: `${f.height}%` }} />)}{item.words && <b style={{ left: item.words === 'left' ? '8%' : '56%' }} />}</span>
+                <strong>{item.name}</strong><small>{item.detail}</small>
+              </button>)}</div>
+              {page.panels.length > 0 && <button type="button" className="editorial-link" onClick={() => patch({ frames: {} })}>Put the frames back where the layout has them</button>}
+            </div>
+            : plated ? <div className="page-designer__section"><h2>One illustration.</h2><p>A plate is one picture, at the picture's own shape, standing on the page it is read on. There is no layout to choose; drop the picture into its frame.</p>
+              {page.panels.length === 0 && <button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add its frame</button>}
+            </div>
+            : <div className="page-designer__section"><h2>Set the rhythm.</h2><p>A layout is a starting point. Shape every frame to fit the story.</p>
               <div className="page-designer__presets">{LAYOUTS.map((item) => <button type="button" key={item.id}
                 className={`editorial-button editorial-button--secondary page-designer__preset${design.preset === item.id ? ' is-selected' : ''}`}
                 aria-pressed={design.preset === item.id} title={item.detail} onClick={() => void preset(item.id, item.count)}>
@@ -340,7 +362,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
                 <strong>{item.name}</strong><small>{page.panels.length ? 'Fits your panels' : `${item.count} panels`}</small>
               </button>)}</div>
               <button type="button" className="editorial-link" onClick={() => { if (page.panels.length) patch({ frames: {} }); else void preset('grid', 1); }}>{page.panels.length ? 'Reset frame positions' : 'Start with a single splash panel'}</button>
-            </div>
+            </div>}
             {plated && <div className="page-designer__section"><h3>Where it falls</h3>
               <p>The prose runs to {paragraphs} {paragraphs === 1 ? 'passage' : 'passages'}. A plate is read where you place it, and the reader stops on it.</p>
               <label className="page-designer__field">After passage
@@ -358,16 +380,19 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
                     ? 'It closes the chapter, after the last passage.'
                     : `Between passage ${page.afterParagraph} and passage ${page.afterParagraph + 1}.`}</p>
             </div>}
-            <div className="page-designer__section"><h3>Paper & spacing</h3>
-              <label className="page-designer__field">Page format<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'] })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
+            <div className="page-designer__section"><h3>{book ? 'The page' : 'Paper & spacing'}</h3>
+              <label className="page-designer__field">{book ? 'Shape' : 'Page format'}<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'] })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
               <label className="page-designer__field">Paper<select className="editorial-field__input" value={design.paper} onChange={(e) => patch({ paper: e.target.value as PageDesign['paper'] })}>{Object.entries(PAPERS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-              <Range label="Gutter" value={design.gutter} max={5} step={0.2} unit="%" onChange={(gutter) => patch({ gutter })} />
-              <Range label="Page margin" value={design.margin} max={10} step={0.5} unit="%" onChange={(margin) => patch({ margin })} />
+              {!plated && <Range label="Gutter" value={design.gutter} max={5} step={0.2} unit="%" onChange={(gutter) => patch({ gutter })} />}
+              <Range label={book ? 'Room around the pictures' : 'Page margin'} value={design.margin} max={10} step={0.5} unit="%" onChange={(margin) => patch({ margin })} />
               <Range label="Frame border" value={design.border} max={5} step={0.5} unit="px" onChange={(border) => patch({ border })} />
-              <label className="page-designer__check"><input type="checkbox" checked={design.showText} onChange={(e) => patch({ showText: e.target.checked })} />Show captions, dialogue & sound</label>
+              {!book && !plated && <label className="page-designer__check"><input type="checkbox" checked={design.showText} onChange={(e) => patch({ showText: e.target.checked })} />Show captions, dialogue & sound</label>}
             </div>
-            <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>{book ? '+ Add a frame' : '+ Add panel'}</button>
-              {book && <button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>+ Add words</button>}</div>
+            {book ? <div className="page-designer__section"><h3>More on the spread</h3><p>Another frame takes a small place on the right page; words go where you drag them.</p>
+              <button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add a frame</button>
+              {' '}
+              <button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>+ Add words</button></div>
+            : !plated && <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>}
           </> : tab === 'text' ? (textBox ? <>
             <div className="page-designer__section"><h3>The words</h3>
               <textarea className="editorial-field__input page-designer__words" aria-label="The words" value={textBox.text} onChange={(e) => setBox({ text: e.target.value })} />

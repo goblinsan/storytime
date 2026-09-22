@@ -50,3 +50,20 @@ describe('a text box', () => {
     expect(newTextBox().id).not.toBe(newTextBox().id);
   });
 });
+
+describe('a spread layout', () => {
+  it('places pictures across the spread, one to a page, on one page, or small', async () => {
+    const { layoutFrames, SPREAD_LAYOUTS } = await import('../pageDesign');
+    const at = (id: Parameters<typeof layoutFrames>[1], n: number) => layoutFrames(n, id).map((f) => [f.x, f.y, f.width, f.height]);
+    expect(at('spread-full', 1)).toEqual([[0, 0, 100, 100]]);
+    expect(at('spread-pages', 2)).toEqual([[0, 0, 50, 100], [50, 0, 50, 100]]);
+    expect(at('spread-left', 1)).toEqual([[0, 0, 50, 100]]);
+    expect(at('spread-right', 1)).toEqual([[50, 0, 50, 100]]);
+    expect(at('spread-quads', 4)).toHaveLength(4);
+    expect(at('spread-trio', 3)[0]).toEqual([0, 0, 50, 100]);
+    // A picture beyond the layout's places takes a small place on the right page.
+    const extra = at('spread-full', 2)[1];
+    expect(extra[0]).toBeGreaterThanOrEqual(50);
+    expect(SPREAD_LAYOUTS.find((l) => l.id === 'spread-left')?.words).toBe('right');
+  });
+});

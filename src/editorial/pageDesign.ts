@@ -97,7 +97,8 @@ export interface TextBox {
 }
 
 export interface PageDesign {
-  preset: 'grid' | 'cinematic' | 'hero' | 'focus';
+  /** A comic page's rhythm, or a storybook spread's layout. */
+  preset: 'grid' | 'cinematic' | 'hero' | 'focus' | SpreadPreset;
   /**
    * `picture`: the page takes the shape of the picture in its first frame.
    * `spread`: two facing pages of a book, the fold down the middle: a
@@ -148,7 +149,7 @@ export const PLATE_DESIGN: PageDesign = {
  * the edges, and across the fold.
  */
 export const BOOK_DESIGN: PageDesign = {
-  ...DEFAULT_DESIGN, format: 'spread', paper: 'white', margin: 0, border: 0, gutter: 0, texts: [],
+  ...DEFAULT_DESIGN, preset: 'spread-full', format: 'spread', paper: 'white', margin: 0, border: 0, gutter: 0, texts: [],
 };
 
 /**
@@ -181,10 +182,10 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
 };
 
 let textBoxes = 0;
-/** A new box of words, placed on the right-hand page with some words to replace. */
-export const newTextBox = (): TextBox => ({
+/** A new box of words, on the right-hand page unless asked for the left, with some words to replace. */
+export const newTextBox = (page: 'left' | 'right' = 'right'): TextBox => ({
   id: `text-${Date.now().toString(36)}-${(textBoxes += 1)}`,
-  x: 56, y: 12, width: 36, text: 'Once upon a time…', style: { ...DEFAULT_TEXT_STYLE },
+  x: page === 'left' ? 8 : 56, y: 12, width: 36, text: 'Once upon a time…', style: { ...DEFAULT_TEXT_STYLE },
 });
 
 const quoted = (family: string) => (/[^a-zA-Z0-9-]/.test(family) ? `"${family}"` : family);
@@ -235,6 +236,23 @@ export const fontsOf = (texts: TextBox[] = []): string[] => [...new Set(texts.fl
 export const pageRatio = (design: Pick<PageDesign, 'format'>, art?: { width?: number | null; height?: number | null } | null): number => (
   design.format === 'picture' && art?.width && art?.height ? art.width / art.height : PAGE_FORMATS[design.format].ratio
 );
+/**
+ * How a storybook spread lays out its pictures: across both pages, one to a
+ * page, a picture on one page with the words on the other, or several
+ * small ones. A frame can be dragged and sized afterwards; the layout is
+ * where it starts.
+ */
+export type SpreadPreset = 'spread-full' | 'spread-pages' | 'spread-left' | 'spread-right' | 'spread-quads' | 'spread-trio';
+export const SPREAD_LAYOUTS: ReadonlyArray<{ id: SpreadPreset; name: string; detail: string; count: number; words?: 'left' | 'right' }> = [
+  { id: 'spread-full', name: 'Across the spread', detail: 'One picture over both pages, edge to edge', count: 1 },
+  { id: 'spread-pages', name: 'One each page', detail: 'A picture on the left page and one on the right', count: 2 },
+  { id: 'spread-left', name: 'Picture left, words right', detail: 'The picture fills the left page; the words sit on the right', count: 1, words: 'right' },
+  { id: 'spread-right', name: 'Words left, picture right', detail: 'The words sit on the left page; the picture fills the right', count: 1, words: 'left' },
+  { id: 'spread-quads', name: 'Small pictures', detail: 'Two small pictures on each page, with room around them', count: 4 },
+  { id: 'spread-trio', name: 'One big, two small', detail: 'A picture over the left page, two smaller ones on the right', count: 3 },
+];
+export const isSpreadPreset = (preset: string): preset is SpreadPreset => preset.startsWith('spread-');
+
 export const LAYOUTS = [
   { id: 'grid', name: 'Classic', detail: 'A steady, balanced rhythm', count: 6 },
   { id: 'cinematic', name: 'Widescreen', detail: 'Room for the world to breathe', count: 3 },
@@ -263,7 +281,6 @@ export function layoutFrames(count: number, preset: PageDesign['preset']): Panel
   if (count === 0) return [];
   const frame = (x: number, y: number, width: number, height: number): PanelFrame =>
     ({ x, y, width, height, imageX: 50, imageY: 50 });
-  if (count === 1) return [frame(0, 0, 100, 100)];
   const grid = (n: number, y: number, height: number, columns: number) => {
     columns = Math.max(columns, Math.ceil(n / Math.floor(height / 2)));
     const rows = Math.ceil(n / columns);
@@ -273,6 +290,17 @@ export function layoutFrames(count: number, preset: PageDesign['preset']): Panel
       return frame((i % columns) * 100 / inRow, y + row * height / rows, 100 / inRow, height / rows);
     });
   };
+  if (isSpreadPreset(preset)) {
+    const set: PanelFrame[] = preset === 'spread-full' ? [frame(0, 0, 100, 100)]
+      : preset === 'spread-pages' ? [frame(0, 0, 50, 100), frame(50, 0, 50, 100)]
+        : preset === 'spread-left' ? [frame(0, 0, 50, 100)]
+          : preset === 'spread-right' ? [frame(50, 0, 50, 100)]
+            : preset === 'spread-quads' ? [frame(5, 6, 40, 42), frame(5, 52, 40, 42), frame(55, 6, 40, 42), frame(55, 52, 40, 42)]
+              : [frame(0, 0, 50, 100), frame(56, 6, 38, 42), frame(56, 52, 38, 42)];
+    // More pictures than the layout has places for take small places on the right page.
+    return [...set, ...grid(Math.max(0, count - set.length), 60, 36, 2).map((f) => ({ ...f, x: 50 + f.x / 2, width: f.width / 2 }))].slice(0, count);
+  }
+  if (count === 1) return [frame(0, 0, 100, 100)];
   if (preset === 'cinematic') return grid(count, 0, 100, 1);
   if (preset === 'hero') return [frame(0, 0, 100, 44), ...grid(count - 1, 44, 56, 2)];
   if (preset === 'focus') return [...grid(count - 1, 0, 56, 2), frame(0, 56, 100, 44)];

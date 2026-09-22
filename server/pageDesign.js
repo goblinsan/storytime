@@ -3,7 +3,8 @@ export function validatePageDesign(design) {
   const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
   const number = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
   if (!object(design)) return 'design must be an object.';
-  if (!['grid', 'cinematic', 'hero', 'focus'].includes(design.preset)) return 'Unknown page layout.';
+  // The comic page's rhythms, and a storybook spread's layouts.
+  if (!['grid', 'cinematic', 'hero', 'focus', 'spread-full', 'spread-pages', 'spread-left', 'spread-right', 'spread-quads', 'spread-trio'].includes(design.preset)) return 'Unknown page layout.';
   // 'picture' is the picture's own shape; 'none' is no paper at all: both for
   // a plate in an illustrated work, which is one picture rather than a page.
   // 'spread' is two facing pages of a storybook, the fold down the middle.
