@@ -70,7 +70,22 @@ export async function pdfAvailable() {
  * The print view at `url`, as PDF bytes. Waits for the sheets to be set,
  * the type to arrive and every picture to load before printing.
  */
-export async function renderPdf(url, { timeoutMs = 120_000 } = {}) {
+/**
+ * One render per print view at a time: a second request for the same sheets
+ * while the first is still rendering shares its result rather than starting
+ * another browser, since a browser is the heaviest thing this server runs.
+ */
+const inFlight = new Map();
+export function renderPdf(url, { render = renderPdfNow, ...options } = {}) {
+  const running = inFlight.get(url);
+  if (running) return running;
+  const job = render(url, options).finally(() => inFlight.delete(url));
+  inFlight.set(url, job);
+  return job;
+}
+export const rendersInFlight = () => inFlight.size;
+
+async function renderPdfNow(url, { timeoutMs = 120_000 } = {}) {
   const kit = await browserKit();
   const found = kit && chromiumPath({ own: ownPath(kit) });
   if (!found) throw new Error('PDF rendering is not available here.');

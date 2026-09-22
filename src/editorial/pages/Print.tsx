@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBookOpen, faFilePdf, faPrint } from '@fortawesome/free-solid-svg-icons';
+import { faBookOpen, faCircleNotch, faFilePdf, faPrint } from '@fortawesome/free-solid-svg-icons';
 import { API_BASE, editorialApi, type DerivativeWork, type WorkPage } from '../api';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -177,6 +177,31 @@ export default function Print() {
 
   const [choosing, setChoosing] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
+  // A PDF takes the server a while for a book full of pictures; the button
+  // says so and takes no second click until the file has arrived.
+  const [makingPdf, setMakingPdf] = useState(false);
+  const downloadPdf = async () => {
+    if (makingPdf) return;
+    setMakingPdf(true); setSaid(null);
+    const url = `${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error((body as { error?: string }).error ?? `The server answered ${response.status}.`);
+      }
+      const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'story.pdf';
+      const blob = await response.blob();
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 60_000);
+    } catch (e) {
+      setSaid(`The PDF could not be made: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setMakingPdf(false);
+    }
+  };
 
   // On a screen narrower than the sheet, the sheets are shown smaller, whole.
   const sheetWidth = booklet || book ? PAPER.landscape.width : paper.width;
@@ -422,14 +447,17 @@ export default function Print() {
             <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
             {' PDF'}
           </button>
-          : <a
+          : <button
+            type="button"
             className="editorial-button editorial-button--ghost"
-            href={`${API_BASE}/derivatives/surface/${encodeURIComponent(wholeStory && order ? order.story.id : workId)}/pdf?${printOptionsQuery(wholeStory ? options : { ...options, scope: 'chapter' })}`}
-            download
+            disabled={makingPdf || !ready}
+            aria-busy={makingPdf}
+            title={makingPdf ? 'The server is rendering the sheets; the file downloads when it is done.' : 'The sheets as a PDF file, made on the server.'}
+            onClick={() => void downloadPdf()}
           >
-            <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
-            {' PDF'}
-          </a>}
+            <FontAwesomeIcon icon={makingPdf ? faCircleNotch : faFilePdf} spin={makingPdf} aria-hidden="true" />
+            {makingPdf ? ' Making the PDF…' : ' PDF'}
+          </button>}
         <button
           type="button"
           className="editorial-button editorial-button--secondary"
