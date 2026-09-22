@@ -101,8 +101,11 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
    * frames; made if there are none), and a spread that puts the words on one
    * page gets a box of words there when it has none yet.
    */
+  // The words a new box carries: the part's own, the first time a box is put
+  // on the page; a further box starts near enough empty to be written in.
+  const wordsForBox = () => (prose.length && !(design.texts ?? []).length ? prose.join('\n\n') : (design.texts ?? []).length ? 'Words…' : 'Once upon a time…');
   const preset = async (id: PageDesign['preset'], count: number, words?: WordsPlace) => {
-    const texts = words && !(design.texts ?? []).length ? [newTextBox(words)] : design.texts;
+    const texts = words && !(design.texts ?? []).length ? [newTextBox(words, wordsForBox())] : design.texts;
     // A spread's layout wants the spread's shape; a single page's layout wants
     // one page, unless the page already has a single-page shape of its own.
     const format = isSpreadPreset(id) ? 'spread' : isPagePreset(id) && design.format === 'spread' ? 'page' : design.format;
@@ -264,8 +267,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   const frameOf = { ...DEFAULT_TEXT_STYLE.box!, ...(style.box ?? {}) };
   const effect = { ...DEFAULT_TEXT_STYLE.effect!, ...(style.effect ?? {}) };
   const selectText = (id: string) => { setSelectedText(id); setSelected(null); setTab('text'); };
-  const addText = (text?: string) => {
-    const box = newTextBox('right', text);
+  const addText = () => {
+    // Where the page's layout puts its words, or the right page of a spread.
+    const place = [...SPREAD_LAYOUTS, ...PAGE_LAYOUTS].find((l) => l.id === design.preset)?.words ?? (isPagePreset(design.preset) ? 'bottom' : 'right');
+    const box = newTextBox(place, wordsForBox());
     setTexts([...texts, box]);
     selectText(box.id);
   };
@@ -433,14 +438,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
                   boxes of its own and usually wants the frames silent. */}
               <label className="page-designer__check"><input type="checkbox" checked={design.showText} onChange={(e) => patch({ showText: e.target.checked })} />{book || plated ? "Show the frames' own words (caption, dialogue, sound)" : 'Show captions, dialogue & sound'}</label>
             </div>
-            {book ? <div className="page-designer__section"><h3>More on the spread</h3><p>Another frame takes a small place on the right page; words go where you drag them.</p>
+            {book ? <div className="page-designer__section"><h3>{design.format === 'spread' ? 'More on the spread' : 'More on the page'}</h3><p>{design.format === 'spread' ? 'Another frame takes a small place on the right page; words go where you drag them.' : 'Another frame takes a small place at the foot; words go where you drag them.'}</p>
               <button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add a frame</button>
               {' '}
-              <button type="button" className="editorial-button editorial-button--secondary" onClick={() => addText()}>+ Add words</button>
-              {prose.length > 0 && <>
-                {' '}
-                <button type="button" className="editorial-button editorial-button--secondary" title="A box holding every passage of this part" onClick={() => addText(prose.join('\n\n'))}>+ The work's words</button>
-              </>}</div>
+              <button type="button" className="editorial-button editorial-button--secondary" title={prose.length && !texts.length ? "A box carrying this part's words" : 'A box of words to write in'} onClick={addText}>{prose.length && !texts.length ? "+ Add the part's words" : '+ Add words'}</button></div>
             : !plated && <div className="page-designer__section"><h3>The next moment</h3><p>New panels reflow the page so every frame has room.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>}
           </> : tab === 'text' ? (textBox ? <>
             <div className="page-designer__section"><h3>The words</h3>
@@ -499,7 +500,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               <label className="page-designer__check"><input type="checkbox" checked={Boolean(effect.shadow)} onChange={(e) => setStyle({ effect: { ...effect, shadow: e.target.checked } })} />A shadow under the letters</label>
             </div>
             <div className="page-designer__section"><button type="button" className="editorial-link editorial-link--discard" onClick={removeText}>Remove these words</button></div>
-          </> : <div className="page-designer__section"><h2>Words on the page.</h2><p>Select a box of words on the spread to dress it, or add one.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={() => addText()}>+ Add words</button></div>)
+          </> : <div className="page-designer__section"><h2>Words on the page.</h2><p>{prose.length && !texts.length ? "This part's words are not on the page yet." : 'Select a box of words on the page to dress it, or add one.'}</p><button type="button" className="editorial-button editorial-button--secondary" onClick={addText}>{prose.length && !texts.length ? "+ Add the part's words" : '+ Add words'}</button></div>)
           : panel && frame ? <>
             <div className="page-designer__section"><h3>Frame composition</h3><p>Arrow keys move a selected frame, and a caption or balloon once it has the focus. Hold Shift for larger steps.</p>
               <div className="page-designer__coordinates">{(['x', 'y', 'width', 'height'] as const).map((key) => <label key={key} className="page-designer__field">{({ x: 'Left', y: 'Top', width: 'Width', height: 'Height' })[key]} %<input type="number" className="editorial-field__input" min={key === 'width' || key === 'height' ? 2 : 0} max={100} step={0.5} value={Math.round(frame[key] * 10) / 10} onChange={(e) => {
