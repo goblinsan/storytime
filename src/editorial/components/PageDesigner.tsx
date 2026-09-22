@@ -72,12 +72,25 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     setPast((items) => [...items.slice(-49), design]); setFuture([]); setDesign(next); setMessage('');
   };
   const patch = (next: Partial<PageDesign>) => change({ ...design, ...next });
+  /**
+   * A storybook never crops a picture: a frame with a picture in it takes the
+   * picture's own shape, whatever it is asked to be. Its width is what is
+   * placed and sized; its height follows the picture. So dragging a corner
+   * scales the picture, and nothing of it is ever cut off.
+   */
+  const whole = (id: string, f: PanelFrame, d: PageDesign = design): PanelFrame => {
+    if (!book) return f;
+    const art = pictures(id)[0];
+    if (!art?.width || !art?.height) return f;
+    const r = pageRatio(d, page.panels[0] ? pictures(page.panels[0].id)[0] ?? null : null);
+    return { ...frameForPicture(f, r, art), fit: 'contain' };
+  };
   const setFrame = (next: Partial<PanelFrame>) => {
     if (!selected || !frame) return;
     const updated = { ...frame, ...next };
     updated.width = clamp(updated.width, 2, 100 - updated.x);
     updated.height = clamp(updated.height, 2, 100 - updated.y);
-    patch({ frames: { ...frames, [selected]: updated } });
+    patch({ frames: { ...frames, [selected]: whole(selected, updated) } });
   };
   const undo = () => {
     if (!past.length) return;
@@ -109,11 +122,23 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     // A spread's layout wants the spread's shape; a single page's layout wants
     // one page, unless the page already has a single-page shape of its own.
     const format = isSpreadPreset(id) ? 'spread' : isPagePreset(id) && design.format === 'spread' ? 'page' : design.format;
-    if (page.panels.length) { patch({ preset: id, format, frames: {}, texts }); return; }
+    // A layout that gives the picture a whole page, or the whole spread, sizes
+    // the page to the picture when there is one: the picture fills its page
+    // from the top edge to the bottom, and nothing is bare above or below.
+    const first = page.panels[0];
+    const art = first ? pictures(first.id)[0] : undefined;
+    const share: { width: number; side: 'left' | 'right' | 'center' } | null = id === 'spread-left' ? { width: 50, side: 'left' }
+      : id === 'spread-right' ? { width: 50, side: 'right' }
+        : id === 'spread-full' || id === 'page-full' || id === 'page-picture' ? { width: 100, side: 'left' } : null;
+    const fitted = first && art?.width && art?.height && share ? pageToPicture({ ...design, format }, first.id, art, share) : null;
+    // Any other layout: its places, each taking its picture's shape.
+    const slots = layoutFrames(page.panels.length, id);
+    const shaped = fitted ?? { frames: book && page.panels.some((p) => pictures(p.id)[0]?.width) ? Object.fromEntries(page.panels.map((p, i) => [p.id, whole(p.id, slots[i], { ...design, format, size: undefined })])) : {}, size: undefined };
+    if (page.panels.length) { patch({ preset: id, format, ...shaped, texts }); return; }
     setSaving(true);
     try {
       for (let i = 0; i < count; i++) await editorialApi.addWorkPanel(page.id);
-      change({ ...design, preset: id, format, frames: {}, texts }); onChanged();
+      change({ ...design, preset: id, format, ...shaped, texts }); onChanged();
     } catch (e) { setMessage(`Could not create the layout: ${e instanceof Error ? e.message : String(e)}`); onChanged(); }
     finally { setSaving(false); }
   };
@@ -189,8 +214,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     const f = g.frame;
     const next = g.textId
       ? withText(f, g.textId, g.resize ? widenText(g.at!, dx) : placeText(g.at!, g.limit!, dx, dy))
-      : g.resize ? { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }
-        : { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) };
+      : g.resize ? whole(g.id, { ...f, width: clamp(f.width + dx, 2, 100 - f.x), height: clamp(f.height + dy, 2, 100 - f.y) }, g.before)
+        : whole(g.id, { ...f, x: clamp(f.x + dx, 0, 100 - f.width), y: clamp(f.y + dy, 0, 100 - f.height) }, g.before);
     setDesign({ ...g.before, frames: { ...framesFor(page.panels, g.before), [g.id]: next } });
   };
   const finish = (cancel = false) => {
@@ -281,12 +306,39 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
   };
   const capPicker = useRef<HTMLInputElement>(null);
   const [keepingCap, setKeepingCap] = useState(false);
+  /**
+   * The picture comes first and the page is designed around it: when a
+   * picture arrives in a storybook page's first frame, the page takes the
+   * picture's shape, whole, at the width the frame had. A picture taller
+   * than wide dropped across a whole spread takes one page of it instead,
+   * since a portrait wants a page, not a spread.
+   */
+  const firstArt = page.panels[0] ? pictures(page.panels[0].id)[0] : undefined;
+  const sawArt = useRef<string | undefined>(firstArt?.id);
+  useEffect(() => {
+    const was = sawArt.current;
+    sawArt.current = firstArt?.id;
+    if (!book || was || !firstArt?.width || !firstArt.height || !page.panels[0]) return;
+    const f = frames[page.panels[0].id];
+    if (!f) return;
+    const portraitAcross = f.width >= 99 && firstArt.width < firstArt.height && design.format === 'spread';
+    const share = portraitAcross ? { width: 50, side: 'left' as const }
+      : { width: Math.round(f.width), side: f.x < 1 ? 'left' as const : f.x + f.width > 99 ? 'right' as const : 'center' as const };
+    const next = pageToPicture(design, page.panels[0].id, firstArt, share);
+    if (!next) return;
+    patch(next);
+    setMessage(`The ${design.format} took the picture's shape, whole: ${next.size!.width} by ${next.size!.height} in. Save the layout to keep it.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstArt?.id]);
   // How the page is to be shaped by its picture: how wide the picture runs
   // across it, and from which side. Read off the frame when it is selected.
   const [toPicture, setToPicture] = useState<{ width: number; side: 'left' | 'right' | 'center' }>({ width: 50, side: 'left' });
   useEffect(() => {
     if (!frame) return;
-    setToPicture({ width: Math.round(frame.width), side: frame.x < 1 ? 'left' : frame.x + frame.width > 99 ? 'right' : 'center' });
+    // Half the spread from the left is the usual ask; a frame already placed
+    // by hand says where it is.
+    const placed = frame.width < 100;
+    setToPicture({ width: placed ? Math.round(frame.width) : design.format === 'spread' ? 50 : 100, side: placed && frame.x >= 1 ? (frame.x + frame.width > 99 ? 'right' : 'center') : 'left' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
   /** A picture for the first letter: kept like any picture, then named in the cap. */
@@ -428,7 +480,8 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             </div>}
             <div className="page-designer__section"><h3>{book ? 'The page' : 'Paper & spacing'}</h3>
               <label className="page-designer__field">{book ? 'Shape' : 'Page format'}<select className="editorial-field__input" value={design.format} onChange={(e) => patch({ format: e.target.value as PageDesign['format'], size: e.target.value === 'custom' ? design.size ?? { width: 8, height: 10 } : undefined })}>{Object.entries(PAGE_FORMATS).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}</select></label>
-              {PAGE_WIDTHS[design.format] && design.size && <p className="page-designer__hint">Sized to its picture: {design.size.width} by {design.size.height} in. <button type="button" className="editorial-link" onClick={() => patch({ size: undefined })}>Back to the standard {design.format}</button></p>}
+              {PAGE_WIDTHS[design.format] && <label className="page-designer__field">Height in inches · the {design.format} is {PAGE_WIDTHS[design.format]} wide<input type="number" className="editorial-field__input" min={2} max={40} step={0.05} value={design.size?.height ?? Math.round(PAGE_WIDTHS[design.format]! / PAGE_FORMATS[design.format].ratio * 100) / 100} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= 2) patch({ size: { width: PAGE_WIDTHS[design.format]!, height: Math.round(n * 100) / 100 } }); }} /></label>}
+              {PAGE_WIDTHS[design.format] && design.size && <p className="page-designer__hint">Sized to its picture. <button type="button" className="editorial-link" onClick={() => patch({ size: undefined })}>Back to the standard {design.format}</button></p>}
               {design.format === 'custom' && <div className="page-designer__coordinates">
                 <label className="page-designer__field">Width<input type="number" className="editorial-field__input" min={0.5} max={200} step={0.25} value={design.size?.width ?? 8} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n > 0) patch({ size: { width: n, height: design.size?.height ?? 10 } }); }} /></label>
                 <label className="page-designer__field">Height<input type="number" className="editorial-field__input" min={0.5} max={200} step={0.25} value={design.size?.height ?? 10} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n > 0) patch({ size: { width: design.size?.width ?? 8, height: n } }); }} /></label>
@@ -519,9 +572,9 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               {Object.keys(frame.text ?? {}).length > 0 && <button type="button" className="editorial-link"
                 onClick={() => setFrame({ text: undefined })}>Return the words to their default places</button>}
             </div>
-            {pictures(panel.id).length > 0 && <div className="page-designer__section"><h3>The picture in the frame</h3>
-              <p>The frame's corner handle sizes the frame; these size the picture inside it.</p>
-              {pictures(panel.id)[0]?.width && pictures(panel.id)[0]?.height ? <div className="page-designer__pair">
+            {pictures(panel.id).length > 0 && <div className="page-designer__section"><h3>{book ? 'The picture' : 'The picture in the frame'}</h3>
+              <p>{book ? 'Shown whole, at its own shape; nothing is cropped. Drag it to place it; its corner sizes it.' : "The frame's corner handle sizes the frame; these size the picture inside it."}</p>
+              {!book && pictures(panel.id)[0]?.width && pictures(panel.id)[0]?.height ? <div className="page-designer__pair">
                 <button type="button" className="editorial-button editorial-button--secondary"
                   onClick={() => { const next = frameForPicture(frame, pageRatio(design, pictures(page.panels[0]?.id ?? '')[0] ?? null), pictures(panel.id)[0]); patch({ frames: { ...frames, [selected!]: next } }); }}>
                   Size the frame to the picture
@@ -551,13 +604,13 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
                   {design.format === 'spread' ? 'Size the spread to the picture' : 'Size the page to the picture'}
                 </button>
               </div> : null}
-              <label className="page-designer__field">Fit<select className="editorial-field__input" value={frame.fit ?? 'cover'} onChange={(e) => setFrame({ fit: e.target.value as PanelFrame['fit'] })}>
+              {!book && <><label className="page-designer__field">Fit<select className="editorial-field__input" value={frame.fit ?? 'cover'} onChange={(e) => setFrame({ fit: e.target.value as PanelFrame['fit'] })}>
                 <option value="cover">Fill the frame, cropped at the edges</option>
                 <option value="contain">The whole picture, inside the frame</option>
               </select></label>
               <Range label="Scale" value={frame.imageScale ?? IMAGE_SCALE.default} min={IMAGE_SCALE.min} max={IMAGE_SCALE.max} step={5} unit="%" onChange={(imageScale) => setFrame({ imageScale })} />
               <Range label="Horizontal position" value={frame.imageX} max={100} step={1} unit="%" onChange={(imageX) => setFrame({ imageX })} />
-              <Range label="Vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} />
+              <Range label="Vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} /></>}
               {(frame.imageScale ?? IMAGE_SCALE.default) !== IMAGE_SCALE.default || frame.fit === 'contain' || frame.imageX !== 50 || frame.imageY !== 50
                 ? <button type="button" className="editorial-link" onClick={() => setFrame({ imageScale: IMAGE_SCALE.default, fit: 'cover', imageX: 50, imageY: 50 })}>Back to filling the frame</button> : null}
             </div>}
