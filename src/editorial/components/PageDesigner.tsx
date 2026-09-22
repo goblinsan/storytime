@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
 import {
   clamp, DEFAULT_TEXT_STYLE, designFor, FONT_CHOICES, frameForPicture, framesFor, IMAGE_SCALE, layoutFrames, LAYOUTS, MIN_TEXT_WIDTH, newTextBox,
-  PAGE_FORMATS, PAGE_WIDTHS, pageToPicture, pageRatio, PAPERS, SPREAD_LAYOUTS, PAGE_LAYOUTS, WORDS_PLACES, isSpreadPreset, isPagePreset, type WordsPlace, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle, excerpt } from '../pageDesign';
+  PAGE_FORMATS, PAGE_WIDTHS, pageToPicture, backdropSide, backdropFrame, type BackdropSide, pageRatio, PAPERS, SPREAD_LAYOUTS, PAGE_LAYOUTS, WORDS_PLACES, isSpreadPreset, isPagePreset, type WordsPlace, type PageDesign, type PanelFrame, type TextBox, type TextPlacement, type TextStyle, excerpt } from '../pageDesign';
 import { ensureFont } from '../fonts';
 import { mediaUrl } from '../mediaUrl';
 import PageCanvas from './PageCanvas';
@@ -378,10 +378,11 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
     setSaving(true);
     try {
       const added = await editorialApi.addWorkPanel(page.id);
-      change({ ...design, frames: { ...frames, [added.id]: { x: 0, y: 0, width: 100, height: 100, imageX: 50, imageY: 50, fit: 'cover', background: true } } });
+      const side = backdropSide(design, frames);
+      change({ ...design, frames: { ...frames, [added.id]: backdropFrame(side) } });
       onChanged();
       setSelected(added.id); setSelectedText(null); setTab('panel');
-      setMessage('A frame for the backdrop. Choose its picture, then save the layout.');
+      setMessage(`A frame for the backdrop${side === 'both' ? '' : `, on the ${side} page`}. Choose its picture, then save the layout.`);
     } catch (e) { setMessage(`Could not add the backdrop: ${e instanceof Error ? e.message : String(e)}`); }
     finally { setSaving(false); }
   };
@@ -527,7 +528,7 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               {book && <div className="page-designer__section page-designer__section--nested"><h3>Behind the words</h3>
                 {(() => { const backdrop = page.panels.find((p) => frames[p.id]?.background); return backdrop
                   ? <p>A picture fills the page behind everything else (frame {backdrop.panelNumber}). <button type="button" className="editorial-link" onClick={() => { setSelected(backdrop.id); setTab('panel'); }}>Choose or change it</button></p>
-                  : <><p>A picture filling the whole page, under the words and any other frame, cropped to the page.</p>
+                  : <><p>{design.format === 'spread' ? 'A picture behind the words, filling the page they are on, under everything else and cropped to it.' : 'A picture filling the whole page, under the words and any other frame, cropped to the page.'}</p>
                     <button type="button" className="editorial-button editorial-button--secondary" disabled={saving || busy} onClick={() => void addBackdrop()}>+ A picture behind the words</button></>; })()}
               </div>}
               {PAGE_WIDTHS[design.format] && firstArt?.width && <div className="page-designer__pair"><button type="button" className="editorial-button editorial-button--secondary" title="The picture whole, the page as tall as it" onClick={() => { const next = shapeToFirst(); if (next) shaped(next); }}>{design.format === 'spread' ? 'Size the spread to the picture' : 'Size the page to the picture'}</button></div>}
@@ -630,8 +631,12 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
             </div>
             {book && <div className="page-designer__section"><label className="page-designer__check"><input type="checkbox" checked={Boolean(frame.background)}
               onChange={(e) => (e.target.checked
-                ? patch({ frames: { ...frames, [selected!]: { ...frame, x: 0, y: 0, width: 100, height: 100, fit: 'cover', imageScale: IMAGE_SCALE.default, imageX: 50, imageY: 50, background: true } } })
-                : setFrame({ background: false }))} />Behind the words, filling the page</label></div>}
+                ? patch({ frames: { ...frames, [selected!]: backdropFrame(backdropSide(design, frames)) } })
+                : setFrame({ background: false }))} />Behind the words, filling the page</label>
+              {frame.background && design.format === 'spread' && <label className="page-designer__field">Which page<select className="editorial-field__input" value={frame.width >= 99 ? 'both' : frame.x >= 49 ? 'right' : 'left'} onChange={(e) => patch({ frames: { ...frames, [selected!]: backdropFrame(e.target.value as BackdropSide) } })}>
+                <option value="left">The left page</option><option value="right">The right page</option><option value="both">Both pages</option>
+              </select></label>}
+            </div>}
             <div className="page-designer__section"><h3>{pictures(panel.id).length ? 'Another picture' : 'The picture'}</h3>
               <p>Drop or paste a picture onto the frame, or choose a file.{book ? ' It is shown whole, and the page takes its shape.' : ''}</p>
               <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length && !busy) void onImport(panel.id, files); }} />

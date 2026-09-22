@@ -312,6 +312,31 @@ export const pageRatio = (design: Pick<PageDesign, 'format' | 'size'>, art?: { w
       : PAGE_FORMATS[design.format].ratio
 );
 
+/**
+ * Where a page's backdrop goes: the whole page, or, on a spread, the page
+ * the words are on, which is the page the picture is not on. A spread
+ * with words on the right takes its backdrop on the right; with no words
+ * yet, the side the first picture frame leaves free; failing both, the
+ * whole spread.
+ */
+export type BackdropSide = 'left' | 'right' | 'both';
+export function backdropSide(design: Pick<PageDesign, 'format' | 'texts'>, frames: Record<string, PanelFrame>): BackdropSide {
+  if (design.format !== 'spread') return 'both';
+  const texts = design.texts ?? [];
+  if (texts.length) {
+    const centers = texts.map((t) => t.x + t.width / 2);
+    const left = centers.filter((c) => c < 50).length;
+    const right = centers.length - left;
+    return left && right ? 'both' : left ? 'left' : 'right';
+  }
+  const picture = Object.values(frames).find((f) => !f.background && f.width <= 55);
+  if (picture) return picture.x + picture.width / 2 < 50 ? 'right' : 'left';
+  return 'both';
+}
+export const backdropFrame = (side: BackdropSide): PanelFrame => ({
+  x: side === 'right' ? 50 : 0, y: 0, width: side === 'both' ? 100 : 50, height: 100, imageX: 50, imageY: 50, fit: 'cover', background: true,
+});
+
 /** A spread's or single page's width on paper, in inches; the height is what varies. */
 export const PAGE_WIDTHS: Partial<Record<PageDesign['format'], number>> = { spread: 11, page: 5.5 };
 

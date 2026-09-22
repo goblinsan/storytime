@@ -190,3 +190,21 @@ describe('a picture behind the words', () => {
     expect(s.backgroundSize).toBe('cover');
   });
 });
+
+describe('where a backdrop goes', () => {
+  it('takes the page the words are on, the page the picture leaves free, or the whole spread', async () => {
+    const { backdropSide, backdropFrame, BOOK_DESIGN, newTextBox } = await import('../pageDesign');
+    expect(backdropSide({ ...BOOK_DESIGN, texts: [newTextBox('right', 'x')] }, {})).toBe('right');
+    expect(backdropSide({ ...BOOK_DESIGN, texts: [newTextBox('left', 'x')] }, {})).toBe('left');
+    // No words yet: the side the picture is not on.
+    expect(backdropSide({ ...BOOK_DESIGN, texts: [] }, { f: { x: 0, y: 0, width: 50, height: 100, imageX: 50, imageY: 50 } })).toBe('right');
+    expect(backdropSide({ ...BOOK_DESIGN, texts: [] }, { f: { x: 50, y: 0, width: 50, height: 100, imageX: 50, imageY: 50 } })).toBe('left');
+    // A picture across the whole spread, or words on both pages: the whole spread.
+    expect(backdropSide({ ...BOOK_DESIGN, texts: [] }, { f: { x: 0, y: 0, width: 100, height: 100, imageX: 50, imageY: 50 } })).toBe('both');
+    expect(backdropSide({ ...BOOK_DESIGN, texts: [newTextBox('left', 'x'), newTextBox('right', 'y')] }, {})).toBe('both');
+    // A single page is the whole page.
+    expect(backdropSide({ ...BOOK_DESIGN, format: 'page', texts: [newTextBox('bottom', 'x')] }, {})).toBe('both');
+    expect(backdropFrame('right')).toMatchObject({ x: 50, width: 50, height: 100, background: true, fit: 'cover' });
+    expect(backdropFrame('both')).toMatchObject({ x: 0, width: 100 });
+  });
+});
