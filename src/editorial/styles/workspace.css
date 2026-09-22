@@ -6420,6 +6420,7 @@
 /* Read back or printed, an empty frame is nothing at all: no tint, no
    words. The reminder is the studio's own. */
 .page-canvas .page-canvas__slot .page-canvas__placeholder--quiet { background: transparent; }
+.page-canvas .page-canvas__slot .page-canvas__frame:has(> .page-canvas__placeholder--quiet) { background: transparent; }
 .page-canvas__placeholder--quiet { background: #f1ede4; }
 .page-canvas__ghost-number { font-family: var(--editorial-font-heading); font-size: 6cqw; font-weight: 400; color: #625c52; opacity: 0.65; line-height: 1; margin-bottom: var(--editorial-space-2); }
 .page-canvas__placeholder strong { font-size: 2cqw; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
