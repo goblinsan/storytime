@@ -22,6 +22,12 @@ export interface PanelFrame {
    */
   imageScale?: number;
   /**
+   * How the picture meets the frame: filling it, cropped at the edges, which
+   * is what every frame does until told otherwise; or fitted whole inside
+   * it, smaller than the frame, with the frame's own ground showing around.
+   */
+  fit?: 'cover' | 'contain';
+  /**
    * The words this panel's author has moved by hand, by their piece id.
    *
    * Absent means "wherever the automatic lettering puts it", which is what
@@ -290,11 +296,13 @@ export const IMAGE_SCALE = { min: 50, max: 400, default: 100 };
 export function artworkStyle(frame: PanelFrame) {
   const scale = frame.imageScale ?? IMAGE_SCALE.default;
   const at = `${frame.imageX}% ${frame.imageY}%`;
+  // Filling the frame is what the stylesheet does; only fitting whole is said.
+  const fit = frame.fit === 'contain' ? { objectFit: 'contain' as const } : {};
   return scale === IMAGE_SCALE.default
-    ? { objectPosition: at }
+    ? { ...fit, objectPosition: at }
     // Scaled about the same point it is positioned by, so enlarging the art
     // pushes into the part of it the author chose rather than into the middle.
-    : { objectPosition: at, transform: `scale(${scale / 100})`, transformOrigin: at };
+    : { ...fit, objectPosition: at, transform: `scale(${scale / 100})`, transformOrigin: at };
 }
 
 /** Every panel receives a slot, including counts beyond a preset's illustration. */

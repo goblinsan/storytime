@@ -11,6 +11,16 @@ describe('a storybook spread', () => {
   });
 });
 
+describe('a picture in its frame', () => {
+  it('fills the frame unless told to fit whole inside it', async () => {
+    const { artworkStyle } = await import('../pageDesign');
+    const frame = { x: 0, y: 0, width: 50, height: 50, imageX: 50, imageY: 50 };
+    expect(artworkStyle(frame)).toEqual({ objectPosition: '50% 50%' });
+    expect(artworkStyle({ ...frame, fit: 'contain' })).toMatchObject({ objectFit: 'contain' });
+    expect(artworkStyle({ ...frame, fit: 'contain', imageScale: 150 })).toMatchObject({ objectFit: 'contain', transform: 'scale(1.5)' });
+  });
+});
+
 describe('a cover', () => {
   it('is an upright white page with the title set on it', async () => {
     const { COVER_DESIGN, coverTexts, isCover, PAGE_FORMATS } = await import('../pageDesign');

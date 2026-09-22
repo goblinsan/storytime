@@ -401,7 +401,10 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               {!plated && <Range label="Gutter" value={design.gutter} max={5} step={0.2} unit="%" onChange={(gutter) => patch({ gutter })} />}
               <Range label={book ? 'Room around the pictures' : 'Page margin'} value={design.margin} max={10} step={0.5} unit="%" onChange={(margin) => patch({ margin })} />
               <Range label="Frame border" value={design.border} max={5} step={0.5} unit="px" onChange={(border) => patch({ border })} />
-              {!book && !plated && <label className="page-designer__check"><input type="checkbox" checked={design.showText} onChange={(e) => patch({ showText: e.target.checked })} />Show captions, dialogue & sound</label>}
+              {/* A frame's own words -- its caption, dialogue and sound -- can be
+                  shown or hidden on any form; a storybook says its words in
+                  boxes of its own and usually wants the frames silent. */}
+              <label className="page-designer__check"><input type="checkbox" checked={design.showText} onChange={(e) => patch({ showText: e.target.checked })} />{book || plated ? "Show the frames' own words (caption, dialogue, sound)" : 'Show captions, dialogue & sound'}</label>
             </div>
             {book ? <div className="page-designer__section"><h3>More on the spread</h3><p>Another frame takes a small place on the right page; words go where you drag them.</p>
               <button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add a frame</button>
@@ -469,8 +472,19 @@ export default function PageDesigner({ page, pictures, busy, onChanged, renderPa
               }} /></label>)}</div>
               {Object.keys(frame.text ?? {}).length > 0 && <button type="button" className="editorial-link"
                 onClick={() => setFrame({ text: undefined })}>Return the words to their default places</button>}
-              {pictures(panel.id).length > 0 && <><Range label="Artwork horizontal position" value={frame.imageX} max={100} step={1} unit="%" onChange={(imageX) => setFrame({ imageX })} /><Range label="Artwork vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} /><Range label="Artwork scale" value={frame.imageScale ?? IMAGE_SCALE.default} min={IMAGE_SCALE.min} max={IMAGE_SCALE.max} step={5} unit="%" onChange={(imageScale) => setFrame({ imageScale })} /></>}
             </div>
+            {pictures(panel.id).length > 0 && <div className="page-designer__section"><h3>The picture in the frame</h3>
+              <p>The frame's corner handle sizes the frame; these size the picture inside it.</p>
+              <label className="page-designer__field">Fit<select className="editorial-field__input" value={frame.fit ?? 'cover'} onChange={(e) => setFrame({ fit: e.target.value as PanelFrame['fit'] })}>
+                <option value="cover">Fill the frame, cropped at the edges</option>
+                <option value="contain">The whole picture, inside the frame</option>
+              </select></label>
+              <Range label="Scale" value={frame.imageScale ?? IMAGE_SCALE.default} min={IMAGE_SCALE.min} max={IMAGE_SCALE.max} step={5} unit="%" onChange={(imageScale) => setFrame({ imageScale })} />
+              <Range label="Horizontal position" value={frame.imageX} max={100} step={1} unit="%" onChange={(imageX) => setFrame({ imageX })} />
+              <Range label="Vertical position" value={frame.imageY} max={100} step={1} unit="%" onChange={(imageY) => setFrame({ imageY })} />
+              {(frame.imageScale ?? IMAGE_SCALE.default) !== IMAGE_SCALE.default || frame.fit === 'contain' || frame.imageX !== 50 || frame.imageY !== 50
+                ? <button type="button" className="editorial-link" onClick={() => setFrame({ imageScale: IMAGE_SCALE.default, fit: 'cover', imageX: 50, imageY: 50 })}>Back to filling the frame</button> : null}
+            </div>}
             <div className="page-designer__section"><h3>Story & artwork</h3><ul className="page-designer__panel-detail">{renderPanel(panel.id)}</ul></div>
           </> : <div className="page-designer__section"><h2>Every frame matters.</h2><p>Select a panel on the page to shape its frame, edit its words, or create its artwork.</p><button type="button" className="editorial-button editorial-button--secondary" onClick={onAddPanel}>+ Add panel</button></div>}
         </fieldset>

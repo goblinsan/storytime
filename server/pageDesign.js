@@ -30,6 +30,7 @@ export function validatePageDesign(design) {
       || frame.x + frame.width > 100.001 || frame.y + frame.height > 100.001
       || !number(frame.imageX, 0, 100) || !number(frame.imageY, 0, 100)) return 'A panel frame is outside the page.';
     if (frame.imageScale !== undefined && !number(frame.imageScale, 50, 400)) return 'Artwork scale is out of range.';
+    if (frame.fit !== undefined && !['cover', 'contain'].includes(frame.fit)) return 'Unknown picture fit.';
     // Lettering moved by hand. Absent is the ordinary case: the words are
     // wherever the automatic column puts them.
     if (frame.text !== undefined) {

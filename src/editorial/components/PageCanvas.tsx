@@ -59,9 +59,11 @@ export default function PageCanvas({ page, design, pictures, selected, preview =
             }}>
             {art ? <img src={mediaUrl(art.url)} alt={miniature ? '' : panel.description} draggable={false}
               style={artworkStyle(frame)} /> :
-              <div className="page-canvas__placeholder">
-                <span className="page-canvas__ghost-number">{String(panel.panelNumber).padStart(2, '0')}</span>
-                {!miniature && <><strong>{panel.framing || 'An unwritten moment'}</strong>
+              // An empty frame's words are the studio's own reminder: read
+              // back or printed, the frame is simply empty.
+              <div className={`page-canvas__placeholder${preview ? ' page-canvas__placeholder--quiet' : ''}`}>
+                {!preview && <span className="page-canvas__ghost-number">{String(panel.panelNumber).padStart(2, '0')}</span>}
+                {!miniature && !preview && <><strong>{panel.framing || 'An unwritten moment'}</strong>
                   {frame.height >= 24 && <p>{panel.description || 'Select this panel to write the scene and create its artwork.'}</p>}</>}
               </div>}
             {design.showText && !miniature && <div className={`page-canvas__lettering${movable ? ' page-canvas__lettering--movable' : ''}`}>

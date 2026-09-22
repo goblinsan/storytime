@@ -6414,6 +6414,7 @@
 .page-canvas__placeholder { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 8%; background: linear-gradient(145deg, #eee9de, #d7d3c7); }
 .page-canvas__slot:nth-child(3n + 2) .page-canvas__placeholder { background: linear-gradient(155deg, #e4e8e3, #bfc9c2); }
 .page-canvas__slot:nth-child(3n) .page-canvas__placeholder { background: linear-gradient(155deg, #e9ded5, #cfc0b4); }
+.page-canvas__placeholder--quiet { background: #f1ede4; }
 .page-canvas__ghost-number { font-family: var(--editorial-font-heading); font-size: 6cqw; font-weight: 400; color: #625c52; opacity: 0.65; line-height: 1; margin-bottom: var(--editorial-space-2); }
 .page-canvas__placeholder strong { font-size: 2cqw; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
 .editorial-app .page-canvas__placeholder p { color: #4b463e; font-size: 2.1cqw; line-height: 1.45; max-width: 32ch; margin: var(--editorial-space-2) 0 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
