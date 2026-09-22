@@ -13,6 +13,7 @@ import { isPlated } from '../workFormats';
 import PageCanvas from '../components/PageCanvas';
 import Proposal from '../components/Proposal';
 import ViewBar from '../components/ViewBar';
+import Marked from '../components/Marked';
 import DeleteRecord from '../components/DeleteRecord';
 import { mediaUrl } from '../mediaUrl';
 import { designFor, isCover, pageRatio } from '../pageDesign';
@@ -530,7 +531,7 @@ export default function Reader() {
                   </div>
                 ) : (
                 <p id={passageAnchor(p.index)}>
-                  {p.text}
+                  <Marked text={p.text} />
                   {' '}
                   <button
                     type="button"

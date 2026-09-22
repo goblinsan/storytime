@@ -7,6 +7,7 @@ import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import Surface from '../components/Surface';
 import ViewBar from '../components/ViewBar';
+import Marked from '../components/Marked';
 import PageCanvas from '../components/PageCanvas';
 import { designFor, isCover, pageRatio } from '../pageDesign';
 import { toParagraphs } from '../readerText';
@@ -246,7 +247,7 @@ export default function Print() {
   };
   const item = (chapter: string, it: PrintItem, choice = true) => (it.kind === 'plate'
     ? plate(it.page, chapter, it.span ? 'span' : 'column', false, choice)
-    : <p key={it.paragraph.index}>{it.paragraph.text}</p>);
+    : <p key={it.paragraph.index}><Marked text={it.paragraph.text} /></p>);
   const chapterTitle = (chapter: string) => <h2 className="editorial-print__chapter-title">{titleOf(chapter)}</h2>;
   const band = (chapter: string, b: Band, n: number) => (b.kind === 'span'
     ? <div key={n} className="editorial-print__band editorial-print__band--span">{item(chapter, b.item)}</div>

@@ -1,6 +1,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { zip } from './zip.js';
+import { markedXhtml } from './inlineMarks.js';
 
 /**
  * A story as an EPUB: one file to send, that opens in Apple Books, Kindle
@@ -53,7 +54,7 @@ export async function buildEpub(story, pictureFor, { now = new Date(), identifie
     const body = [
       `<h1>${escape(chapter.title)}</h1>`,
       ...(plates.get(0) ?? []).map(figure),
-      ...paragraphs.flatMap((text, i) => [`<p>${escape(text)}</p>`, ...(plates.get(i + 1) ?? []).map(figure)]),
+      ...paragraphs.flatMap((text, i) => [`<p>${markedXhtml(text, escape)}</p>`, ...(plates.get(i + 1) ?? []).map(figure)]),
     ].join('\n');
     chapters.push({
       file: `chapter-${n + 1}.xhtml`,
