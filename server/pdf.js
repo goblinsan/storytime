@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { env } from './env.js';
+import { isPublic } from './profile.js';
 
 /**
  * The print view rendered to a PDF here, by a Chromium of our own, so the
@@ -17,8 +18,8 @@ import { env } from './env.js';
  * route says so, the print view does not offer the button, and the print
  * dialog remains.
  */
-/** The built client's base, as vite.config.ts and app.js have it. */
-const CLIENT_BASE = '/storytime';
+/** The built client's base, as vite.config.ts and app.js have it. The public site is served at the root. */
+const CLIENT_BASE = isPublic() ? '' : '/storytime';
 /**
  * Where the print view is rendered from: in production the server itself,
  * which serves the built client; in development the Vite server.

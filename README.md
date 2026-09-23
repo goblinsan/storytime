@@ -55,6 +55,9 @@ Configuration:
 - `DASHBOARD_BASE_URL`: project-dashboard API base URL.
 - `DASHBOARD_API_TOKEN` or `DASHBOARD_CONTROL_WORKFLOW_TOKEN`: optional dashboard
   workflow token.
+- `CONTESORA_PROFILE`: `operator` (the default) or `public`. Which routes are
+  mounted, whether an agent runs, whether migrations run on start; see
+  [docs/deployment-profiles.md](docs/deployment-profiles.md).
 - `CONTESORA_CANON_AGENT`: `off` to stop the server answering canon requests
   itself. On by default; each request spends one Claude Code session, and the
   answer is a draft nobody has accepted.

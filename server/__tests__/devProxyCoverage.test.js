@@ -14,20 +14,30 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
 
+process.env.CONTESORA_DATABASE_URL ||= process.env.CONTESORA_TEST_DATABASE_URL
+  || process.env.STORYTIME_TEST_DATABASE_URL || 'postgres://unused/dev-proxy-coverage';
+const { createApp } = await import('../app.js');
+const { routeInventory } = await import('../routeInventory.js');
+const db = await import('../db.js');
+afterAll(() => db.close());
+
 /**
- * Top-level paths app.js hands to a router, minus the API (already proxied as
- * one prefix) and minus the /storytime duplicates, which exist for the built
- * bundle rather than for dev.
+ * Top-level paths the operator's app mounts something on, read from the
+ * running app's own inventory, minus the API (already proxied as one prefix)
+ * and minus the /storytime duplicates, which exist for the built bundle rather
+ * than for dev.
  */
 function servedPaths() {
-  const source = read('server/app.js');
-  const mounted = [...source.matchAll(/app\.use\(\s*'(\/[^']*)'/g)].map((m) => m[1]);
-  return [...new Set(mounted)]
+  const mounts = routeInventory(createApp({ profile: 'operator' }))
+    .map((line) => line.split(' ')[1])
+    .filter((p) => p.startsWith('/') && !p.startsWith('/^'))
+    .map((p) => `/${p.split('/')[1]}`);
+  return [...new Set(mounts)]
     .filter((p) => p !== '/' && !p.startsWith('/api') && !p.startsWith('/storytime'));
 }
 

@@ -19,6 +19,7 @@
  * deliberately small enough to read.
  */
 import { env } from './env.js';
+import { isPublic } from './profile.js';
 
 export const SURVEY_REQUEST = 'universe_survey_request';
 
@@ -111,4 +112,4 @@ export function checkSurvey(answer) {
 }
 
 /** On unless it is turned off, like the other two. */
-export const surveyEnabled = () => (env('SURVEY_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off';
+export const surveyEnabled = () => !isPublic() && (env('SURVEY_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off';

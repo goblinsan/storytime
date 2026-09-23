@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs run",
-    "test:watch": "node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs"
+    "test:watch": "node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs",
+    "routes:inventory": "node scripts/route-inventory.mjs"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^7.2.0",

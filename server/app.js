@@ -29,72 +29,104 @@ import mediaRouter from './routes/media.js';
 import mapsRouter from './routes/maps.js';
 import eventsRouter from './routes/events.js';
 import societiesRouter from './routes/societies.js';
+import { currentProfile } from './profile.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
+/**
+ * The routers only the operator's own instance mounts. Each reaches into the
+ * machine the server runs on or into the operator's tools: the import scanner
+ * reads a directory on disk, the composer runs exploration cycles and dashboard
+ * calls, image sources fetch arbitrary URLs. None of that is another person's
+ * to have on a shared site, so the public profile leaves the whole router out
+ * rather than answering 403 route by route.
+ */
+const OPERATOR_ONLY = new Set(['import', 'composer', 'image-sources']);
 
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
+/**
+ * Builds the app for a profile (see server/profile.js). The default export is
+ * the app for the profile this process was started with; tests build the
+ * other one to compare.
+ */
+export function createApp({ profile = currentProfile() } = {}) {
+  const app = express();
+  app.locals.profile = profile;
+  const isPublic = profile === 'public';
+  const mount = (prefix, name, router) => {
+    if (isPublic && OPERATOR_ONLY.has(name)) return;
+    app.use(`${prefix}/${name}`, router);
+  };
 
-function mountApi(prefix) {
-  app.use(`${prefix}/stories`, storiesRouter);
-  app.use(`${prefix}/projects`, storiesRouter);
-  app.use(`${prefix}/characters`, charactersRouter);
-  app.use(`${prefix}/arcs`, arcsRouter);
-  app.use(`${prefix}/records`, recordsRouter);
-  app.use(`${prefix}/collaborate`, collaborateRouter);
-  app.use(`${prefix}/bestiary`, bestiaryRouter);
-  app.use(`${prefix}/locations`, locationsRouter);
-  app.use(`${prefix}/factions`, factionsRouter);
-  app.use(`${prefix}/timeline-events`, timelineEventsRouter);
-  app.use(`${prefix}/technologies`, technologiesRouter);
-  app.use(`${prefix}/mystery-signals`, mysterySignalsRouter);
-  app.use(`${prefix}/terrain`, terrainRouter);
-  app.use(`${prefix}/paths`, pathsRouter);
-  app.use(`${prefix}/import`, importRouter);
-  app.use(`${prefix}/generated-drafts`, generatedDraftsRouter);
-  app.use(`${prefix}/derivatives`, derivativesRouter);
-  app.use(`${prefix}/relationships`, relationshipsRouter);
-  app.use(`${prefix}/composer`, composerRouter);
-  app.use(`${prefix}/editorial`, editorialWorkspaceRouter);
-  app.use(`${prefix}/reader-review`, readerReviewRouter);
-  app.use(`${prefix}/image-sources`, imageSourcesRouter);
-  app.use(`${prefix}/media`, mediaRouter);
-  app.use(`${prefix}/maps`, mapsRouter);
-  app.use(`${prefix}/events`, eventsRouter);
-  app.use(`${prefix}/societies`, societiesRouter);
-  app.get(`${prefix}/health`, (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  app.use(cors());
+  app.use(express.json({ limit: '50mb' }));
+
+  function mountApi(prefix) {
+    mount(prefix, 'stories', storiesRouter);
+    mount(prefix, 'projects', storiesRouter);
+    mount(prefix, 'characters', charactersRouter);
+    mount(prefix, 'arcs', arcsRouter);
+    mount(prefix, 'records', recordsRouter);
+    mount(prefix, 'collaborate', collaborateRouter);
+    mount(prefix, 'bestiary', bestiaryRouter);
+    mount(prefix, 'locations', locationsRouter);
+    mount(prefix, 'factions', factionsRouter);
+    mount(prefix, 'timeline-events', timelineEventsRouter);
+    mount(prefix, 'technologies', technologiesRouter);
+    mount(prefix, 'mystery-signals', mysterySignalsRouter);
+    mount(prefix, 'terrain', terrainRouter);
+    mount(prefix, 'paths', pathsRouter);
+    mount(prefix, 'import', importRouter);
+    mount(prefix, 'generated-drafts', generatedDraftsRouter);
+    mount(prefix, 'derivatives', derivativesRouter);
+    mount(prefix, 'relationships', relationshipsRouter);
+    mount(prefix, 'composer', composerRouter);
+    mount(prefix, 'editorial', editorialWorkspaceRouter);
+    mount(prefix, 'reader-review', readerReviewRouter);
+    mount(prefix, 'image-sources', imageSourcesRouter);
+    mount(prefix, 'media', mediaRouter);
+    mount(prefix, 'maps', mapsRouter);
+    mount(prefix, 'events', eventsRouter);
+    mount(prefix, 'societies', societiesRouter);
+    app.get(`${prefix}/health`, (_req, res) => {
+      res.json({ status: 'ok', profile, timestamp: new Date().toISOString() });
+    });
+  }
+
+  // API routes. The /storytime prefix supports the built public-preview bundle
+  // when the app is opened directly through its private container port. The
+  // public site is served at the root of its own hostname and has no alias.
+  const bases = isPublic ? [''] : ['', '/storytime'];
+  for (const base of bases) mountApi(`${base}/api`);
+
+  // Reference art. See server/reference.js: in deployment this streams from a
+  // read-only file service on the storage node, so no project image is ever
+  // written to the disk of the machine hosting the app.
+  for (const base of bases) app.use(`${base}/reference`, referenceRouter());
+
+  // Pictures that were kept. Written by POST /api/media when a preview is
+  // accepted, and read back from the storage volume -- never from this machine's
+  // own disk. See server/mediaStore.js.
+  for (const base of bases) app.use(`${base}/media-files`, mediaFilesRouter());
+
+  const distDir = path.join(__dirname, '..', 'dist');
+  app.use(express.static(distDir));
+  if (!isPublic) {
+    // The built client is served under its own base too, so the server can
+    // render the print view from itself (server/pdf.js) the way the public
+    // proxy presents it, with the prefix the bundle's asset paths carry.
+    app.use('/storytime', express.static(distDir));
+  }
+  const served = isPublic
+    ? /^(?!\/(api|reference|media-files)).*/
+    : /^(?!\/(api|reference|media-files|storytime\/(api|reference|media-files))).*/;
+  app.get(served, (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
   });
+
+  return app;
 }
 
-// API routes. The /storytime prefix supports the built public-preview bundle
-// when the app is opened directly through its private container port.
-mountApi('/api');
-mountApi('/storytime/api');
-
-// Reference art. See server/reference.js: in deployment this streams from a
-// read-only file service on the storage node, so no project image is ever
-// written to the disk of the machine hosting the app.
-app.use('/reference', referenceRouter());
-app.use('/storytime/reference', referenceRouter());
-
-// Pictures that were kept. Written by POST /api/media when a preview is
-// accepted, and read back from the storage volume -- never from this machine's
-// own disk. See server/mediaStore.js.
-app.use('/media-files', mediaFilesRouter());
-app.use('/storytime/media-files', mediaFilesRouter());
-
-const distDir = path.join(__dirname, '..', 'dist');
-app.use(express.static(distDir));
-// The built client is served under its own base too, so the server can
-// render the print view from itself (server/pdf.js) the way the public
-// proxy presents it, with the prefix the bundle's asset paths carry.
-app.use('/storytime', express.static(distDir));
-app.get(/^(?!\/(api|reference|media-files|storytime\/(api|reference|media-files))).*/, (_req, res) => {
-  res.sendFile(path.join(distDir, 'index.html'));
-});
+const app = createApp();
 
 export default app;

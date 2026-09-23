@@ -1,6 +1,7 @@
 import app from './app.js';
-import { migrate } from './db.js';
+import { migrate, pendingMigrations } from './db.js';
 import { startRequestSweep } from './routes/generatedDrafts.js';
+import { currentProfile } from './profile.js';
 
 const PORT = process.env.PORT || 3001;
 
@@ -23,10 +24,24 @@ process.on('unhandledRejection', (reason) => {
   console.error(`UNHANDLED in a route -- this should have been caught where it happened:\n${said}`);
 });
 
-await migrate();
+const profile = currentProfile();
+
+if (profile === 'operator') {
+  await migrate();
+} else {
+  // The public site never changes the shared schema: migrations are the
+  // operator's deployment's job. A public server whose code is ahead of the
+  // database would answer wrongly, so it refuses to start instead.
+  const pending = await pendingMigrations();
+  if (pending.length) {
+    console.error(`the database is behind this build by ${pending.length} migration${pending.length === 1 ? '' : 's'} (${pending[0]}${pending.length > 1 ? ', ...' : ''}); the public profile does not migrate. Deploy the operator profile first.`);
+    process.exit(1);
+  }
+}
 
 app.listen(PORT, () => {
-  console.log(`Contesora API server running on http://localhost:${PORT}`);
+  console.log(`Contesora API server (${profile} profile) running on http://localhost:${PORT}`);
   // Answer requests filed on any server sharing this database, not only here.
-  startRequestSweep();
+  // The public profile runs no agent, so it has nothing to sweep for.
+  if (profile === 'operator') startRequestSweep();
 });

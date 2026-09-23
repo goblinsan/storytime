@@ -10,6 +10,7 @@
  * direction already claims.
  */
 import { env } from './env.js';
+import { isPublic } from './profile.js';
 
 export const DIRECTION_REQUEST = 'universe_direction_request';
 
@@ -121,4 +122,4 @@ export function checkDirection(answer, asked) {
 
 /** On unless it is turned off, like the others. */
 export const directionEnabled = () =>
-  (env('DIRECTION_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off';
+  !isPublic() && (env('DIRECTION_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off';

@@ -1,0 +1,85 @@
+/**
+ * The deployment profile is the seam between the operator's own instance and
+ * the site other people use. These hold it:
+ *
+ * - the operator profile is today's server: its route inventory equals the
+ *   checked-in list, so a route cannot be lost or gated by mistake;
+ * - the public profile answers only a subset of it, with the operator-only
+ *   routers gone and no /storytime alias;
+ * - nothing set means operator, and a misspelt profile refuses to start.
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+
+process.env.CONTESORA_DATABASE_URL ||= process.env.CONTESORA_TEST_DATABASE_URL
+  || process.env.STORYTIME_TEST_DATABASE_URL || 'postgres://unused/profile-test';
+
+const { createApp } = await import('../app.js');
+const { routeInventory } = await import('../routeInventory.js');
+const { currentProfile, PROFILES } = await import('../profile.js');
+const db = await import('../db.js');
+afterAll(() => db.close());
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const committed = (profile) => JSON.parse(readFileSync(path.join(root, 'docs', 'route-inventory', `${profile}.json`), 'utf8'));
+// The app fallback is a regexp that differs per profile by design.
+const fallback = (line) => line.startsWith('GET /^');
+
+const saved = { profile: process.env.CONTESORA_PROFILE, legacy: process.env.STORYTIME_PROFILE };
+afterEach(() => {
+  if (saved.profile === undefined) delete process.env.CONTESORA_PROFILE; else process.env.CONTESORA_PROFILE = saved.profile;
+  if (saved.legacy === undefined) delete process.env.STORYTIME_PROFILE; else process.env.STORYTIME_PROFILE = saved.legacy;
+});
+
+describe('the deployment profile', () => {
+  it('is operator when nothing sets it', () => {
+    delete process.env.CONTESORA_PROFILE;
+    delete process.env.STORYTIME_PROFILE;
+    expect(currentProfile()).toBe('operator');
+    expect(createApp().locals.profile).toBe('operator');
+  });
+
+  it('refuses a profile it does not know', () => {
+    process.env.CONTESORA_PROFILE = 'staging';
+    expect(() => currentProfile()).toThrow(/CONTESORA_PROFILE must be one of operator, public/);
+  });
+
+  it.each(PROFILES)('%s answers exactly the checked-in inventory', (profile) => {
+    const live = routeInventory(createApp({ profile }));
+    expect(live, `docs/route-inventory/${profile}.json is stale; run npm run routes:inventory and commit it`)
+      .toEqual(committed(profile).routes);
+  });
+
+  it('operator has every route the code mounts, under both bases, plus the print alias', () => {
+    const routes = routeInventory(createApp({ profile: 'operator' }));
+    expect(routes).toContain('GET /api/stories');
+    expect(routes).toContain('GET /storytime/api/stories');
+    expect(routes).toContain('GET /api/import/scan');
+    expect(routes).toContain('POST /api/composer/chapter');
+    expect(routes).toContain('POST /api/image-sources/:id/check');
+    expect(routes).toContain('STATIC /storytime');
+    expect(routes).toContain('USE /storytime/media-files');
+    expect(routes.length).toBeGreaterThan(300);
+  });
+
+  it('public answers a subset of operator: no operator-only router, no /storytime alias', () => {
+    const operator = new Set(routeInventory(createApp({ profile: 'operator' })));
+    const routes = routeInventory(createApp({ profile: 'public' }));
+    const strangers = routes.filter((line) => !fallback(line) && !operator.has(line));
+    expect(strangers, 'the public profile must never answer a path the operator does not').toEqual([]);
+    expect(routes.filter((line) => /\/(import|composer|image-sources)(\/|$)/.test(line))).toEqual([]);
+    expect(routes.filter((line) => line.includes('/storytime'))).toEqual([]);
+    expect(routes).toContain('GET /api/stories');
+    expect(routes).toContain('USE /media-files');
+    expect(routes).toContain('STATIC /reference');
+  });
+
+  it('says which profile answered on the health endpoint', async () => {
+    const request = (await import('supertest')).default;
+    const response = await request(createApp({ profile: 'public' })).get('/api/health');
+    expect(response.status).toBe(200);
+    expect(response.body.profile).toBe('public');
+  });
+});

@@ -50,6 +50,20 @@ export async function run(sql, ...params) {
   return { changes: result.rowCount };
 }
 
+/** Migration files not yet applied, in order. Empty when the schema is current. */
+export async function pendingMigrations() {
+  const files = fs.readdirSync(MIGRATIONS_DIR).filter((name) => name.endsWith('.sql')).sort();
+  const applied = await pool.query(
+    "SELECT name FROM schema_migrations WHERE name = ANY($1)",
+    [files],
+  ).catch((error) => {
+    if (error.code === '42P01') return { rows: [] }; // no schema_migrations table: nothing applied
+    throw error;
+  });
+  const done = new Set(applied.rows.map((row) => row.name));
+  return files.filter((name) => !done.has(name));
+}
+
 export async function migrate() {
   const files = fs
     .readdirSync(MIGRATIONS_DIR)
@@ -115,4 +129,4 @@ export async function close() {
 /** True when a lost idle connection is heard rather than fatal. */
 export const hearsLostConnections = () => pool.listenerCount('error') > 0;
 
-export default { all, get, run, transaction, migrate, close };
+export default { all, get, run, transaction, migrate, pendingMigrations, close };
