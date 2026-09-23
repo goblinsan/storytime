@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
+import { addMember } from '../accounts.js';
 
 const router = Router();
 
@@ -25,10 +26,18 @@ router.get('/', async (req, res) => {
     FROM stories
   `;
   const params = [];
+  const where = [];
+  // On the public site a person sees the universes they belong to; the
+  // operator's instance has no account on the request and lists them all.
+  if (req.account) {
+    where.push('id IN (SELECT universe_id FROM universe_members WHERE account_id = ?)');
+    params.push(req.account.id);
+  }
   if (type) {
-    sql += ' WHERE type = ?';
+    where.push('type = ?');
     params.push(type);
   }
+  if (where.length) sql += ` WHERE ${where.join(' AND ')}`;
   sql += ' ORDER BY updated_at DESC';
 
   const stories = await db.all(sql, ...params);
@@ -407,6 +416,9 @@ router.post('/', async (req, res) => {
     INSERT INTO stories (id, title, author, description, content, type, promotion_policy, is_protected, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, id, title, author, description, content, type, promotionPolicy, Boolean(isProtected), now, now);
+  // Whoever made it on the public site owns it. The operator's instance has no
+  // account on the request; the operator adopts those on its next start.
+  if (req.account) await addMember(id, req.account.id, 'owner');
 
   const story = await db.get(`
     SELECT id, title, author, description, content, type,

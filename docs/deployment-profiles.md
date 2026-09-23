@@ -31,8 +31,45 @@ What other people use, at the root of its own hostname:
   operator deployment's job;
 - the print view is rendered from the root, not from `/storytime`.
 
-Logins, ownership and membership checks belong to this profile as they arrive
-(see [opening-contesora.md](opening-contesora.md)).
+## Who is asking, on the public site
+
+The public site sits behind Cloudflare Access. People sign in there, against an
+invite list the operator keeps in Zero Trust, and Cloudflare forwards a signed
+token naming the address they signed in with. `server/access.js` verifies that
+token against the team's published keys and the application's audience tag:
+
+```
+CONTESORA_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+CONTESORA_ACCESS_AUD=<the application's audience tag>
+CONTESORA_OPERATOR_EMAIL=<the operator's own address, optional>
+```
+
+The public profile refuses to start without the first two. A request with no
+verifiable token is answered 401, except the health check the deploy runs from
+localhost. The address on the token is the account (`accounts`, migration 047),
+made on first sight. Naming the operator's address makes signing in with it land
+on the operator's universes rather than on an empty account.
+
+## What an account may touch
+
+Membership (`universe_members`: owner or member) decides. On the public site
+`server/scope.js` runs in front of every router: it reads the request's path
+parameters before the router does, finds the universe of every record they name
+(and of any `projectId` in the query or body), and refuses the request as
+"no such record" unless the account belongs to every one of them. A request that
+names no universe at all is refused too, apart from the few routes that are about
+the account (the universe list, making a universe, reading shared records). Shared
+characters and creatures are read-only for everyone there.
+
+`server/__tests__/crossAccount.test.js` is the matrix: a universe holding a record
+of every kind, then every route in the public inventory called as a stranger (never
+a record, never a crash), with no sign-in (always 401), and as the owner and a
+member (never refused for who they are).
+
+The operator's instance mounts none of this. It has no account on any request, and
+`adoptUnownedUniverses` on its start makes the operator the owner of anything
+created there, so the operator's universes are the operator's on the public site
+too.
 
 ## The inventory test
 

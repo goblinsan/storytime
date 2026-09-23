@@ -58,6 +58,9 @@ Configuration:
 - `CONTESORA_PROFILE`: `operator` (the default) or `public`. Which routes are
   mounted, whether an agent runs, whether migrations run on start; see
   [docs/deployment-profiles.md](docs/deployment-profiles.md).
+- `CONTESORA_ACCESS_TEAM_DOMAIN`, `CONTESORA_ACCESS_AUD`: the public profile's
+  Cloudflare Access team domain and application audience tag, for verifying who
+  is signed in. `CONTESORA_OPERATOR_EMAIL` names the operator's own address there.
 - `CONTESORA_CANON_AGENT`: `off` to stop the server answering canon requests
   itself. On by default; each request spends one Claude Code session, and the
   answer is a draft nobody has accepted.

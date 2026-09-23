@@ -30,6 +30,8 @@ import mapsRouter from './routes/maps.js';
 import eventsRouter from './routes/events.js';
 import societiesRouter from './routes/societies.js';
 import { currentProfile } from './profile.js';
+import { accessIdentity } from './access.js';
+import { scopeToUniverse } from './scope.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,17 +51,26 @@ const OPERATOR_ONLY = new Set(['import', 'composer', 'image-sources']);
  * the app for the profile this process was started with; tests build the
  * other one to compare.
  */
-export function createApp({ profile = currentProfile() } = {}) {
+/**
+ * `access` (public profile only) is the identity check's options, so a test can
+ * hand it a verifier with its own keys; see server/access.js.
+ */
+export function createApp({ profile = currentProfile(), access } = {}) {
   const app = express();
   app.locals.profile = profile;
   const isPublic = profile === 'public';
   const mount = (prefix, name, router) => {
     if (isPublic && OPERATOR_ONLY.has(name)) return;
-    app.use(`${prefix}/${name}`, router);
+    // On the public site, every request is checked against the universes it
+    // names before the router sees it (server/scope.js).
+    if (isPublic) app.use(`${prefix}/${name}`, scopeToUniverse(name, router), router);
+    else app.use(`${prefix}/${name}`, router);
   };
 
   app.use(cors());
   app.use(express.json({ limit: '50mb' }));
+  // On the public site every request says who is asking, or is refused.
+  if (isPublic) app.use(accessIdentity(access));
 
   function mountApi(prefix) {
     mount(prefix, 'stories', storiesRouter);

@@ -2,6 +2,9 @@ import app from './app.js';
 import { migrate, pendingMigrations } from './db.js';
 import { startRequestSweep } from './routes/generatedDrafts.js';
 import { currentProfile } from './profile.js';
+import { adoptUnownedUniverses, nameOperator } from './accounts.js';
+import { accessConfig } from './access.js';
+import { env } from './env.js';
 
 const PORT = process.env.PORT || 3001;
 
@@ -28,15 +31,22 @@ const profile = currentProfile();
 
 if (profile === 'operator') {
   await migrate();
+  // Whatever was made here without a login is the operator's.
+  const adopted = await adoptUnownedUniverses();
+  if (adopted) console.log(`accounts: the operator now owns ${adopted} universe${adopted === 1 ? '' : 's'} nobody owned`);
 } else {
   // The public site never changes the shared schema: migrations are the
   // operator's deployment's job. A public server whose code is ahead of the
   // database would answer wrongly, so it refuses to start instead.
+  accessConfig(); // fail now, not on the first visitor
   const pending = await pendingMigrations();
   if (pending.length) {
     console.error(`the database is behind this build by ${pending.length} migration${pending.length === 1 ? '' : 's'} (${pending[0]}${pending.length > 1 ? ', ...' : ''}); the public profile does not migrate. Deploy the operator profile first.`);
     process.exit(1);
   }
+  // The operator's own address, so signing in to the public site lands on
+  // the operator's universes rather than on a fresh account.
+  if (env('OPERATOR_EMAIL')) await nameOperator(env('OPERATOR_EMAIL'));
 }
 
 app.listen(PORT, () => {

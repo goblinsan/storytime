@@ -49,6 +49,8 @@ const RECORDS = {
 };
 
 export const RECORD_KINDS = Object.keys(RECORDS);
+/** The table a kind of record lives in, for anything that must find its universe first. */
+export const recordTable = (kind) => RECORDS[kind]?.table ?? null;
 
 /**
  * Where a record can be MENTIONED: every field an agent writes, by kind, with
