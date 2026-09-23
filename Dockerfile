@@ -6,6 +6,10 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+# The client's base path: /storytime/ for the preview deployment, / for the
+# public site at its own hostname (see vite.config.ts).
+ARG CONTESORA_BASE=/storytime/
+ENV CONTESORA_BASE=$CONTESORA_BASE
 RUN npm run build
 # Set after the install and the build: production strips devDependencies.
 ENV NODE_ENV=production

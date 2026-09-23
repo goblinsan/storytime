@@ -3,7 +3,10 @@ import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
-  base: command === 'build' ? '/storytime/' : '/',
+  // Where the built client is served from. The gateway preview deployment
+  // presents it under /storytime/; the public site at its own hostname serves
+  // it from the root (CONTESORA_BASE=/ at build time). Dev is always the root.
+  base: command === 'build' ? (process.env.CONTESORA_BASE || '/storytime/') : '/',
   plugins: [react()],
   test: {
     // These suites run against one real Postgres and each truncates it, so they

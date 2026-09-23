@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # / for the public site at its own hostname; the preview stays /storytime/.
+        CONTESORA_BASE: "${CONTESORA_BASE:-/storytime/}"
     restart: unless-stopped
     environment:
       PORT: "3001"
@@ -16,6 +19,13 @@ services:
       # `claude`): requests filed here wait for a server that can answer them,
       # which claims and sweeps them from the shared database.
       CONTESORA_CANON_AGENT: "${CONTESORA_CANON_AGENT:-}"
+      # Which Contesora this is (docs/deployment-profiles.md): unset is the
+      # operator's; "public" is the site other people use, behind Cloudflare
+      # Access, which is where the next three come in.
+      CONTESORA_PROFILE: "${CONTESORA_PROFILE:-}"
+      CONTESORA_ACCESS_TEAM_DOMAIN: "${CONTESORA_ACCESS_TEAM_DOMAIN:-}"
+      CONTESORA_ACCESS_AUD: "${CONTESORA_ACCESS_AUD:-}"
+      CONTESORA_OPERATOR_EMAIL: "${CONTESORA_OPERATOR_EMAIL:-}"
     ports:
       - "${HOST_PORT:-3001}:3001"
     healthcheck:
