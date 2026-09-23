@@ -60,6 +60,7 @@
     "GET /api/generated-drafts",
     "GET /api/generated-drafts/:id",
     "GET /api/health",
+    "GET /api/import/:id",
     "GET /api/locations",
     "GET /api/locations/:id",
     "GET /api/maps/place/:locationId",

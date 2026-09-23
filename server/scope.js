@@ -42,6 +42,7 @@ const UNIVERSE_OF = {
   location_maps: 'SELECT project_id AS universe FROM location_maps WHERE id = ?',
   reader_annotations: 'SELECT project_id AS universe FROM reader_annotations WHERE id = ?',
   repair_proposals: 'SELECT project_id AS universe FROM repair_proposals WHERE id = ?',
+  assets: 'SELECT project_id AS universe FROM assets WHERE id = ?',
 };
 
 /**
@@ -74,6 +75,7 @@ const PARAMS = {
   maps: { mapId: 'location_maps', pinnedId: 'locations', locationId: 'locations', projectId: 'stories' },
   events: { eventId: 'timeline_events' },
   societies: { factionId: 'factions' },
+  import: { id: 'assets' },
 };
 
 /** Routes about the account, not a universe: answered with no universe named. */

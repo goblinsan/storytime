@@ -69,7 +69,8 @@ describe('the deployment profile', () => {
     const routes = routeInventory(createApp({ profile: 'public' }));
     const strangers = routes.filter((line) => !fallback(line) && !operator.has(line));
     expect(strangers, 'the public profile must never answer a path the operator does not').toEqual([]);
-    expect(routes.filter((line) => /\/(import|composer|image-sources)(\/|$)/.test(line))).toEqual([]);
+    // The scanner's one read route stays, for pictures it brought in.
+    expect(routes.filter((line) => /\/(import|composer|image-sources)(\/|$)/.test(line))).toEqual(['GET /api/import/:id']);
     expect(routes.filter((line) => line.includes('/storytime'))).toEqual([]);
     expect(routes).toContain('GET /api/stories');
     expect(routes).toContain('USE /media-files');

@@ -178,7 +178,11 @@ router.get('/', async (req, res) => {
 });
 
 // Get asset content (for text) or binary data (for images)
-router.get('/:id', async (req, res) => {
+/**
+ * One imported file, by id. Pictures brought in with the scanner are shown
+ * from here, so the public site mounts this route alone (server/app.js).
+ */
+export async function readImported(req, res) {
   const asset = await db.get('SELECT * FROM assets WHERE id = ?', req.params.id);
   if (!asset) {
     return res.status(404).json({ error: 'Asset not found' });
@@ -201,7 +205,9 @@ router.get('/:id', async (req, res) => {
   res.set('Content-Type', asset.mime_type);
   res.set('Content-Disposition', `inline; filename="${asset.filename}"`);
   return res.send(asset.data);
-});
+}
+
+router.get('/:id', readImported);
 
 // Assign an asset to a project
 router.put('/:id', async (req, res) => {

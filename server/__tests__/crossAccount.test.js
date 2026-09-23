@@ -89,12 +89,14 @@ async function seed() {
   await db.run('INSERT INTO location_pins (id, project_id, map_id, location_id, x, y) VALUES (?, ?, ?, ?, 0.5, 0.5)', pin, projectId, map, location);
   const annotation = randomUUID();
   await db.run('INSERT INTO reader_annotations (id, project_id, derivative_id, section_id, start_offset, end_offset, selected_text, text_sha256) VALUES (?, ?, ?, ?, 0, 1, ?, ?)', annotation, projectId, work, 's1', 'x', 'sha');
+  const imported = randomUUID();
+  await db.run("INSERT INTO assets (id, project_id, filename, original_path, file_type, mime_type, size, data) VALUES (?, ?, 'ref.png', 'import/ref.png', 'image', 'image/png', 3, ?)", imported, projectId, Buffer.from('png'));
   const repair = randomUUID();
   await db.run('INSERT INTO repair_proposals (id, project_id, derivative_id, section_id, start_offset, end_offset, original_text, original_text_sha256, replacement_text) VALUES (?, ?, ?, ?, 0, 1, ?, ?, ?)', repair, projectId, work, 's1', 'x', 'sha', 'y');
 
   Object.assign(ids, {
     character, arc, creature, location, faction, event, technology, signal, mapPath, draft, work, page, panel,
-    relationship, asset, act, range, workDraft, map, pin, annotation, repair,
+    relationship, asset, act, range, workDraft, map, pin, annotation, repair, imported,
   });
 }
 
@@ -151,6 +153,7 @@ function fill(line) {
     maps: { mapId: ids.map, pinnedId: ids.location, locationId: ids.location, projectId: ids.projectId },
     events: { eventId: ids.event },
     societies: { factionId: ids.faction },
+    import: { id: ids.imported },
   };
   const values = byRouter[router] ?? {};
   const url = template.replace(/:(\w+)/g, (_, name) => {

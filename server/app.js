@@ -10,7 +10,7 @@ import arcsRouter from './routes/arcs.js';
 import recordsRouter from './routes/records.js';
 import collaborateRouter from './routes/collaborate.js';
 import bestiaryRouter from './routes/bestiary.js';
-import importRouter from './routes/import.js';
+import importRouter, { readImported } from './routes/import.js';
 import locationsRouter from './routes/locations.js';
 import terrainRouter from './routes/terrain.js';
 import pathsRouter from './routes/paths.js';
@@ -59,8 +59,13 @@ export function createApp({ profile = currentProfile(), access } = {}) {
   const app = express();
   app.locals.profile = profile;
   const isPublic = profile === 'public';
+  // The scanner stays operator-only, but pictures it brought in are shown
+  // from its read route, so the public site keeps that one.
+  const importedFiles = express.Router();
+  importedFiles.get('/:id', readImported);
   const mount = (prefix, name, router) => {
-    if (isPublic && OPERATOR_ONLY.has(name)) return;
+    if (isPublic && name === 'import') router = importedFiles;
+    else if (isPublic && OPERATOR_ONLY.has(name)) return;
     // On the public site, every request is checked against the universes it
     // names before the router sees it (server/scope.js).
     if (isPublic) app.use(`${prefix}/${name}`, scopeToUniverse(name, router), router);
