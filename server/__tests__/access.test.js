@@ -114,3 +114,23 @@ describe('the public site', () => {
     expect(response.body.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('the PDF renderer on the public site', () => {
+  it('acts as the account that asked, with the pass the process made', async () => {
+    const { renderPass } = await import('../access.js');
+    const owner = await accounts.ensureAccount('render-owner@example.com');
+    const theirs = (await request(app).post('/api/stories').set(await as('render-owner@example.com')).send({ title: 'R', type: 'universe' })).body.id;
+    const seen = await request(app).get('/api/stories').set(renderPass(owner));
+    expect(seen.status).toBe(200);
+    expect(seen.body.map((s) => s.id)).toEqual([theirs]);
+  });
+
+  it('refuses a made-up pass, and a real pass naming no account', async () => {
+    const { renderPass, RENDER_HEADER, RENDER_ACCOUNT_HEADER } = await import('../access.js');
+    const owner = await accounts.ensureAccount('render-owner@example.com');
+    const forged = { [RENDER_HEADER]: 'a'.repeat(64), [RENDER_ACCOUNT_HEADER]: owner.id };
+    expect((await request(app).get('/api/stories').set(forged)).status).toBe(401);
+    const nobody = { ...renderPass(owner), [RENDER_ACCOUNT_HEADER]: 'no-such-account' };
+    expect((await request(app).get('/api/stories').set(nobody)).status).toBe(401);
+  });
+});

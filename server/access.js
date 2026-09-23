@@ -1,6 +1,7 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { env } from './env.js';
-import { ensureAccount } from './accounts.js';
+import { accountById, ensureAccount } from './accounts.js';
 
 /**
  * Who is asking, on the public site.
@@ -48,6 +49,25 @@ export function accessVerifier({ issuer, audience, certs, keys } = accessConfig(
 }
 
 /**
+ * The server's own browser, rendering a PDF for somebody (server/pdf.js),
+ * loads the print view from this process with no Access token. It carries this
+ * pass instead: a secret made fresh when the process starts, which never leaves
+ * it except to that browser, and only on requests back to this server. The
+ * pass names the account that asked, so the render sees exactly what they may.
+ */
+export const RENDER_HEADER = 'x-contesora-render';
+export const RENDER_ACCOUNT_HEADER = 'x-contesora-render-account';
+const RENDER_SECRET = randomBytes(32).toString('hex');
+
+export const renderPass = (account) => ({ [RENDER_HEADER]: RENDER_SECRET, [RENDER_ACCOUNT_HEADER]: account.id });
+
+function holdsRenderPass(req) {
+  const given = Buffer.from(String(req.get(RENDER_HEADER) ?? ''));
+  const secret = Buffer.from(RENDER_SECRET);
+  return given.length === secret.length && timingSafeEqual(given, secret);
+}
+
+/**
  * Express middleware: refuses a request with no verifiable Access token, and
  * otherwise puts the account on `req.account`.
  */
@@ -58,6 +78,12 @@ export function accessIdentity({ verify } = {}) {
   let verifier = verify;
   return async (req, res, next) => {
     if (OPEN_PATHS.has(req.path)) return next();
+    if (req.get(RENDER_HEADER) !== undefined) {
+      const account = holdsRenderPass(req) ? await accountById(req.get(RENDER_ACCOUNT_HEADER)) : null;
+      if (!account) return res.status(401).json({ error: 'Sign in to Contesora first.' });
+      req.account = account;
+      return next();
+    }
     const token = req.get(JWT_HEADER);
     if (!token) return res.status(401).json({ error: 'Sign in to Contesora first.' });
     try {

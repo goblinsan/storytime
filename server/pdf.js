@@ -86,13 +86,20 @@ export function renderPdf(url, { render = renderPdfNow, ...options } = {}) {
 }
 export const rendersInFlight = () => inFlight.size;
 
-async function renderPdfNow(url, { timeoutMs = 120_000 } = {}) {
+async function renderPdfNow(url, { timeoutMs = 120_000, headers } = {}) {
   const kit = await browserKit();
   const found = kit && chromiumPath({ own: ownPath(kit) });
   if (!found) throw new Error('PDF rendering is not available here.');
   const browser = await kit.launch({ executablePath: found.path, args: found.system ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : [] });
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    if (headers) {
+      // Only on requests back to this server: never to a font host or any
+      // other origin the print view loads from.
+      const origin = new URL(url).origin;
+      await page.route((target) => target.origin === origin, (route) =>
+        route.continue({ headers: { ...route.request().headers(), ...headers } }));
+    }
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
     await page.waitForSelector('.editorial-print__sheets .editorial-print__sheet', { timeout: timeoutMs });
     await page.waitForFunction(

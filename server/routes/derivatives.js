@@ -1,5 +1,6 @@
 import { buildEpub } from '../epub.js';
 import { pdfAvailable, printUrlFor, renderPdf } from '../pdf.js';
+import { renderPass } from '../access.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { Router } from 'express';
 import { panelImageContext } from '../panelImageAgent.js';
@@ -401,7 +402,8 @@ router.get('/surface/:id/pdf', async (req, res) => {
   const query = new URLSearchParams(req.query).toString();
   let bytes;
   try {
-    bytes = await renderPdf(printUrlFor(work.projectId, work.id, query));
+    // On the public site the render acts as the person who asked (server/access.js).
+    bytes = await renderPdf(printUrlFor(work.projectId, work.id, query), req.account ? { headers: renderPass(req.account) } : {});
   } catch (error) {
     return res.status(502).json({ error: `The PDF could not be rendered: ${error.message}` });
   }

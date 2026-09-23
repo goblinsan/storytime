@@ -16,6 +16,8 @@ const normalizeEmail = (email) => String(email ?? '').trim().toLowerCase();
 
 export const operatorAccount = () => db.get('SELECT * FROM accounts WHERE is_operator');
 
+export const accountById = (id) => db.get('SELECT * FROM accounts WHERE id = ?', id);
+
 export const accountByEmail = (email) => db.get('SELECT * FROM accounts WHERE email = ?', normalizeEmail(email));
 
 /** The account for an address, made on first sight. The address is the identity. */
