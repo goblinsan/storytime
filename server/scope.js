@@ -85,6 +85,8 @@ const ABOUT_THE_ACCOUNT = new Set([
   'characters GET /shared',
   'bestiary GET /shared',
   'derivatives GET /pdf',
+  // Filtered to the account's universes inside the route.
+  'editorial GET /dashboard',
 ]);
 
 /** Shared records are the product's, read-only for everyone on the public site. */

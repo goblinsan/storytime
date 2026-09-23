@@ -217,3 +217,39 @@ describe('the public site, across accounts', () => {
     }
   }, 120_000);
 });
+
+describe('what the app asks without naming a universe', () => {
+  /** Every GET the client makes to a literal path with no universe in it (src/editorial/api.ts). */
+  const clientCalls = () => {
+    const source = readFileSync(path.join(root, 'src', 'editorial', 'api.ts'), 'utf8');
+    return [...new Set([...source.matchAll(/'GET',\s*['`](\/[^'`?$]+)['`]/g)].map((m) => m[1]))];
+  };
+
+  it('finds the calls it checks', () => {
+    expect(clientCalls()).toEqual(expect.arrayContaining(['/stories', '/editorial/dashboard']));
+  });
+
+  it('answers every one of them for a signed-in person', async () => {
+    const refused = [];
+    for (const call of clientCalls()) {
+      const res = await request(publicApp).get(`/api${call}`).set(await headers('owner'));
+      if (res.status !== 200) refused.push(`${call} -> ${res.status} ${res.body?.error ?? ''}`);
+    }
+    expect(refused).toEqual([]);
+  });
+
+  it("shows a stranger none of the owner's universes, concerns or repairs on the dashboard", async () => {
+    await seed();
+    await db.run("UPDATE reader_annotations SET kind = 'concern', status = 'active' WHERE id = ?", ids.annotation);
+    await db.run("UPDATE repair_proposals SET status = 'pending' WHERE id = ?", ids.repair);
+    const owner = (await request(publicApp).get('/api/editorial/dashboard').set(await headers('owner'))).body;
+    expect(owner.universes.map((u) => u.id)).toContain(universe);
+    expect(owner.activeConcerns.map((c) => c.id)).toContain(ids.annotation);
+    expect(owner.pendingRepairs.map((r) => r.id)).toContain(ids.repair);
+    const stranger = (await request(publicApp).get('/api/editorial/dashboard').set(await headers('stranger'))).body;
+    expect(stranger.universes).toEqual([]);
+    expect(stranger.activeConcerns).toEqual([]);
+    expect(stranger.pendingRepairs).toEqual([]);
+    expect(stranger.briefing.totalUniverses).toBe(0);
+  });
+});

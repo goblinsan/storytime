@@ -68,24 +68,28 @@ function toSummary(story, counts, concerns) {
 }
 
 /** GET /editorial/dashboard - the cross-universe briefing. */
-router.get('/dashboard', async (_req, res) => {
+router.get('/dashboard', async (req, res) => {
+  // On the public site the briefing covers the universes the person belongs
+  // to; the operator's instance has no account on the request and covers all.
+  const mine = (column) => (req.account ? ` AND ${column} IN (SELECT universe_id FROM universe_members WHERE account_id = ?)` : '');
+  const who = req.account ? [req.account.id] : [];
   const stories = await db.all(`
     SELECT id, title, description, theme_id AS "themeId",
            persistent_goal AS "persistentGoal", autonomy_mode AS "autonomyMode",
            updated_at AS "updatedAt"
     FROM stories
-    WHERE type = 'universe' OR type IS NULL
+    WHERE (type = 'universe' OR type IS NULL)${mine('id')}
     ORDER BY updated_at DESC
-  `);
+  `, ...who);
 
   const counts = await canonCounts();
 
   const concernRows = await db.all(`
     SELECT project_id AS id, count(*)::int AS n
     FROM reader_annotations
-    WHERE kind = 'concern' AND status = 'active'
+    WHERE kind = 'concern' AND status = 'active'${mine('project_id')}
     GROUP BY project_id
-  `);
+  `, ...who);
   const concerns = new Map(concernRows.map((r) => [r.id, r.n]));
 
   const universes = stories.map((s) => toSummary(s, counts, concerns));
@@ -96,10 +100,10 @@ router.get('/dashboard', async (_req, res) => {
            a.selected_text AS "selectedText", a.note, a.updated_at AS "updatedAt"
     FROM reader_annotations a
     JOIN stories s ON s.id = a.project_id
-    WHERE a.kind = 'concern' AND a.status = 'active'
+    WHERE a.kind = 'concern' AND a.status = 'active'${mine('a.project_id')}
     ORDER BY a.updated_at DESC
     LIMIT 20
-  `);
+  `, ...who);
 
   const pendingRepairs = await db.all(`
     SELECT r.id, r.project_id AS "universeId", s.title AS "universeTitle",
@@ -107,10 +111,10 @@ router.get('/dashboard', async (_req, res) => {
            r.rationale, r.status, r.updated_at AS "updatedAt"
     FROM repair_proposals r
     JOIN stories s ON s.id = r.project_id
-    WHERE r.status IN ('pending', 'ready')
+    WHERE r.status IN ('pending', 'ready')${mine('r.project_id')}
     ORDER BY r.updated_at DESC
     LIMIT 20
-  `);
+  `, ...who);
 
   const totalCanonEntities = universes.reduce(
     (n, u) => n + Object.values(u.canonCounts).reduce((a, b) => a + (b ?? 0), 0), 0,
