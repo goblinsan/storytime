@@ -40,6 +40,12 @@ beforeAll(async () => {
       .setExpirationTime('5m')
       .sign(privateKey);
   app = createApp({ profile: 'public', access: { verify: accessVerifier({ issuer, audience, keys }) } });
+  // Everyone here has read the privacy notice; the gate has its own tests.
+  const { NOTICE } = await import('../privacy.js');
+  for (const email of ['wren@example.com', 'tam@example.com', 'render-owner@example.com']) {
+    const account = await accounts.ensureAccount(email);
+    await db.run('INSERT INTO consents (account_id, notice_version) VALUES (?, ?) ON CONFLICT DO NOTHING', account.id, NOTICE.version);
+  }
 });
 
 afterAll(async () => {

@@ -170,3 +170,23 @@ export function scopeToUniverse(name, router) {
 }
 
 export const scopedTables = () => Object.keys(UNIVERSE_OF);
+
+/**
+ * Kept pictures on the public site are for members of a universe that
+ * catalogues them. Every kept picture has a media_assets row carrying its
+ * /media-files/ address (an upload, a link kept, a map), so that row is the
+ * test. A picture nobody the account shares a universe with has catalogued
+ * answers as if it did not exist.
+ */
+export async function membersOnlyPictures(req, res, next) {
+  if (!req.account) return res.status(401).json({ error: 'Sign in to Contesora first.' });
+  const address = `/media-files/${req.path.replace(/^\/+/, '')}`;
+  const row = await db.get(`
+    SELECT 1 AS ok FROM media_assets m
+    JOIN universe_members u ON u.universe_id = m.project_id AND u.account_id = ?
+    WHERE m.url = ?
+    LIMIT 1
+  `, req.account.id, address);
+  if (!row) return res.status(404).json({ error: 'Not found.' });
+  return next();
+}

@@ -31,7 +31,8 @@ import eventsRouter from './routes/events.js';
 import societiesRouter from './routes/societies.js';
 import { currentProfile } from './profile.js';
 import { accessIdentity } from './access.js';
-import { scopeToUniverse } from './scope.js';
+import { membersOnlyPictures, scopeToUniverse } from './scope.js';
+import accountRouter, { requireConsent } from './routes/account.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,6 +77,8 @@ export function createApp({ profile = currentProfile(), access } = {}) {
   app.use(express.json({ limit: '50mb' }));
   // On the public site every request says who is asking, or is refused.
   if (isPublic) app.use(accessIdentity(access));
+  // ...and has read the privacy notice, before any of their data is touched.
+  if (isPublic) app.use(requireConsent);
 
   function mountApi(prefix) {
     mount(prefix, 'stories', storiesRouter);
@@ -104,6 +107,8 @@ export function createApp({ profile = currentProfile(), access } = {}) {
     mount(prefix, 'maps', mapsRouter);
     mount(prefix, 'events', eventsRouter);
     mount(prefix, 'societies', societiesRouter);
+    // The signed-in person's own account and privacy notice (public site only).
+    if (isPublic) app.use(`${prefix}/account`, accountRouter);
     app.get(`${prefix}/health`, (_req, res) => {
       res.json({ status: 'ok', profile, timestamp: new Date().toISOString() });
     });
@@ -118,12 +123,17 @@ export function createApp({ profile = currentProfile(), access } = {}) {
   // Reference art. See server/reference.js: in deployment this streams from a
   // read-only file service on the storage node, so no project image is ever
   // written to the disk of the machine hosting the app.
-  for (const base of bases) app.use(`${base}/reference`, referenceRouter());
+  // Reference art is the operator's own files on the storage node; nothing
+  // another person owns points at it, so the public site does not serve it.
+  if (!isPublic) for (const base of bases) app.use(`${base}/reference`, referenceRouter());
 
   // Pictures that were kept. Written by POST /api/media when a preview is
   // accepted, and read back from the storage volume -- never from this machine's
   // own disk. See server/mediaStore.js.
-  for (const base of bases) app.use(`${base}/media-files`, mediaFilesRouter());
+  // On the public site a picture is served only to members of a universe
+  // that catalogues it (server/scope.js), and never to a shared cache.
+  if (isPublic) app.use('/media-files', membersOnlyPictures, mediaFilesRouter({ privateCache: true }));
+  else for (const base of bases) app.use(`${base}/media-files`, mediaFilesRouter());
 
   const distDir = path.join(__dirname, '..', 'dist');
   app.use(express.static(distDir));

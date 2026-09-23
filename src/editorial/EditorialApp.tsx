@@ -29,6 +29,7 @@ import UniverseSettings from './pages/UniverseSettings';
 import Reader from './pages/Reader';
 import Print from './pages/Print';
 import Board from './pages/Board';
+import Account from './pages/Account';
 
 /**
  * The editorial route tree, which is the whole site since cutover.
@@ -71,6 +72,7 @@ export default function EditorialApp() {
         <Route path="universes" element={<Universes />} />
         <Route path="universes/new" element={<UniverseCreate />} />
         <Route path="library" element={<Library />} />
+        <Route path="account" element={<Account />} />
         <Route path="search" element={<Search />} />
         <Route path="compendium" element={<Compendium />} />
 

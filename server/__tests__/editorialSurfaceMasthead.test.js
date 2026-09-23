@@ -73,6 +73,8 @@ describe('one surface masthead', () => {
   const OUTSIDE_THE_UNIVERSE_NAV = new Set([
     'Board.tsx', 'Compendium.tsx', 'Dashboard.tsx', 'Library.tsx', 'Print.tsx', 'Reader.tsx',
     'Search.tsx', 'UniverseCreate.tsx', 'Universes.tsx',
+    // The signed-in person's own account, on the public site.
+    'Account.tsx',
   ]);
 
   it('titles the universe rather than itself', () => {

@@ -37,6 +37,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
 import { env } from './env.js';
+import { isPublic } from './profile.js';
+import { safeFetch } from './safeFetch.js';
 
 /**
  * A file that only exists on the storage volume itself.
@@ -149,14 +151,23 @@ export async function keepImage(sourceUrl) {
     if (!dir) return { stored: false, url: sourceUrl, detail: why };
   }
 
-  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(`could not read the image (${response.status})`);
-  const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim();
+  // On the public site a link is fetched under the safe-fetch rules
+  // (server/safeFetch.js); the operator's instance keeps pictures from the
+  // image generators on its own network, which those rules would refuse.
+  const response = isPublic()
+    ? await safeFetch(sourceUrl)
+    : await fetch(sourceUrl, { signal: AbortSignal.timeout(30_000) }).then(async (r) => ({
+      status: r.status,
+      contentType: (r.headers.get('content-type') ?? '').split(';')[0].trim(),
+      bytes: r.ok ? Buffer.from(await r.arrayBuffer()) : Buffer.alloc(0),
+    }));
+  if (response.status < 200 || response.status >= 300) throw new Error(`could not read the image (${response.status})`);
+  const { contentType } = response;
   if (!contentType.startsWith('image/')) {
     throw new Error(`that URL answered with ${contentType || 'no content type'}, not an image`);
   }
 
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const bytes = response.bytes;
   if (!bytes.length) throw new Error('the image was empty');
   if (bytes.length > MAX_BYTES) throw new Error(`the image is ${bytes.length} bytes, which is more than this keeps`);
 
@@ -248,8 +259,12 @@ export async function keepBytes(bytes, contentType) {
  * configured: with no volume there is nothing here to read, and a route that
  * silently serves an empty default directory is worse than a 404.
  */
-export function mediaFilesRouter() {
+export function mediaFilesRouter({ privateCache = false } = {}) {
   const router = express.Router();
+  // Named by content hash, so a given URL is always the same bytes. On the
+  // public site a picture is only for members of its universe, so no shared
+  // cache between them and the server may keep a copy.
+  const cacheControl = privateCache ? 'private, max-age=86400' : 'public, max-age=2592000, immutable';
   // The directory is resolved on the first request rather than at import, so
   // this does not depend on whether the environment was loaded before the app
   // module was. That ordering is invisible when it is wrong: the route just
@@ -264,13 +279,14 @@ export function mediaFilesRouter() {
         // Named by content hash, so a given URL is always the same bytes.
         immutable: true,
         maxAge: '30d',
+        setHeaders: (res) => res.setHeader('Cache-Control', cacheControl),
       }));
     }
     return handlers.get(dir);
   };
 
   router.use((req, res, next) => {
-    if (mediaOrigin()) return streamFromOrigin(req, res);
+    if (mediaOrigin()) return streamFromOrigin(req, res, cacheControl);
     const { dir, why } = checkedMediaDir();
     // No volume means there is nothing here to read. Saying so beats serving
     // an empty directory that looks like storage and holds nothing -- which is
@@ -288,7 +304,7 @@ export function mediaFilesRouter() {
  * storage is a 502, never a 404: a 404 says the picture is gone, and a record
  * should not look as though it lost its portrait because a node rebooted.
  */
-async function streamFromOrigin(req, res) {
+async function streamFromOrigin(req, res, cacheControl) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.status(405).json({ error: 'Kept pictures are read here, not written.' });
   }
@@ -315,8 +331,7 @@ async function streamFromOrigin(req, res) {
     const value = upstream.headers.get(header);
     if (value) res.setHeader(header, value);
   }
-  // Named by content hash, so a given URL is always the same bytes.
-  res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  res.setHeader('Cache-Control', cacheControl);
   if (req.method === 'HEAD' || !upstream.body) return res.end();
   const reader = upstream.body.getReader();
   for (;;) {

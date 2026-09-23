@@ -78,3 +78,33 @@ path the running app answers, read from its router stack. `server/__tests__/prof
 holds each profile to its file, so a route cannot be lost from the operator's
 instance, or gained by the public one, without the diff saying so. Change what a
 profile mounts, regenerate, commit both.
+
+## Before anyone else signs in
+
+Four safeguards the plan requires before the first invited account, all on the
+public profile only:
+
+- **Links are fetched safely.** Keeping a picture from a link (`keepImage`, used by
+  the media library and both map routes) goes through `server/safeFetch.js`: https
+  on port 443 only, no credentials in the address, every resolved address public
+  (checked by the resolver the socket itself uses, so a name cannot answer one
+  address to the check and another to the connection), redirects followed by hand
+  and checked again, a 32 MB cap and a 30 second limit. The operator's instance
+  keeps pictures from its own image generators with a plain fetch.
+- **Pictures are private.** `/media-files/<name>` is served only when a
+  `media_assets` row for that address sits in a universe the account belongs to
+  (`membersOnlyPictures` in `server/scope.js`), with `Cache-Control: private`.
+  Reference art (`/reference`) is not mounted.
+- **The privacy notice comes first.** `server/privacy.js` holds the notice and its
+  version. Until an account has accepted the current version (`consents`,
+  migration 048) every data request answers 403 with `consentRequired`, and the
+  client shows the notice in place of every page. The operator is not asked.
+  Change the words, change the version, and everyone is asked again.
+- **Export and delete.** `GET /api/stories/:id/export` downloads a universe as one
+  zip (`server/universeExport.js`: every row that belongs to it, and its kept
+  pictures; image sources and membership left out). It exists on both profiles.
+  `DELETE /api/account`, with the address typed as confirmation, deletes the
+  universes the account owns, its memberships, its consents and the account; the
+  operator's account cannot be deleted there. The Account page (`/account`) offers
+  both and shows the notice again.
+

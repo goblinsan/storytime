@@ -1,6 +1,7 @@
 {
   "profile": "public",
   "routes": [
+    "DELETE /api/account",
     "DELETE /api/arcs/:id",
     "DELETE /api/bestiary/:id",
     "DELETE /api/bestiary/surface/range/:rangeId",
@@ -25,6 +26,7 @@
     "DELETE /api/technologies/:id",
     "DELETE /api/timeline-events/:id",
     "GET /^(?!\\/(api|reference|media-files)).*/",
+    "GET /api/account",
     "GET /api/arcs",
     "GET /api/arcs/:id",
     "GET /api/bestiary",
@@ -74,6 +76,7 @@
     "GET /api/projects",
     "GET /api/projects/:id",
     "GET /api/projects/:id/encyclopedia",
+    "GET /api/projects/:id/export",
     "GET /api/reader-review/:workId/annotations",
     "GET /api/reader-review/:workId/repairs",
     "GET /api/reader-review/:workId/sections/:sectionId/context",
@@ -84,6 +87,7 @@
     "GET /api/stories",
     "GET /api/stories/:id",
     "GET /api/stories/:id/encyclopedia",
+    "GET /api/stories/:id/export",
     "GET /api/technologies",
     "GET /api/technologies/:id",
     "GET /api/technologies/surface/:id",
@@ -114,6 +118,7 @@
     "PATCH /api/stories/:id",
     "PATCH /api/stories/:projectId/timeline-events/:eventId",
     "PATCH /api/technologies/surface/:id",
+    "POST /api/account/consent",
     "POST /api/arcs",
     "POST /api/arcs/:id/acts",
     "POST /api/bestiary",
@@ -177,7 +182,6 @@
     "PUT /api/timeline-events/:id",
     "PUT /api/timeline-events/:id/protection",
     "STATIC /",
-    "STATIC /reference",
     "USE /media-files"
   ]
 }

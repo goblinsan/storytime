@@ -753,7 +753,49 @@ function toUniverseSummary(row: StoryRow): UniverseSummary {
   };
 }
 
+
+/** The privacy notice the public site shows before anything else (server/privacy.js). */
+export interface PrivacyNotice {
+  version: string;
+  title: string;
+  sections: { heading: string; paragraphs: string[] }[];
+}
+
+/** The signed-in person on the public site. The operator's own instance has no account. */
+export interface AccountInfo {
+  email: string;
+  isOperator: boolean;
+  consented: boolean;
+  notice: PrivacyNotice;
+  universes: { id: string; title: string; role: 'owner' | 'member' }[];
+}
+
 export const editorialApi = {
+  /**
+   * Who is signed in, on the public site. The operator's own instance has no
+   * account route, and answers 404: that is null here, not an error.
+   */
+  async getAccount(signal?: AbortSignal): Promise<AccountInfo | null> {
+    try {
+      return await request<AccountInfo>('GET', '/account', { signal });
+    } catch (error) {
+      if (error instanceof EditorialApiError && error.status === 404) return null;
+      throw error;
+    }
+  },
+
+  acceptNotice(version: string, signal?: AbortSignal): Promise<{ consented: boolean }> {
+    return request('POST', '/account/consent', { signal, body: { version }, details: true });
+  },
+
+  deleteAccount(confirm: string, signal?: AbortSignal): Promise<{ deleted: boolean; universes: number }> {
+    return request('DELETE', '/account', { signal, body: { confirm }, details: true });
+  },
+
+  /** Where a universe downloads as one file: its records and its pictures. */
+  universeExportUrl(universeId: string): string {
+    return `${API_BASE}/stories/${encodeURIComponent(universeId)}/export`;
+  },
   async listUniverses(signal?: AbortSignal): Promise<UniverseSummary[]> {
     const rows = await request<StoryRow[]>('GET', '/stories', { signal });
     return (rows ?? []).map(toUniverseSummary);

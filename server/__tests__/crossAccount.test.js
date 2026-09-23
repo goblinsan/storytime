@@ -45,6 +45,11 @@ async function seed() {
   const owner = await accounts.ensureAccount('owner@example.com');
   const member = await accounts.ensureAccount('member@example.com');
   await accounts.ensureAccount('stranger@example.com');
+  const { NOTICE } = await import('../privacy.js');
+  for (const email of ['owner@example.com', 'member@example.com', 'stranger@example.com']) {
+    const account = await accounts.accountByEmail(email);
+    await db.run('INSERT INTO consents (account_id, notice_version) VALUES (?, ?) ON CONFLICT DO NOTHING', account.id, NOTICE.version);
+  }
   universe = (await request(publicApp).post('/api/stories').set(await headers('owner')).send({ title: 'Owned', type: 'universe' })).body.id;
   expect(universe).toEqual(expect.any(String));
   await accounts.addMember(universe, member.id, 'member');
@@ -163,7 +168,8 @@ function fill(line) {
   return { method: method.toLowerCase(), url };
 }
 
-const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health'));
+// The account routes are about the caller, not a universe; they have their own tests.
+const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/account(\/|$)/.test(line));
 
 async function call(who, line) {
   const { method, url } = fill(line);

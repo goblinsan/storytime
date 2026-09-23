@@ -74,6 +74,9 @@ export const dashboardPath = (): string => EDITORIAL_BASE || '/';
 
 export const universesPath = (): string => join(EDITORIAL_BASE, 'universes');
 
+/** The signed-in person's account, on the public site. */
+export const accountPath = (): string => join(EDITORIAL_BASE, 'account');
+
 export const libraryPath = (): string => join(EDITORIAL_BASE, 'library');
 
 export const searchPath = (): string => join(EDITORIAL_BASE, 'search');

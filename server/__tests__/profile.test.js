@@ -67,14 +67,16 @@ describe('the deployment profile', () => {
   it('public answers a subset of operator: no operator-only router, no /storytime alias', () => {
     const operator = new Set(routeInventory(createApp({ profile: 'operator' })));
     const routes = routeInventory(createApp({ profile: 'public' }));
+    // The one thing only the public site has: the signed-in person's own account.
+    const accountRoutes = ['DELETE /api/account', 'GET /api/account', 'POST /api/account/consent'];
     const strangers = routes.filter((line) => !fallback(line) && !operator.has(line));
-    expect(strangers, 'the public profile must never answer a path the operator does not').toEqual([]);
+    expect(strangers, 'the public profile answers nothing the operator does not, but the account').toEqual(accountRoutes);
     // The scanner's one read route stays, for pictures it brought in.
     expect(routes.filter((line) => /\/(import|composer|image-sources)(\/|$)/.test(line))).toEqual(['GET /api/import/:id']);
     expect(routes.filter((line) => line.includes('/storytime'))).toEqual([]);
     expect(routes).toContain('GET /api/stories');
     expect(routes).toContain('USE /media-files');
-    expect(routes).toContain('STATIC /reference');
+    expect(routes.filter((line) => line.includes('/reference'))).toEqual([]);
   });
 
   it('says which profile answered on the health endpoint', async () => {

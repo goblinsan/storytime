@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBars, faCircleHalfStroke } from '@fortawesome/free-solid-svg-icons';
+import { faBars, faCircleHalfStroke, faCircleUser } from '@fortawesome/free-solid-svg-icons';
 import Sidebar from './Sidebar';
+import ConsentGate from './components/ConsentGate';
+import AccountDeleted from './components/AccountDeleted';
+import { ErrorState, LoadingState } from './components/StateViews';
+import { PUBLIC_BUILD, useAccount } from './account';
 import { editorialApi } from './api';
 import { useAsync } from './useAsync';
 import { themeStyle } from './themes';
-import { UNIVERSE_ROUTE_PATTERN, dashboardPath, isUniverseId, universePath, universesPath } from './paths';
+import { UNIVERSE_ROUTE_PATTERN, accountPath, dashboardPath, isUniverseId, universePath, universesPath } from './paths';
 import type { UniverseSummary } from './types';
 import './styles/tokens.css';
 import './styles/workspace.css';
@@ -62,12 +66,20 @@ export default function EditorialShell() {
       && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
 
+  // Who is signed in, on the public site; null on the operator's own
+  // instance, which has no accounts. Until the privacy notice is accepted the
+  // notice stands in for every page.
+  const account = useAccount();
+  const signedIn = account.account;
+  const awaitingConsent = signedIn !== null && !signedIn.consented;
+  const holding = PUBLIC_BUILD && !account.known;
+
   // The summary is fetched, but the identity is derived from the route so the
   // universe navigation renders on the first paint rather than appearing a
   // moment later. The fetch only fills in the real title and counts.
   const fetched = useAsync(
-    (signal) => (universeId ? editorialApi.getUniverse(universeId, signal) : Promise.resolve(null)),
-    [universeId],
+    (signal) => (universeId && !awaitingConsent && !holding ? editorialApi.getUniverse(universeId, signal) : Promise.resolve(null)),
+    [universeId, awaitingConsent, holding],
   );
 
   const universe = useMemo<UniverseSummary | null>(() => {
@@ -154,6 +166,16 @@ export default function EditorialShell() {
             </div>
 
             <div className="editorial-topbar__actions">
+              {signedIn && (
+                <Link
+                  className="editorial-button editorial-button--icon"
+                  to={accountPath()}
+                  aria-label={`Account: ${signedIn.email}`}
+                  title={signedIn.email}
+                >
+                  <FontAwesomeIcon icon={faCircleUser} aria-hidden="true" />
+                </Link>
+              )}
               <button
                 type="button"
                 className="editorial-button editorial-button--icon editorial-topbar__appearance"
@@ -168,7 +190,15 @@ export default function EditorialShell() {
         </header>
 
         <main className="editorial-shell__content">
-          <Outlet />
+          {account.deleted !== undefined
+            ? <AccountDeleted universes={account.deleted} />
+            : holding && account.error
+            ? <ErrorState title="Could not tell who is signed in" error={account.error} onRetry={account.refresh} />
+            : holding
+              ? <LoadingState label="Signing you in…" />
+              : awaitingConsent && signedIn
+                ? <ConsentGate account={signedIn} onAccepted={account.refresh} />
+                : <Outlet />}
         </main>
       </div>
     </div>

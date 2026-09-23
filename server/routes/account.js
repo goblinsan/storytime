@@ -1,0 +1,76 @@
+import { Router } from 'express';
+import db from '../db.js';
+import { NOTICE } from '../privacy.js';
+
+/**
+ * The signed-in person's own account, on the public site only: who they are,
+ * the privacy notice and their answer to it, and deleting the account.
+ * Mounted after the Access identity check, so req.account is always set.
+ */
+const router = Router();
+
+export const consentedTo = (accountId, version = NOTICE.version) =>
+  db.get('SELECT 1 AS ok FROM consents WHERE account_id = ? AND notice_version = ?', accountId, version)
+    .then((row) => Boolean(row));
+
+router.get('/', async (req, res) => {
+  const { account } = req;
+  const universes = await db.all(`
+    SELECT s.id, s.title, m.role FROM universe_members m JOIN stories s ON s.id = m.universe_id
+    WHERE m.account_id = ? AND (s.type = 'universe' OR s.type IS NULL)
+    ORDER BY s.title
+  `, account.id);
+  res.json({
+    email: account.email,
+    isOperator: Boolean(account.is_operator),
+    notice: NOTICE,
+    consented: account.is_operator ? true : await consentedTo(account.id),
+    universes,
+  });
+});
+
+router.post('/consent', async (req, res) => {
+  if (req.body?.version !== NOTICE.version) {
+    return res.status(409).json({ error: 'The notice has changed since you read it. Read it again.', version: NOTICE.version });
+  }
+  await db.run(
+    'INSERT INTO consents (account_id, notice_version) VALUES (?, ?) ON CONFLICT DO NOTHING',
+    req.account.id, NOTICE.version,
+  );
+  res.json({ consented: true, version: NOTICE.version });
+});
+
+/**
+ * Deletes the account, every universe it owns (for everyone in them), and its
+ * place in the rest. The body must repeat the account's address. The
+ * operator's account cannot be deleted from here.
+ */
+router.delete('/', async (req, res) => {
+  const { account } = req;
+  if (account.is_operator) return res.status(403).json({ error: "The operator's account cannot be deleted here." });
+  if (String(req.body?.confirm ?? '').trim().toLowerCase() !== account.email) {
+    return res.status(400).json({ error: 'Type your email address to confirm.' });
+  }
+  const deleted = await db.transaction(async (q) => {
+    const owned = await q.all("SELECT universe_id AS id FROM universe_members WHERE account_id = ? AND role = 'owner'", account.id);
+    for (const { id } of owned) await q.run('DELETE FROM stories WHERE id = ?', id);
+    await q.run('DELETE FROM accounts WHERE id = ?', account.id);
+    return owned.length;
+  });
+  res.json({ deleted: true, universes: deleted });
+});
+
+/**
+ * On the public site nothing but the account itself answers until the person
+ * has accepted the current notice: the app's own files load, so the notice can
+ * be shown, and every request for data is refused with consentRequired.
+ */
+export async function requireConsent(req, res, next) {
+  if (!req.account || req.account.is_operator) return next();
+  const aboutData = req.path.startsWith('/api/') || req.path.startsWith('/media-files/');
+  if (!aboutData || req.path === '/api/health' || req.path === '/api/account' || req.path.startsWith('/api/account/')) return next();
+  if (await consentedTo(req.account.id)) return next();
+  return res.status(403).json({ error: 'Read and accept the privacy notice first.', consentRequired: true });
+}
+
+export default router;

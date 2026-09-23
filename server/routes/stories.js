@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import db from '../db.js';
 import { addMember } from '../accounts.js';
+import { exportUniverse } from '../universeExport.js';
 
 const router = Router();
 
@@ -390,6 +391,20 @@ router.get('/:id', async (req, res) => {
 });
 
 const ALLOWED_PROMOTION_POLICIES = new Set(['auto_promote', 'auto_accept', 'manual']);
+
+/**
+ * The universe as one file: every record, and its pictures (server/universeExport.js).
+ * On the public site only a member of the universe reaches this (server/scope.js).
+ */
+router.get('/:id/export', async (req, res) => {
+  const exported = await exportUniverse(req.params.id);
+  if (!exported) return res.status(404).json({ error: 'Universe not found' });
+  const slug = String(exported.title || 'universe').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'universe';
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${slug}.contesora.zip"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.end(exported.bytes);
+});
 
 // Create a new project
 router.post('/', async (req, res) => {
