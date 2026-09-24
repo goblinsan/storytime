@@ -29,11 +29,17 @@ export default function PublishControl({ workId, title, onSaid }: { workId: stri
 
   if (edition.status !== 'ready') return null;
   const info = edition.data;
+  const where = info.url ? info.url.replace(/^https?:\/\//, '') : '';
+  const when = info.publishedAt ? new Date(info.publishedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : '';
 
+  // Its own line under the heading, so the sentence can wrap: squeezed in
+  // beside Read, Studio and Print it pushed the pane wider than the window.
   if (info.published && info.url) {
     return (
-      <>
-        <a className="editorial-link" href={info.url} target="_blank" rel="noreferrer" title={info.url}>Published</a>
+      <p className="editorial-rail__note">
+        {'Published at '}
+        <a className="editorial-link" href={info.url} target="_blank" rel="noreferrer">{where}</a>
+        {when ? ` on ${when}. ` : '. '}
         <button
           type="button"
           className="editorial-button editorial-button--ghost"
@@ -51,14 +57,14 @@ export default function PublishControl({ workId, title, onSaid }: { workId: stri
         >
           Unpublish
         </button>
-      </>
+      </p>
     );
   }
 
   if (asking) {
     return (
-      <span className="editorial-rail__note" role="group" aria-label="Publish this story">
-        {`Anyone will be able to read ${title}, its words, pages and pictures, on contesora.com, without signing in. `}
+      <p className="editorial-rail__note" role="group" aria-label="Publish this story">
+        {`Anyone will be able to read ${title}, its words, pages and pictures, on contesora.com, without signing in. Later changes stay private until you publish them. `}
         <button
           type="button"
           className="editorial-button"
@@ -67,15 +73,17 @@ export default function PublishControl({ workId, title, onSaid }: { workId: stri
         >
           {busy ? 'Publishing…' : 'Publish it'}
         </button>
-        {' '}
         <button type="button" className="editorial-button editorial-button--ghost" onClick={() => setAsking(false)}>Not now</button>
-      </span>
+      </p>
     );
   }
 
   return (
-    <button type="button" className="editorial-button editorial-button--ghost" onClick={() => setAsking(true)}>
-      {info.withdrawnAt ? 'Publish again' : 'Publish'}
-    </button>
+    <p className="editorial-rail__note">
+      {info.withdrawnAt && where ? `Unpublished. Its address, ${where}, is kept for it. ` : 'Not published. '}
+      <button type="button" className="editorial-button editorial-button--ghost" onClick={() => setAsking(true)}>
+        {info.withdrawnAt ? 'Publish again' : 'Publish'}
+      </button>
+    </p>
   );
 }

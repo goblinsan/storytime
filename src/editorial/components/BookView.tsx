@@ -64,6 +64,10 @@ export default function BookView({ parts, own, drawnFor, openAt, empty = 'No pag
   // The opening is the shape of what is on it; each leaf is half of that.
   const opening = openingRatio(leftLeaf ? { ratio: ratioOf(leftLeaf), half: leftLeaf.half } : null, rightLeaf ? { ratio: ratioOf(rightLeaf), half: rightLeaf.half } : null);
   const leafRatio = opening / 2;
+  // A page with nothing facing it -- the cover, a last page alone -- is shown
+  // by itself on screen rather than beside an empty page, as paper would be.
+  const alone = (leftLeaf && !rightLeaf) || (!leftLeaf && rightLeaf) ? (leftLeaf ?? rightLeaf) : null;
+  const single = Boolean(alone && !alone.half);
   const leaf = (l: Leaf | null, key: string) => {
     if (!l) return <div key={key} className="editorial-book__leaf editorial-book__leaf--blank" />;
     const design = designFor(l.page.design, { plated: true, book: true });
@@ -82,10 +86,16 @@ export default function BookView({ parts, own, drawnFor, openAt, empty = 'No pag
   const numbers = [left, right].filter(Boolean);
   return (
     <div className="editorial-book" aria-label="The book, open">
-      <div className="editorial-book__spread" style={{ ['--opening-ratio' as string]: opening }}>
-        {leaf(leftLeaf, 'left')}
-        {leaf(rightLeaf, 'right')}
-      </div>
+      {single ? (
+        <div className="editorial-book__spread editorial-book__spread--single" style={{ ['--opening-ratio' as string]: leafRatio }}>
+          {leaf(alone, 'alone')}
+        </div>
+      ) : (
+        <div className="editorial-book__spread" style={{ ['--opening-ratio' as string]: opening }}>
+          {leaf(leftLeaf, 'left')}
+          {leaf(rightLeaf, 'right')}
+        </div>
+      )}
       <div className="editorial-book__nav">
         <button type="button" className="editorial-button editorial-button--icon" aria-label="Previous pages" title="Previous pages (←)" disabled={at === 0} onClick={() => turn(-1)}>
           <FontAwesomeIcon icon={faChevronLeft} aria-hidden="true" />

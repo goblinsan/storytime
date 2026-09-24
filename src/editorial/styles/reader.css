@@ -930,6 +930,8 @@
 .editorial-reader .editorial-book__spread { display: flex; width: min(calc(100vw - 3rem), calc((100vh - 12rem) * var(--opening-ratio, 1.2941))); max-width: 100%; aspect-ratio: var(--opening-ratio, 11 / 8.5); box-shadow: 0 2px 5px #00000018, 0 16px 40px #00000020; }
 .editorial-reader .editorial-book__leaf { position: relative; width: 50%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #fff; }
 .editorial-reader .editorial-book__leaf--blank { background: var(--editorial-surface, #f4f1ea); }
+/* One page with nothing facing it: the whole opening is that page. */
+.editorial-reader .editorial-book__spread--single .editorial-book__leaf { width: 100%; }
 .editorial-reader .editorial-book__leaf + .editorial-book__leaf { border-left: 1px solid #00000014; }
 .editorial-reader .editorial-book__half { position: absolute; }
 .editorial-reader .editorial-book__fit { flex: none; }

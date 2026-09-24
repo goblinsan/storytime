@@ -679,12 +679,13 @@ function Detail({
           {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
             <Link className="editorial-link" to={printPath(universeId, parts.length ? parts[0].id : work.id, parts.length ? 'scope=story' : '')}>Print</Link>
           )}
-          {/* A whole story is published, never one of its parts on its own. */}
-          {!isPart && isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
-            <PublishControl workId={work.id} title={work.title} onSaid={onSaid} />
-          )}
         </div>
       </div>
+
+      {/* A whole story is published, never one of its parts on its own. */}
+      {!isPart && isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
+        <PublishControl workId={work.id} title={work.title} onSaid={onSaid} />
+      )}
 
       <p className="editorial-rail__note">
         {/* The form can be changed: a storybook that grows into an illustrated
