@@ -2223,9 +2223,15 @@ router.delete('/:id', async (req, res) => {
  */
 export const SWEEP_EVERY_MS = 30_000;
 
-export async function sweepRequests({ limit = 10 } = {}) {
-  if (!agentEnabled()) return 0;
-  const rows = await db.all(`
+/**
+ * The requests this server's agent may take up: unanswered, recent, and in a
+ * universe the operator owns, or that nobody owns yet (made on this instance). The agent here is the operator's own, running
+ * with the operator's tools on the operator's machine, so it must never read
+ * someone else's universe: once other people have accounts, what they write
+ * would be instructions to it. Their requests wait for their own runner.
+ */
+export async function sweepCandidates({ limit = 10 } = {}) {
+  return db.all(`
     SELECT * FROM generated_drafts
     WHERE status = 'generated'
       AND artifact_type LIKE '%_request'
@@ -2233,9 +2239,24 @@ export async function sweepRequests({ limit = 10 } = {}) {
       AND payload->'failed' IS NULL
       AND created_at > now() - interval '24 hours'
       AND updated_at < now() - interval '20 seconds'
+      AND (
+        project_id IN (
+          SELECT m.universe_id FROM universe_members m JOIN accounts a ON a.id = m.account_id
+          WHERE a.is_operator AND m.role = 'owner'
+        )
+        -- A universe with no owner yet was made on the operator's own instance
+        -- (the public site always records one); it becomes the operator's on
+        -- the next start (adoptUnownedUniverses), and is theirs until then.
+        OR NOT EXISTS (SELECT 1 FROM universe_members o WHERE o.universe_id = project_id AND o.role = 'owner')
+      )
     ORDER BY created_at
     LIMIT ?
   `, limit);
+}
+
+export async function sweepRequests({ limit = 10 } = {}) {
+  if (!agentEnabled()) return 0;
+  const rows = await sweepCandidates({ limit });
   let picked = 0;
   for (const row of rows) {
     const draft = toArtifact(row);
