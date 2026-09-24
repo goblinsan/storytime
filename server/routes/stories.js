@@ -51,7 +51,8 @@ router.get('/', async (req, res) => {
       db.get('SELECT count(*)::int as count FROM timeline_events WHERE project_id = ?', s.id),
       db.get('SELECT count(*)::int as count FROM bestiary WHERE project_id = ?', s.id),
       db.get('SELECT count(*)::int as count FROM generated_drafts WHERE project_id = ?', s.id),
-      db.get('SELECT count(*)::int as count FROM derivative_works WHERE project_id = ?', s.id).catch(() => ({ count: 0 })),
+      // Whole works: a work's chapters and pages are parts of it, not more works.
+      db.get('SELECT count(*)::int as count FROM derivative_works WHERE project_id = ? AND parent_id IS NULL', s.id).catch(() => ({ count: 0 })),
     ]);
 
     const characters = await db.all('SELECT id, name FROM characters WHERE project_id = ?', s.id);
@@ -154,7 +155,7 @@ router.get('/:id/encyclopedia', async (req, res) => {
       FROM generated_drafts WHERE project_id = ? ORDER BY created_at DESC
     `, projectId).catch(() => []),
     db.all(`
-      SELECT id, type, title, description, status, created_at as "createdAt", updated_at as "updatedAt"
+      SELECT id, type, title, description, status, parent_id as "parentId", created_at as "createdAt", updated_at as "updatedAt"
       FROM derivative_works WHERE project_id = ? ORDER BY updated_at DESC
     `, projectId).catch(() => []),
     db.all('SELECT id, arc_number as "arcNumber", title, description FROM story_arcs WHERE project_id = ? ORDER BY arc_number ASC', projectId),
@@ -248,7 +249,7 @@ router.get('/:id/encyclopedia', async (req, res) => {
       languages: parsedLanguages.length,
       cultures: parsedCultures.length,
       drafts: drafts.length,
-      derivatives: derivatives.length,
+      derivatives: derivatives.filter((d) => !d.parentId).length,
       arcs: arcs.length,
     },
     catalog: {
@@ -372,7 +373,7 @@ router.get('/:id', async (req, res) => {
 
   // Load derivatives
   story.derivatives = await db.all(`
-    SELECT id, type, title, description, status, created_at as "createdAt", updated_at as "updatedAt"
+    SELECT id, type, title, description, status, parent_id as "parentId", created_at as "createdAt", updated_at as "updatedAt"
     FROM derivative_works WHERE project_id = ? ORDER BY updated_at DESC
   `, story.id).catch(() => []);
 
@@ -384,7 +385,8 @@ router.get('/:id', async (req, res) => {
     timelineEvents: story.timelineEvents.length,
     bestiary: story.bestiary.length,
     arcs: story.arcs.length,
-    derivatives: story.derivatives.length,
+    // Whole works; the list above still carries every part, for what reads it.
+    derivatives: story.derivatives.filter((d) => !d.parentId).length,
   };
 
   return res.json(story);

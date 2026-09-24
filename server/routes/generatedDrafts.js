@@ -344,7 +344,7 @@ async function takeCensus(projectId, exceptDraftId = null) {
     ['Events', await one('SELECT count(*)::int AS n FROM timeline_events WHERE project_id = ?', projectId)],
     ['Creatures', await one('SELECT count(*)::int AS n FROM bestiary WHERE project_id = ?', projectId)],
     ['Technologies', await one('SELECT count(*)::int AS n FROM technologies WHERE project_id = ?', projectId)],
-    ['Works', await one('SELECT count(*)::int AS n FROM derivative_works WHERE project_id = ?', projectId)],
+    ['Works', await one('SELECT count(*)::int AS n FROM derivative_works WHERE project_id = ? AND parent_id IS NULL', projectId)],
     ['Relationships', await one('SELECT count(*)::int AS n FROM canon_relationships WHERE project_id = ?', projectId)],
     ['Reference images', await one('SELECT count(*)::int AS n FROM media_assets WHERE project_id = ?', projectId)],
   ];

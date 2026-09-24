@@ -36,7 +36,8 @@ async function canonCounts() {
   const byProject = new Map();
   for (const [table, key] of tables) {
     const rows = await db
-      .all(`SELECT project_id AS id, count(*)::int AS n FROM ${table} GROUP BY project_id`)
+      // Whole works only: a work's parts are not more works.
+      .all(`SELECT project_id AS id, count(*)::int AS n FROM ${table}${table === 'derivative_works' ? ' WHERE parent_id IS NULL' : ''} GROUP BY project_id`)
       .catch(() => []);
     for (const row of rows) {
       if (!byProject.has(row.id)) byProject.set(row.id, {});
