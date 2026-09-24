@@ -34,6 +34,7 @@ import { accessIdentity } from './access.js';
 import { authMode, siteAuthConfig, siteAuthRouter, siteIdentity } from './siteAuth.js';
 import { membersOnlyPictures, scopeToUniverse } from './scope.js';
 import accountRouter, { requireConsent } from './routes/account.js';
+import { legalRouter } from './legal.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -145,6 +146,9 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
   // that catalogues it (server/scope.js), and never to a shared cache.
   if (isPublic) app.use('/media-files', membersOnlyPictures, mediaFilesRouter({ privateCache: true, direct: true }));
   else for (const base of bases) app.use(`${base}/media-files`, mediaFilesRouter());
+
+  // The privacy policy and terms, readable without signing in.
+  if (isPublic) app.use(legalRouter());
 
   const distDir = path.join(__dirname, '..', 'dist');
   app.use(express.static(distDir));

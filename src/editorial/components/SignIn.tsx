@@ -118,6 +118,13 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           <p className="editorial-briefing__summary">Signing in is not set up on this site yet.</p>
         </section>
       )}
+      <section className="editorial-band editorial-settings-panel">
+        <p className="editorial-rail__note">
+          <a className="editorial-link" href="/privacy">Privacy policy</a>
+          {' · '}
+          <a className="editorial-link" href="/terms">Terms of service</a>
+        </p>
+      </section>
     </Surface>
   );
 }

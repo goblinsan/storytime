@@ -1,0 +1,97 @@
+import { Router } from 'express';
+import { NOTICE } from './privacy.js';
+
+/**
+ * The privacy policy and terms of service, as plain pages anyone can read
+ * without signing in (Google's sign-in setup links to both). The privacy page
+ * is the same notice people accept in the app (server/privacy.js), so the two
+ * cannot say different things.
+ */
+
+export const TERMS = {
+  version: '2026-09-24',
+  title: 'Terms of service',
+  sections: [
+    {
+      heading: 'What Contesora is',
+      paragraphs: [
+        'Contesora is a place to build story worlds and the works set in them. It is run by one person, as a personal project, on their own computers. It is free, and open by invitation.',
+      ],
+    },
+    {
+      heading: 'Your account',
+      paragraphs: [
+        'You need an invitation to make an account, and you must be at least 13 years old. Keep your email account safe: signing in to it is how you sign in here.',
+        'You can download a copy of your universes, or delete your account, at any time from your Account page.',
+      ],
+    },
+    {
+      heading: 'Your work',
+      paragraphs: [
+        'What you write and the pictures you add stay yours. By putting them here you let the site store them and show them to you and to the people you share a universe with, and nothing more.',
+        "Only add what you have the right to use. Do not use the site for anything unlawful, to harass anybody, or to hold material that harms children. The operator may remove anything that breaks these rules, and close the account that added it.",
+      ],
+    },
+    {
+      heading: 'No guarantees',
+      paragraphs: [
+        'The site is offered as it is, with no promise that it will always be available, keep every change, or be free of mistakes. It runs on home equipment and a home internet connection, so it will sometimes be down. Keep your own copies of anything that matters to you.',
+        'As far as the law allows, the operator is not liable for any loss that comes from using the site or from not being able to use it.',
+      ],
+    },
+    {
+      heading: 'Changes and ending',
+      paragraphs: [
+        'These terms may change; the site will tell you before a change applies to you. The operator may end invitations or close the site, and will give notice and time to download your work where they can.',
+        'Questions go to the person who invited you.',
+      ],
+    },
+  ],
+};
+
+const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function page({ title, version, sections, other }) {
+  const body = sections.map((section) => `
+    <h2>${escape(section.heading)}</h2>
+    ${section.paragraphs.map((p) => `<p>${escape(p)}</p>`).join('\n    ')}`).join('\n');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(title)} · Contesora</title>
+<style>
+  :root { color-scheme: light dark; --ink: #2b2723; --muted: #6b645c; --ground: #faf8f4; --rule: #e4ded5; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #ece7df; --muted: #a9a198; --ground: #1d1b19; --rule: #3a3632; } }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.6 Georgia, 'Iowan Old Style', serif; }
+  main { max-width: 38rem; margin: 0 auto; padding: 3rem 1rem 4rem; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .25rem; }
+  h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; }
+  .meta, footer { color: var(--muted); font: 14px/1.5 system-ui, sans-serif; }
+  footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>${escape(title)}</h1>
+  <p class="meta">Contesora · version ${escape(version)}</p>
+  ${body}
+  <footer><a href="/">Contesora</a> · <a href="${other.href}">${escape(other.label)}</a></footer>
+</main>
+</body>
+</html>
+`;
+}
+
+export function legalRouter() {
+  const router = Router();
+  router.get('/privacy', (_req, res) => {
+    res.type('html').send(page({ title: 'Privacy policy', version: NOTICE.version, sections: NOTICE.sections, other: { href: '/terms', label: 'Terms of service' } }));
+  });
+  router.get('/terms', (_req, res) => {
+    res.type('html').send(page({ ...TERMS, other: { href: '/privacy', label: 'Privacy policy' } }));
+  });
+  return router;
+}

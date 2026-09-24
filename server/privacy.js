@@ -7,7 +7,7 @@
  * Every statement here has to be true of how the site actually runs.
  */
 export const NOTICE = {
-  version: '2026-09-23.2',
+  version: '2026-09-24',
   title: 'Before you start',
   sections: [
     {
@@ -21,7 +21,8 @@ export const NOTICE = {
       paragraphs: [
         'Your email address, which is how you sign in, and everything you write and every picture you upload or keep here.',
         "Your writing is stored in a database on the operator's computers at home. Your pictures are stored in Cloudflare R2, a storage service. The person who runs this site can read what is stored in both.",
-        'You sign in with Google, which tells the site your email address, or with a link emailed to you through Resend, an email service. Cloudflare carries every request between you and the site.',
+        'You sign in with Google or with a link emailed to you through Resend, an email service. From Google the site asks for your email address and nothing else, and uses it only to sign you in and to name your account. Cloudflare carries every request between you and the site.',
+        'There is no advertising and no tracking. Nothing about you is sold or shared with anyone for any other purpose. The only cookie the site sets keeps you signed in.',
       ],
     },
     {

@@ -202,7 +202,8 @@ export function siteAuthRouter(config) {
       client_id: config.google.clientId,
       redirect_uri: callback,
       response_type: 'code',
-      scope: 'openid email profile',
+      // The address is all the site uses, so it is all the site asks for.
+      scope: 'openid email',
       state,
       nonce,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),

@@ -115,6 +115,23 @@ describe('without a session', () => {
     expect((await request(app).get('/media-files/abcdef0123456789.png')).body.signInRequired).toBe(true);
   });
 
+  it('shows the privacy policy and terms to anyone, the policy being the notice people accept', async () => {
+    const { NOTICE } = await import('../privacy.js');
+    const privacy = await request(app).get('/privacy');
+    expect(privacy.status).toBe(200);
+    expect(privacy.headers['content-type']).toMatch(/text\/html/);
+    for (const section of NOTICE.sections) expect(privacy.text).toContain(section.heading);
+    expect(privacy.text).toContain(`version ${NOTICE.version}`);
+    const terms = await request(app).get('/terms');
+    expect(terms.status).toBe(200);
+    expect(terms.text).toContain('Terms of service');
+  });
+
+  it('asks Google for the email address only', async () => {
+    const start = await request(app).get('/api/auth/google/start');
+    expect(new URL(start.headers.location).searchParams.get('scope')).toBe('openid email');
+  });
+
   it('sends www to the one address the sign-in belongs to', async () => {
     const res = await request(app).get('/universes?x=1').set('host', 'www.contesora.test');
     expect(res.status).toBe(301);
