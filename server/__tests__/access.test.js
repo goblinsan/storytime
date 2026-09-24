@@ -63,6 +63,11 @@ describe('the public site', () => {
     expect(response.body.profile).toBe('public');
   });
 
+  it('shows the privacy policy and terms without a token', async () => {
+    expect((await request(app).get('/privacy')).status).toBe(200);
+    expect((await request(app).get('/terms')).status).toBe(200);
+  });
+
   it('refuses a request with no token', async () => {
     const response = await request(app).get('/api/stories');
     expect(response.status).toBe(401);

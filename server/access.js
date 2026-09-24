@@ -18,8 +18,11 @@ import { accountById, ensureAccount } from './accounts.js';
 
 export const JWT_HEADER = 'cf-access-jwt-assertion';
 
-/** Paths the public site answers to anyone: the deploy's health check runs from localhost, before any sign-in. */
-export const OPEN_PATHS = new Set(['/api/health']);
+/**
+ * Paths the public site answers to anyone: the deploy's health check runs from
+ * localhost, before any sign-in, and the privacy policy and terms are public.
+ */
+export const OPEN_PATHS = new Set(['/api/health', '/privacy', '/terms']);
 
 export function accessConfig() {
   const team = env('ACCESS_TEAM_DOMAIN');
