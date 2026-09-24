@@ -777,6 +777,7 @@ export interface AccountInfo {
 /** The ways in the public site offers (server/siteAuth.js). */
 export interface SignInProviders {
   google: boolean;
+  github: boolean;
   email: boolean;
   signup: 'invite' | 'open';
 }
@@ -812,6 +813,11 @@ export const editorialApi = {
   /** Where the browser goes to sign in with Google. */
   googleSignInUrl(): string {
     return `${API_BASE}/auth/google/start`;
+  },
+
+  /** Where the browser goes to sign in with GitHub. */
+  githubSignInUrl(): string {
+    return `${API_BASE}/auth/github/start`;
   },
 
   sendSignInLink(email: string, signal?: AbortSignal): Promise<{ sent: boolean; message: string }> {

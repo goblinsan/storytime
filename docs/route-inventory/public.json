@@ -31,6 +31,8 @@
     "GET /api/account/invites",
     "GET /api/arcs",
     "GET /api/arcs/:id",
+    "GET /api/auth/github/callback",
+    "GET /api/auth/github/start",
     "GET /api/auth/google/callback",
     "GET /api/auth/google/start",
     "GET /api/auth/providers",

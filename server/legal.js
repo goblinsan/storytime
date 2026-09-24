@@ -133,8 +133,8 @@ export function landingHtml() {
   <dl>
     ${doors.map(([title, text]) => `<div><dt>${escape(title)}</dt><dd>${escape(text)}</dd></div>`).join('\n    ')}
   </dl>
-  <h2>Signing in with Google</h2>
-  <p>Contesora uses Google sign-in only to know who you are. It asks Google for your email address and your name, uses them to sign you in and to fill in your account, and shares them with no one. Read the <a href="/privacy">privacy policy</a> for everything that is kept.</p>
+  <h2>Signing in with Google or GitHub</h2>
+  <p>Contesora uses Google or GitHub sign-in only to know who you are. It asks for your email address and your name, uses them to sign you in and to fill in your account, and shares them with no one. Read the <a href="/privacy">privacy policy</a> for everything that is kept.</p>
   <footer><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></footer>
 </main>
 </body>

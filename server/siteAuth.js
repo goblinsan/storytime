@@ -15,6 +15,8 @@ import { holdsRenderPass, RENDER_ACCOUNT_HEADER, RENDER_HEADER } from './access.
  *   cookie; the database keeps only its hash, and it expires;
  * - Google sign-in is the authorization-code flow with state, nonce and PKCE,
  *   and the ID token is verified against Google's keys and this client;
+ * - GitHub sign-in uses state and PKCE, and takes only a verified address from
+ *   the account's email list;
  * - an emailed link is single use, lasts fifteen minutes, is kept as a hash,
  *   and is finished by a button rather than by opening it (mail scanners open
  *   links);
@@ -33,6 +35,12 @@ const SESSION_DAYS = 30;
 const LINK_MINUTES = 15;
 const FLOW_MINUTES = 10;
 
+const GITHUB = {
+  authUrl: 'https://github.com/login/oauth/authorize',
+  tokenUrl: 'https://github.com/login/oauth/access_token',
+  apiUrl: 'https://api.github.com',
+};
+
 const GOOGLE = {
   authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
   tokenUrl: 'https://oauth2.googleapis.com/token',
@@ -46,12 +54,15 @@ export function siteAuthConfig(overrides = {}) {
   const origin = (overrides.origin ?? env('SITE_ORIGIN') ?? '').replace(/\/+$/, '');
   const clientId = overrides.google?.clientId ?? env('GOOGLE_CLIENT_ID');
   const clientSecret = overrides.google?.clientSecret ?? env('GOOGLE_CLIENT_SECRET');
+  const githubId = overrides.github?.clientId ?? env('GITHUB_CLIENT_ID');
+  const githubSecret = overrides.github?.clientSecret ?? env('GITHUB_CLIENT_SECRET');
   const resendKey = overrides.email?.resendKey ?? env('RESEND_API_KEY');
   const from = overrides.email?.from ?? env('EMAIL_FROM') ?? 'Contesora <signin@contesora.com>';
   return {
     origin,
     signup: (overrides.signup ?? env('SIGNUP') ?? 'invite').toLowerCase() === 'open' ? 'open' : 'invite',
     google: clientId && clientSecret ? { ...GOOGLE, clientId, clientSecret, ...(overrides.google ?? {}) } : null,
+    github: githubId && githubSecret ? { ...GITHUB, clientId: githubId, clientSecret: githubSecret, ...(overrides.github ?? {}) } : null,
     email: overrides.sendEmail || resendKey ? { from, send: overrides.sendEmail ?? resendSender(resendKey) } : null,
     operatorEmail: (env('OPERATOR_EMAIL') ?? '').trim().toLowerCase(),
   };
@@ -60,10 +71,10 @@ export function siteAuthConfig(overrides = {}) {
 /** Refuses to start a site with no address of its own; warns when nobody could sign in. */
 export function checkSiteAuthConfig(config = siteAuthConfig()) {
   if (!/^https:\/\//.test(config.origin)) throw new Error('CONTESORA_AUTH=site needs CONTESORA_SITE_ORIGIN, the https address people use');
-  if (!config.google && !config.email) {
+  if (!config.google && !config.github && !config.email) {
     // The public pages still need to be up (Google checks them before it will
     // finish setting up sign-in), so this says so rather than refusing to start.
-    console.warn('sign-in: no way in is set up yet (CONTESORA_GOOGLE_CLIENT_ID and _SECRET, or CONTESORA_RESEND_API_KEY); nobody can sign in');
+    console.warn('sign-in: no way in is set up yet (CONTESORA_GOOGLE_CLIENT_ID and _SECRET, CONTESORA_GITHUB_CLIENT_ID and _SECRET, or CONTESORA_RESEND_API_KEY); nobody can sign in');
   }
   return config;
 }
@@ -196,7 +207,7 @@ export function siteAuthRouter(config) {
   const callback = `${config.origin}/api/auth/google/callback`;
 
   router.get('/providers', (_req, res) => {
-    res.json({ google: Boolean(config.google), email: Boolean(config.email), signup: config.signup });
+    res.json({ google: Boolean(config.google), github: Boolean(config.github), email: Boolean(config.email), signup: config.signup });
   });
 
   router.get('/google/start', async (_req, res) => {
@@ -205,7 +216,7 @@ export function siteAuthRouter(config) {
     const verifier = token();
     const nonce = token();
     await db.run(
-      `INSERT INTO sign_in_flows (state_hash, verifier, nonce, expires_at) VALUES (?, ?, ?, now() + interval '${FLOW_MINUTES} minutes')`,
+      `INSERT INTO sign_in_flows (state_hash, verifier, nonce, provider, expires_at) VALUES (?, ?, ?, 'google', now() + interval '${FLOW_MINUTES} minutes')`,
       hash(state), verifier, nonce,
     );
     const url = new URL(config.google.authUrl);
@@ -234,7 +245,7 @@ export function siteAuthRouter(config) {
     const state = String(req.query.state ?? '');
     if (!state || cookies(req)[FLOW_COOKIE] !== state) return back('failed');
     const flow = await db.get(
-      'DELETE FROM sign_in_flows WHERE state_hash = ? AND expires_at > now() RETURNING verifier, nonce',
+      "DELETE FROM sign_in_flows WHERE state_hash = ? AND expires_at > now() AND provider = 'google' RETURNING verifier, nonce",
       hash(state),
     );
     if (!flow) return back('failed');
@@ -268,6 +279,94 @@ export function siteAuthRouter(config) {
       return res.redirect(302, '/');
     } catch (error) {
       console.warn(`sign-in: Google sign-in failed: ${error.message}`);
+      return back('failed');
+    }
+  });
+
+  /**
+   * GitHub. Not OpenID Connect, so there is no ID token to verify: the site
+   * exchanges the code (with state and PKCE) for a token, asks GitHub for the
+   * account's name and its verified email addresses, and uses one of those. An
+   * address that may already sign in (the operator's, an invited one, one with
+   * an account) is preferred; otherwise the primary one.
+   */
+  const githubCallback = `${config.origin}/api/auth/github/callback`;
+
+  router.get('/github/start', async (_req, res) => {
+    if (!config.github) return res.status(404).json({ error: 'GitHub sign-in is not set up here.' });
+    const state = token();
+    const verifier = token();
+    await db.run(
+      `INSERT INTO sign_in_flows (state_hash, verifier, nonce, provider, expires_at) VALUES (?, ?, '', 'github', now() + interval '${FLOW_MINUTES} minutes')`,
+      hash(state), verifier,
+    );
+    const url = new URL(config.github.authUrl);
+    url.search = new URLSearchParams({
+      client_id: config.github.clientId,
+      redirect_uri: githubCallback,
+      scope: 'read:user user:email',
+      state,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      allow_signup: 'false',
+    }).toString();
+    res.append('Set-Cookie', cookie(FLOW_COOKIE, state, FLOW_MINUTES * 60));
+    return res.redirect(302, url.toString());
+  });
+
+  router.get('/github/callback', async (req, res) => {
+    const back = (outcome) => {
+      res.append('Set-Cookie', cookie(FLOW_COOKIE, '', 0));
+      return res.redirect(302, `/signin?signin=${outcome}`);
+    };
+    if (!config.github) return back('failed');
+    const state = String(req.query.state ?? '');
+    if (!state || cookies(req)[FLOW_COOKIE] !== state) return back('failed');
+    const flow = await db.get(
+      "DELETE FROM sign_in_flows WHERE state_hash = ? AND expires_at > now() AND provider = 'github' RETURNING verifier",
+      hash(state),
+    );
+    if (!flow) return back('failed');
+    if (req.query.error || !req.query.code) return back('cancelled');
+    try {
+      const exchanged = await fetch(config.github.tokenUrl, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: config.github.clientId,
+          client_secret: config.github.clientSecret,
+          code: String(req.query.code),
+          redirect_uri: githubCallback,
+          code_verifier: flow.verifier,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const tokens = await exchanged.json();
+      if (!exchanged.ok || !tokens.access_token) throw new Error(`token exchange answered ${exchanged.status} ${tokens.error ?? ''}`);
+      const ask = (path) => fetch(`${config.github.apiUrl}${path}`, {
+        headers: {
+          authorization: `Bearer ${tokens.access_token}`,
+          accept: 'application/vnd.github+json',
+          'user-agent': 'Contesora',
+        },
+        signal: AbortSignal.timeout(15_000),
+      }).then(async (r) => { if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${path}`); return r.json(); });
+      const [user, emails] = await Promise.all([ask('/user'), ask('/user/emails')]);
+      const verified = (Array.isArray(emails) ? emails : [])
+        .filter((e) => e?.verified === true && looksLikeEmail(normalize(e.email)))
+        .map((e) => ({ email: normalize(e.email), primary: e.primary === true }))
+        .sort((a, b) => Number(b.primary) - Number(a.primary));
+      if (!verified.length) return back('failed');
+      let chosen = null;
+      for (const candidate of verified) {
+        if (await mayEnter(candidate.email, config)) { chosen = candidate.email; break; }
+      }
+      if (!chosen) return back('not-invited');
+      await startSession(res, chosen, 'github', cleanName(user?.name || user?.login));
+      res.append('Set-Cookie', cookie(FLOW_COOKIE, '', 0));
+      return res.redirect(302, '/');
+    } catch (error) {
+      console.warn(`sign-in: GitHub sign-in failed: ${error.message}`);
       return back('failed');
     }
   });

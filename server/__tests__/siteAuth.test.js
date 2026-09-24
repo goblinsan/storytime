@@ -30,6 +30,8 @@ const outbox = [];
 // What the fake Google will say about whoever signs in next.
 let nextSignIn = { email: 'wren@example.com', email_verified: true };
 const codes = new Map();
+const ghCodes = new Map();
+const ghTokens = new Map();
 
 beforeAll(async () => {
   db = await import('../db.js');
@@ -44,6 +46,28 @@ beforeAll(async () => {
   const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'g1', alg: 'RS256', use: 'sig' };
   google = http.createServer((req, res) => {
     if (req.url.startsWith('/certs')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ keys: [jwk] })); return; }
+    if (req.url.startsWith('/gh/token')) {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', async () => {
+        const form = new URLSearchParams(body);
+        const flow = ghCodes.get(form.get('code'));
+        const challenge = flow && (await import('node:crypto')).createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (!flow || challenge !== flow.challenge || form.get('client_secret') !== 'gh-shh') { res.end(JSON.stringify({ error: 'bad_verification_code' })); return; }
+        const access = `gh-token-${Math.random()}`;
+        ghTokens.set(access, flow.account);
+        res.end(JSON.stringify({ access_token: access, token_type: 'bearer' }));
+      });
+      return;
+    }
+    if (req.url.startsWith('/gh/api/')) {
+      const account = ghTokens.get(String(req.headers.authorization ?? '').replace('Bearer ', ''));
+      if (!account) { res.writeHead(401); res.end('{}'); return; }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.url.endsWith('/user/emails') ? account.emails : { login: account.login, name: account.name ?? null }));
+      return;
+    }
     if (req.url.startsWith('/token')) {
       let body = '';
       req.on('data', (c) => { body += c; });
@@ -71,6 +95,7 @@ beforeAll(async () => {
       mode: 'site',
       origin: ORIGIN,
       google: { clientId: CLIENT, clientSecret: 'shh', tokenUrl: `${base}/token`, jwksUrl: `${base}/certs`, issuers: [ISSUER] },
+      github: { clientId: 'gh-client', clientSecret: 'gh-shh', authUrl: 'https://github.test/login/oauth/authorize', tokenUrl: `${base}/gh/token`, apiUrl: `${base}/gh/api` },
       sendEmail: async (message) => { outbox.push(message); },
     },
   });
@@ -104,7 +129,7 @@ async function signInByEmail(email) {
 describe('without a session', () => {
   it('loads the sign-in routes and refuses every data route', async () => {
     expect((await request(app).get('/api/health')).status).toBe(200);
-    expect((await request(app).get('/api/auth/providers')).body).toEqual({ google: true, email: true, signup: 'invite' });
+    expect((await request(app).get('/api/auth/providers')).body).toEqual({ google: true, github: true, email: true, signup: 'invite' });
     const inventory = JSON.parse(readFileSync(path.join(root, 'docs', 'route-inventory', 'public.json'), 'utf8')).routes;
     const open = [];
     for (const line of inventory.filter((l) => /^GET \/api\//.test(l) && !/\/api\/(health|auth)/.test(l))) {
@@ -122,7 +147,7 @@ describe('without a session', () => {
     expect(res.text).toContain('href="/signin"');
     expect(res.text).toContain('href="/privacy"');
     expect(res.text).toContain('href="/terms"');
-    expect(res.text).toMatch(/Google sign-in only to know who you are/);
+    expect(res.text).toMatch(/Google or GitHub sign-in only to know who you are/);
   });
 
   it('shows the privacy policy and terms to anyone, the policy being the notice people accept', async () => {
@@ -310,6 +335,65 @@ describe('the front page for somebody signed in', () => {
     await invite('where@example.com');
     await post('/api/auth/email').send({ email: 'where@example.com' });
     expect(outbox.at(-1).text).toContain(`${ORIGIN}/signin?signin=`);
+  });
+});
+
+describe('GitHub', () => {
+  async function throughGitHub(account, { from = 'github' } = {}) {
+    const start = await request(app).get(`/api/auth/${from}/start`);
+    const to = new URL(start.headers.location);
+    const code = `gh-code-${Math.random()}`;
+    ghCodes.set(code, { account, challenge: to.searchParams.get('code_challenge') });
+    const back = await request(app).get('/api/auth/github/callback')
+      .query({ state: to.searchParams.get('state'), code })
+      .set('cookie', cookieFrom(start, '__Host-contesora_flow'));
+    return { to, back };
+  }
+
+  it('asks GitHub with state and a code challenge, for the name and the email addresses', async () => {
+    const start = await request(app).get('/api/auth/github/start');
+    const to = new URL(start.headers.location);
+    expect(to.host).toBe('github.test');
+    expect(to.searchParams.get('client_id')).toBe('gh-client');
+    expect(to.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/api/auth/github/callback`);
+    expect(to.searchParams.get('scope')).toBe('read:user user:email');
+    expect(to.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(to.searchParams.get('state')).toBeTruthy();
+  });
+
+  it('signs in with the verified address that may enter, even when it is not the primary one', async () => {
+    await invite('gh-yahoo@example.com');
+    const { back } = await throughGitHub({
+      login: 'octo',
+      name: 'Octo Cat',
+      emails: [
+        { email: 'gh-gmail@example.com', primary: true, verified: true },
+        { email: 'GH-Yahoo@example.com', primary: false, verified: true },
+      ],
+    });
+    expect(back.headers.location).toBe('/');
+    const me = (await request(app).get('/api/account').set('cookie', cookieFrom(back))).body;
+    expect(me).toMatchObject({ email: 'gh-yahoo@example.com', displayName: 'Octo Cat' });
+  });
+
+  it('uses the login when GitHub has no name, and ignores unverified addresses', async () => {
+    await invite('gh-login@example.com');
+    const { back } = await throughGitHub({ login: 'plainlogin', emails: [{ email: 'gh-login@example.com', primary: true, verified: true }] });
+    expect((await request(app).get('/api/account').set('cookie', cookieFrom(back))).body.displayName).toBe('plainlogin');
+    await invite('gh-unverified@example.com');
+    const unverified = await throughGitHub({ login: 'x', emails: [
+      { email: 'gh-unverified@example.com', primary: false, verified: false },
+      { email: 'gh-other@example.com', primary: true, verified: true },
+    ] });
+    expect(unverified.back.headers.location).toBe('/signin?signin=not-invited');
+    const none = await throughGitHub({ login: 'y', emails: [{ email: 'gh-unverified@example.com', primary: true, verified: false }] });
+    expect(none.back.headers.location).toBe('/signin?signin=failed');
+  });
+
+  it('will not finish a sign-in that was started with Google', async () => {
+    await invite('gh-cross@example.com');
+    const { back } = await throughGitHub({ login: 'z', emails: [{ email: 'gh-cross@example.com', primary: true, verified: true }] }, { from: 'google' });
+    expect(back.headers.location).toBe('/signin?signin=failed');
   });
 });
 

@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from './StateViews';
 /** What the address bar says about a sign-in that has just come back. */
 const OUTCOMES: Record<string, string> = {
   'not-invited': 'That address has not been invited yet. Ask the person who told you about Contesora to invite it.',
-  cancelled: 'Signing in with Google was cancelled.',
+  cancelled: 'Signing in was cancelled.',
   failed: 'Signing in did not work. Try again.',
 };
 
@@ -79,13 +79,14 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           <p className="editorial-field__failed" role="alert">{outcome}</p>
         </section>
       )}
-      {ways.google && (
+      {(ways.google || ways.github) && (
         <section className="editorial-band editorial-settings-panel">
           <div className="editorial-section-header">
-            <h2 className="editorial-section-title">With Google</h2>
+            <h2 className="editorial-section-title">With an account you already have</h2>
           </div>
           <div className="editorial-field__actions">
-            <a className="editorial-button" href={editorialApi.googleSignInUrl()}>Continue with Google</a>
+            {ways.google && <a className="editorial-button" href={editorialApi.googleSignInUrl()}>Continue with Google</a>}
+            {ways.github && <a className="editorial-button" href={editorialApi.githubSignInUrl()}>Continue with GitHub</a>}
           </div>
         </section>
       )}
@@ -115,7 +116,7 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           </form>
         </section>
       )}
-      {!ways.google && !ways.email && (
+      {!ways.google && !ways.github && !ways.email && (
         <section className="editorial-band editorial-settings-panel">
           <p className="editorial-briefing__summary">Signing in is not set up on this site yet.</p>
         </section>

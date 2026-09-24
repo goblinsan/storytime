@@ -70,6 +70,7 @@ describe('the deployment profile', () => {
     // The one thing only the public site has: the signed-in person's own account, and signing in.
     const accountRoutes = [
       'DELETE /api/account', 'DELETE /api/account/invites/:email', 'GET /api/account', 'GET /api/account/invites',
+      'GET /api/auth/github/callback', 'GET /api/auth/github/start',
       'GET /api/auth/google/callback', 'GET /api/auth/google/start', 'GET /api/auth/providers',
       'GET /privacy', 'GET /terms', 'PATCH /api/account',
       'POST /api/account/consent', 'POST /api/account/invites', 'POST /api/auth/email', 'POST /api/auth/email/verify',
