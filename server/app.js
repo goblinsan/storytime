@@ -34,7 +34,7 @@ import { accessIdentity } from './access.js';
 import { authMode, siteAuthConfig, siteAuthRouter, siteIdentity } from './siteAuth.js';
 import { membersOnlyPictures, scopeToUniverse } from './scope.js';
 import accountRouter, { requireConsent } from './routes/account.js';
-import { legalRouter } from './legal.js';
+import { landingHtml, legalRouter } from './legal.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -149,6 +149,12 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
 
   // The privacy policy and terms, readable without signing in.
   if (isPublic) app.use(legalRouter());
+  // With the site's own sign-in, the front page is public: somebody not
+  // signed in reads what Contesora is and finds the way in (/signin); a
+  // signed-in person gets the app.
+  if (isPublic && signIn === 'site') {
+    app.get('/', (req, res, next) => (req.account ? next() : res.type('html').send(landingHtml())));
+  }
 
   const distDir = path.join(__dirname, '..', 'dist');
   app.use(express.static(distDir));

@@ -57,11 +57,13 @@ export function siteAuthConfig(overrides = {}) {
   };
 }
 
-/** Refuses to start a site that could not sign anybody in. */
+/** Refuses to start a site with no address of its own; warns when nobody could sign in. */
 export function checkSiteAuthConfig(config = siteAuthConfig()) {
   if (!/^https:\/\//.test(config.origin)) throw new Error('CONTESORA_AUTH=site needs CONTESORA_SITE_ORIGIN, the https address people use');
   if (!config.google && !config.email) {
-    throw new Error('CONTESORA_AUTH=site needs a way in: CONTESORA_GOOGLE_CLIENT_ID and _SECRET, or CONTESORA_RESEND_API_KEY');
+    // The public pages still need to be up (Google checks them before it will
+    // finish setting up sign-in), so this says so rather than refusing to start.
+    console.warn('sign-in: no way in is set up yet (CONTESORA_GOOGLE_CLIENT_ID and _SECRET, or CONTESORA_RESEND_API_KEY); nobody can sign in');
   }
   return config;
 }
@@ -226,7 +228,7 @@ export function siteAuthRouter(config) {
   router.get('/google/callback', async (req, res) => {
     const back = (outcome) => {
       res.append('Set-Cookie', cookie(FLOW_COOKIE, '', 0));
-      return res.redirect(302, `/?signin=${outcome}`);
+      return res.redirect(302, `/signin?signin=${outcome}`);
     };
     if (!config.google) return back('failed');
     const state = String(req.query.state ?? '');
@@ -284,7 +286,7 @@ export function siteAuthRouter(config) {
       `INSERT INTO sign_in_links (token_hash, email, expires_at) VALUES (?, ?, now() + interval '${LINK_MINUTES} minutes')`,
       hash(link), email,
     );
-    const url = `${config.origin}/?signin=${link}`;
+    const url = `${config.origin}/signin?signin=${link}`;
     try {
       await config.email.send({
         from: config.email.from,

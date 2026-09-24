@@ -85,6 +85,63 @@ function page({ title, version, sections, other }) {
 `;
 }
 
+/**
+ * The site's front page for somebody not signed in: what Contesora is, how it
+ * uses Google sign-in, and the way in. Google checks that this is public and
+ * says what the app does before it will show the app's name at sign-in.
+ */
+export function landingHtml() {
+  const doors = [
+    ['Story worlds', 'Characters, places, peoples, creatures and histories, kept as a canon you can search and build on.'],
+    ['Works set in them', 'Novels, stories, picture books and illustrated works, written in chapters, pages and spreads.'],
+    ['Pictures', 'Portraits, maps and plates kept beside the words, laid out for reading and for print.'],
+    ['Reading and print', 'A reader for every work, a page-turning view for picture books, EPUB and print-ready PDF.'],
+  ];
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contesora</title>
+<meta name="description" content="Contesora is a writing studio for building story worlds and the works set in them.">
+<style>
+  :root { color-scheme: light dark; --ink: #2b2723; --muted: #6b645c; --ground: #faf8f4; --rule: #e4ded5; --accent: #8a3b1e; --on-accent: #fbf7f2; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #ece7df; --muted: #a9a198; --ground: #1d1b19; --rule: #3a3632; --accent: #e08a5f; --on-accent: #1d1b19; } }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.6 Georgia, 'Iowan Old Style', serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 4rem 1rem 4rem; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 .75rem; letter-spacing: -.01em; }
+  .lede { font-size: 1.2rem; color: var(--ink); margin: 0 0 2rem; }
+  .enter { display: inline-block; background: var(--accent); color: var(--on-accent); text-decoration: none; font: 600 16px/1 system-ui, sans-serif; padding: .85rem 1.3rem; border-radius: 6px; }
+  .enter:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .note { color: var(--muted); font: 14px/1.5 system-ui, sans-serif; margin: .75rem 0 0; }
+  dl { display: grid; grid-template-columns: 1fr; gap: 1rem 2rem; margin: 3rem 0 0; padding: 2rem 0 0; border-top: 1px solid var(--rule); }
+  @media (min-width: 40rem) { dl { grid-template-columns: 1fr 1fr; } }
+  dt { font-weight: 700; }
+  dd { margin: .2rem 0 0; color: var(--muted); }
+  h2 { font-size: 1.1rem; margin: 3rem 0 .5rem; }
+  p a { color: var(--accent); }
+  footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; color: var(--muted); font: 14px/1.5 system-ui, sans-serif; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Contesora</h1>
+  <p class="lede">A writing studio for building story worlds, and the novels, stories and picture books set in them.</p>
+  <a class="enter" href="/signin">Sign in</a>
+  <p class="note">Contesora is a personal project, free and open by invitation.</p>
+  <dl>
+    ${doors.map(([title, text]) => `<div><dt>${escape(title)}</dt><dd>${escape(text)}</dd></div>`).join('\n    ')}
+  </dl>
+  <h2>Signing in with Google</h2>
+  <p>Contesora uses Google sign-in only to know who you are. It asks Google for your email address and your name, uses them to sign you in and to fill in your account, and shares them with no one. Read the <a href="/privacy">privacy policy</a> for everything that is kept.</p>
+  <footer><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></footer>
+</main>
+</body>
+</html>
+`;
+}
+
 export function legalRouter() {
   const router = Router();
   router.get('/privacy', (_req, res) => {

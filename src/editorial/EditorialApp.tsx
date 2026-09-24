@@ -1,4 +1,4 @@
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import EditorialShell from './EditorialShell';
 import NotFound from './components/NotFound';
 import SurfaceBoundary from './components/SurfaceBoundary';
@@ -73,6 +73,8 @@ export default function EditorialApp() {
         <Route path="universes/new" element={<UniverseCreate />} />
         <Route path="library" element={<Library />} />
         <Route path="account" element={<Account />} />
+        {/* Signing in happens in the shell; once in, the page has nothing to add. */}
+        <Route path="signin" element={<Navigate to="/" replace />} />
         <Route path="search" element={<Search />} />
         <Route path="compendium" element={<Compendium />} />
 

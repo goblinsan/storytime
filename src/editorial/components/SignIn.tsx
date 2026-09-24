@@ -39,7 +39,9 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const finish = () => run(async () => {
     await editorialApi.finishSignIn(token ?? '');
     clearQuery();
-    onSignedIn();
+    // The sign-in page has nothing to show a signed-in person: go home.
+    if (window.location.pathname === '/signin') window.location.assign('/');
+    else onSignedIn();
   });
   const sendLink = () => run(async () => {
     const answer = await editorialApi.sendSignInLink(email);

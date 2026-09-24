@@ -115,6 +115,16 @@ describe('without a session', () => {
     expect((await request(app).get('/media-files/abcdef0123456789.png')).body.signInRequired).toBe(true);
   });
 
+  it('shows somebody not signed in a front page that says what Contesora is and how it uses Google', async () => {
+    const res = await request(app).get('/');
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('A writing studio for building story worlds');
+    expect(res.text).toContain('href="/signin"');
+    expect(res.text).toContain('href="/privacy"');
+    expect(res.text).toContain('href="/terms"');
+    expect(res.text).toMatch(/Google sign-in only to know who you are/);
+  });
+
   it('shows the privacy policy and terms to anyone, the policy being the notice people accept', async () => {
     const { NOTICE } = await import('../privacy.js');
     const privacy = await request(app).get('/privacy');
@@ -222,14 +232,14 @@ describe('Google', () => {
   });
 
   it('turns away an address that is not invited, and one Google has not verified', async () => {
-    expect((await throughGoogle({ email: 'nobody@example.com', email_verified: true })).back.headers.location).toBe('/?signin=not-invited');
+    expect((await throughGoogle({ email: 'nobody@example.com', email_verified: true })).back.headers.location).toBe('/signin?signin=not-invited');
     await invite('unverified@example.com');
-    expect((await throughGoogle({ email: 'unverified@example.com', email_verified: false })).back.headers.location).toBe('/?signin=failed');
+    expect((await throughGoogle({ email: 'unverified@example.com', email_verified: false })).back.headers.location).toBe('/signin?signin=failed');
   });
 
   it('refuses a callback whose state does not match the browser that started it', async () => {
     const { back } = await throughGoogle({ email: 'wren@example.com', email_verified: true }, { tamper: 'state' });
-    expect(back.headers.location).toBe('/?signin=failed');
+    expect(back.headers.location).toBe('/signin?signin=failed');
     expect(cookieFrom(back)).toBeNull();
   });
 });
@@ -285,6 +295,21 @@ describe('a name', () => {
     expect((await request(app).get('/api/account').set('cookie', cookie)).body).toMatchObject({ displayName: 'Tam Linked', consented: true });
     const long = await request(app).patch('/api/account').set('origin', ORIGIN).set('cookie', cookie).send({ displayName: 'x'.repeat(200) });
     expect(long.body.displayName).toHaveLength(80);
+  });
+});
+
+describe('the front page for somebody signed in', () => {
+  it('is the app, not the public page', async () => {
+    await invite('home@example.com');
+    const { cookie } = await signInByEmail('home@example.com');
+    const res = await request(app).get('/').set('cookie', cookie);
+    expect(res.text ?? '').not.toContain('A writing studio for building story worlds');
+  });
+
+  it('sends the emailed link to the sign-in page', async () => {
+    await invite('where@example.com');
+    await post('/api/auth/email').send({ email: 'where@example.com' });
+    expect(outbox.at(-1).text).toContain(`${ORIGIN}/signin?signin=`);
   });
 });
 
