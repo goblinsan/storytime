@@ -103,8 +103,17 @@ export async function mayEnter(email, config) {
   return Boolean(await db.get('SELECT 1 AS ok FROM invites WHERE email = ?', email));
 }
 
-async function startSession(res, email, method) {
-  const account = await ensureAccount(email);
+/** A name as a person would write it: trimmed, one space between words, no control characters. */
+export function cleanName(value) {
+  const name = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return name.length > 80 ? name.slice(0, 80).trim() : name;
+}
+
+async function startSession(res, email, method, name = '') {
+  const account = await ensureAccount(email, { displayName: name });
+  // A name from Google fills in an account that has none; a name the person
+  // has set themselves is never overwritten.
+  if (name && !account.display_name) await db.run('UPDATE accounts SET display_name = ? WHERE id = ?', name, account.id);
   await db.run('UPDATE invites SET accepted_at = now() WHERE email = ? AND accepted_at IS NULL', account.email);
   const id = token();
   await db.run(
@@ -202,8 +211,8 @@ export function siteAuthRouter(config) {
       client_id: config.google.clientId,
       redirect_uri: callback,
       response_type: 'code',
-      // The address is all the site uses, so it is all the site asks for.
-      scope: 'openid email',
+      // The address signs you in; the name fills in a new account's name.
+      scope: 'openid email profile',
       state,
       nonce,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
@@ -252,7 +261,7 @@ export function siteAuthRouter(config) {
       if (payload.email_verified !== true) throw new Error('Google has not verified that address');
       const email = normalize(payload.email);
       if (!(await mayEnter(email, config))) return back('not-invited');
-      await startSession(res, email, 'google');
+      await startSession(res, email, 'google', cleanName(payload.name));
       res.append('Set-Cookie', cookie(FLOW_COOKIE, '', 0));
       return res.redirect(302, '/');
     } catch (error) {

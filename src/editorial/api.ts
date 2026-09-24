@@ -764,6 +764,8 @@ export interface PrivacyNotice {
 /** The signed-in person on the public site. The operator's own instance has no account. */
 export interface AccountInfo {
   email: string;
+  /** The name the person goes by here: from Google at first, or given with the notice. */
+  displayName: string;
   isOperator: boolean;
   consented: boolean;
   notice: PrivacyNotice;
@@ -836,8 +838,12 @@ export const editorialApi = {
     return request('DELETE', `/account/invites/${encodeURIComponent(email)}`, { signal });
   },
 
-  acceptNotice(version: string, signal?: AbortSignal): Promise<{ consented: boolean }> {
-    return request('POST', '/account/consent', { signal, body: { version }, details: true });
+  acceptNotice(version: string, displayName?: string, signal?: AbortSignal): Promise<{ consented: boolean }> {
+    return request('POST', '/account/consent', { signal, body: { version, displayName }, details: true });
+  },
+
+  setDisplayName(displayName: string, signal?: AbortSignal): Promise<{ displayName: string }> {
+    return request('PATCH', '/account', { signal, body: { displayName }, details: true });
   },
 
   deleteAccount(confirm: string, signal?: AbortSignal): Promise<{ deleted: boolean; universes: number }> {

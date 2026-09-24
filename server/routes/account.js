@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { NOTICE } from '../privacy.js';
+import { cleanName } from '../siteAuth.js';
 
 /**
  * The signed-in person's own account, on the public site only: who they are,
@@ -22,6 +23,7 @@ router.get('/', async (req, res) => {
   `, account.id);
   res.json({
     email: account.email,
+    displayName: account.display_name ?? '',
     isOperator: Boolean(account.is_operator),
     notice: NOTICE,
     consented: account.is_operator ? true : await consentedTo(account.id),
@@ -57,10 +59,26 @@ router.delete('/invites/:email', operatorOnly, async (req, res) => {
   res.json({ removed: changes });
 });
 
+/** Sets the account's name, or answers why not. */
+async function setName(account, value, res) {
+  const name = cleanName(value);
+  if (!name) { res.status(400).json({ error: 'Give a name, as you would like it shown.' }); return false; }
+  await db.run('UPDATE accounts SET display_name = ? WHERE id = ?', name, account.id);
+  return name;
+}
+
+router.patch('/', async (req, res) => {
+  const name = await setName(req.account, req.body?.displayName, res);
+  if (name === false) return undefined;
+  return res.json({ displayName: name });
+});
+
 router.post('/consent', async (req, res) => {
   if (req.body?.version !== NOTICE.version) {
     return res.status(409).json({ error: 'The notice has changed since you read it. Read it again.', version: NOTICE.version });
   }
+  // The name is asked for with the notice, the first thing after signing in.
+  if (req.body?.displayName !== undefined && (await setName(req.account, req.body.displayName, res)) === false) return undefined;
   await db.run(
     'INSERT INTO consents (account_id, notice_version) VALUES (?, ?) ON CONFLICT DO NOTHING',
     req.account.id, NOTICE.version,

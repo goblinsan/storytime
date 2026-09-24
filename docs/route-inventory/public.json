@@ -102,6 +102,7 @@
     "GET /api/timeline-events/:id",
     "GET /privacy",
     "GET /terms",
+    "PATCH /api/account",
     "PATCH /api/arcs/:id",
     "PATCH /api/arcs/acts/:actId",
     "PATCH /api/bestiary/surface/:id",

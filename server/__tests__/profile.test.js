@@ -71,7 +71,7 @@ describe('the deployment profile', () => {
     const accountRoutes = [
       'DELETE /api/account', 'DELETE /api/account/invites/:email', 'GET /api/account', 'GET /api/account/invites',
       'GET /api/auth/google/callback', 'GET /api/auth/google/start', 'GET /api/auth/providers',
-      'GET /privacy', 'GET /terms',
+      'GET /privacy', 'GET /terms', 'PATCH /api/account',
       'POST /api/account/consent', 'POST /api/account/invites', 'POST /api/auth/email', 'POST /api/auth/email/verify',
       'POST /api/auth/signout',
     ];

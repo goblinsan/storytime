@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import InviteList from '../components/InviteList';
+import NameField from '../components/NameField';
 import { SIGNED_OUT, editorialApi } from '../api';
 import { accountDeleted } from '../account';
 import { useAsync } from '../useAsync';
@@ -69,6 +70,8 @@ export default function Account() {
   return (
     <Surface name="account">
       <SurfaceMasthead title="Account" status={`Signed in as ${account.email}`} />
+
+      <NameField initial={account.displayName} />
 
       <section className="editorial-band editorial-settings-panel">
         <div className="editorial-section-header">

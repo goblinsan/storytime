@@ -127,9 +127,9 @@ describe('without a session', () => {
     expect(terms.text).toContain('Terms of service');
   });
 
-  it('asks Google for the email address only', async () => {
+  it('asks Google for the email address and the name', async () => {
     const start = await request(app).get('/api/auth/google/start');
-    expect(new URL(start.headers.location).searchParams.get('scope')).toBe('openid email');
+    expect(new URL(start.headers.location).searchParams.get('scope')).toBe('openid email profile');
   });
 
   it('sends www to the one address the sign-in belongs to', async () => {
@@ -185,6 +185,16 @@ describe('an emailed link', () => {
     expect(statuses[5]).toBe(429);
   });
 });
+
+async function throughGoogleAs(claims) {
+  const start = await request(app).get('/api/auth/google/start');
+  const to = new URL(start.headers.location);
+  const code = `code-${Math.random()}`;
+  codes.set(code, { claims, nonce: to.searchParams.get('nonce'), challenge: to.searchParams.get('code_challenge') });
+  return request(app).get('/api/auth/google/callback')
+    .query({ state: to.searchParams.get('state'), code })
+    .set('cookie', cookieFrom(start, '__Host-contesora_flow'));
+}
 
 describe('Google', () => {
   async function throughGoogle(claims, { tamper } = {}) {
@@ -252,3 +262,29 @@ describe('the invite list', () => {
     expect((await post('/api/account/invites').set('cookie', friend.cookie).send({ email: 'x@example.com' })).status).toBe(403);
   });
 });
+
+describe('a name', () => {
+  it("comes from Google for a new account, and never overwrites one the person set", async () => {
+    await invite('named@example.com');
+    const first = await throughGoogleAs({ email: 'named@example.com', email_verified: true, name: '  Ada   Lovelace ' });
+    const cookie = cookieFrom(first);
+    expect((await request(app).get('/api/account').set('cookie', cookie)).body.displayName).toBe('Ada Lovelace');
+    expect((await request(app).patch('/api/account').set('origin', ORIGIN).set('cookie', cookie).send({ displayName: 'Ada' })).body).toEqual({ displayName: 'Ada' });
+    await throughGoogleAs({ email: 'named@example.com', email_verified: true, name: 'Augusta Ada King' });
+    expect((await request(app).get('/api/account').set('cookie', cookie)).body.displayName).toBe('Ada');
+  });
+
+  it('is asked for with the notice when the sign-in brought none, and must be a name', async () => {
+    await invite('linked@example.com');
+    const { cookie } = await signInByEmail('linked@example.com');
+    expect((await request(app).get('/api/account').set('cookie', cookie)).body.displayName).toBe('');
+    const blank = await post('/api/account/consent').set('cookie', cookie).send({ version: NOTICE.version, displayName: '   ' });
+    expect(blank.status).toBe(400);
+    const ok = await post('/api/account/consent').set('cookie', cookie).send({ version: NOTICE.version, displayName: 'Tam\u0007 Linked' });
+    expect(ok.status).toBe(200);
+    expect((await request(app).get('/api/account').set('cookie', cookie)).body).toMatchObject({ displayName: 'Tam Linked', consented: true });
+    const long = await request(app).patch('/api/account').set('origin', ORIGIN).set('cookie', cookie).send({ displayName: 'x'.repeat(200) });
+    expect(long.body.displayName).toHaveLength(80);
+  });
+});
+
