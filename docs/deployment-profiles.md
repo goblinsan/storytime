@@ -108,3 +108,29 @@ public profile only:
   operator's account cannot be deleted there. The Account page (`/account`) offers
   both and shows the notice again.
 
+## Signing in to the site itself
+
+`CONTESORA_AUTH=site` replaces Cloudflare Access with the site's own sign-in
+(`server/siteAuth.js`, migration 049); unset or `access` keeps Access.
+
+```
+CONTESORA_AUTH=site
+CONTESORA_SITE_ORIGIN=https://contesora.com
+CONTESORA_SIGNUP=invite                 # or open
+CONTESORA_GOOGLE_CLIENT_ID=...          # Google sign-in, optional
+CONTESORA_GOOGLE_CLIENT_SECRET=...
+CONTESORA_RESEND_API_KEY=...            # emailed links, optional
+CONTESORA_EMAIL_FROM=Contesora <signin@contesora.com>
+```
+
+At least one way in is required, and the server refuses to start without one.
+Sessions are random ids in `__Host-` cookies (Secure, HttpOnly, SameSite=Lax), stored
+hashed, for thirty days. Google sign-in uses state, nonce and PKCE, and verifies the
+ID token against Google's keys and this client. Emailed links are single use, last
+fifteen minutes, and are finished with a button. Asking for a link answers the same
+whether or not the address may sign in, and is rate limited. Every request that
+changes something must carry the site's own Origin. `www.` redirects to the one
+address. While sign-up is by invitation, an address may sign in if it is invited
+(the operator's Account page), already has an account, or is `CONTESORA_OPERATOR_EMAIL`.
+Anyone may load the app and the sign-in screen. Data needs a session.
+

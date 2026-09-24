@@ -26,7 +26,35 @@ router.get('/', async (req, res) => {
     notice: NOTICE,
     consented: account.is_operator ? true : await consentedTo(account.id),
     universes,
+    signIn: req.app.locals.signIn,
   });
+});
+
+/**
+ * Who may sign up while sign-up is by invitation (CONTESORA_SIGNUP=invite).
+ * The operator's to keep, from the Account page.
+ */
+const operatorOnly = (req, res, next) => (req.account?.is_operator
+  ? next()
+  : res.status(403).json({ error: 'Only the operator keeps the invite list.' }));
+
+router.get('/invites', operatorOnly, async (_req, res) => {
+  res.json(await db.all(`
+    SELECT i.email, i.created_at AS "invitedAt", i.accepted_at AS "acceptedAt"
+    FROM invites i ORDER BY i.created_at DESC
+  `));
+});
+
+router.post('/invites', operatorOnly, async (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'That does not look like an email address.' });
+  await db.run('INSERT INTO invites (email, invited_by) VALUES (?, ?) ON CONFLICT (email) DO NOTHING', email, req.account.id);
+  res.status(201).json({ email });
+});
+
+router.delete('/invites/:email', operatorOnly, async (req, res) => {
+  const { changes } = await db.run('DELETE FROM invites WHERE email = ?', String(req.params.email).toLowerCase());
+  res.json({ removed: changes });
 });
 
 router.post('/consent', async (req, res) => {
@@ -68,7 +96,8 @@ router.delete('/', async (req, res) => {
 export async function requireConsent(req, res, next) {
   if (!req.account || req.account.is_operator) return next();
   const aboutData = req.path.startsWith('/api/') || req.path.startsWith('/media-files/');
-  if (!aboutData || req.path === '/api/health' || req.path === '/api/account' || req.path.startsWith('/api/account/')) return next();
+  if (!aboutData || req.path === '/api/health' || req.path === '/api/account' || req.path.startsWith('/api/account/')
+    || req.path.startsWith('/api/auth/')) return next();
   if (await consentedTo(req.account.id)) return next();
   return res.status(403).json({ error: 'Read and accept the privacy notice first.', consentRequired: true });
 }

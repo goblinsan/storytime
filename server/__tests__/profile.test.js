@@ -67,8 +67,13 @@ describe('the deployment profile', () => {
   it('public answers a subset of operator: no operator-only router, no /storytime alias', () => {
     const operator = new Set(routeInventory(createApp({ profile: 'operator' })));
     const routes = routeInventory(createApp({ profile: 'public' }));
-    // The one thing only the public site has: the signed-in person's own account.
-    const accountRoutes = ['DELETE /api/account', 'GET /api/account', 'POST /api/account/consent'];
+    // The one thing only the public site has: the signed-in person's own account, and signing in.
+    const accountRoutes = [
+      'DELETE /api/account', 'DELETE /api/account/invites/:email', 'GET /api/account', 'GET /api/account/invites',
+      'GET /api/auth/google/callback', 'GET /api/auth/google/start', 'GET /api/auth/providers',
+      'POST /api/account/consent', 'POST /api/account/invites', 'POST /api/auth/email', 'POST /api/auth/email/verify',
+      'POST /api/auth/signout',
+    ];
     const strangers = routes.filter((line) => !fallback(line) && !operator.has(line));
     expect(strangers, 'the public profile answers nothing the operator does not, but the account').toEqual(accountRoutes);
     // The scanner's one read route stays, for pictures it brought in.

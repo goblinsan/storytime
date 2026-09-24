@@ -5,6 +5,7 @@ import { currentProfile } from './profile.js';
 import { adoptUnownedUniverses, nameOperator } from './accounts.js';
 import { accessConfig } from './access.js';
 import { startPictureSync } from './pictureSync.js';
+import { authMode, checkSiteAuthConfig } from './siteAuth.js';
 import { env } from './env.js';
 
 const PORT = process.env.PORT || 3001;
@@ -39,7 +40,9 @@ if (profile === 'operator') {
   // The public site never changes the shared schema: migrations are the
   // operator's deployment's job. A public server whose code is ahead of the
   // database would answer wrongly, so it refuses to start instead.
-  accessConfig(); // fail now, not on the first visitor
+  // Fail now, not on the first visitor, if nobody could sign in.
+  if (authMode() === 'site') checkSiteAuthConfig();
+  else accessConfig();
   const pending = await pendingMigrations();
   if (pending.length) {
     console.error(`the database is behind this build by ${pending.length} migration${pending.length === 1 ? '' : 's'} (${pending[0]}${pending.length > 1 ? ', ...' : ''}); the public profile does not migrate. Deploy the operator profile first.`);

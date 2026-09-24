@@ -5,6 +5,7 @@ import { faBars, faCircleHalfStroke, faCircleUser } from '@fortawesome/free-soli
 import Sidebar from './Sidebar';
 import ConsentGate from './components/ConsentGate';
 import AccountDeleted from './components/AccountDeleted';
+import SignIn from './components/SignIn';
 import { ErrorState, LoadingState } from './components/StateViews';
 import { PUBLIC_BUILD, useAccount } from './account';
 import { editorialApi } from './api';
@@ -72,14 +73,15 @@ export default function EditorialShell() {
   const account = useAccount();
   const signedIn = account.account;
   const awaitingConsent = signedIn !== null && !signedIn.consented;
+  const signedOut = account.known && Boolean(account.signedOut);
   const holding = PUBLIC_BUILD && !account.known;
 
   // The summary is fetched, but the identity is derived from the route so the
   // universe navigation renders on the first paint rather than appearing a
   // moment later. The fetch only fills in the real title and counts.
   const fetched = useAsync(
-    (signal) => (universeId && !awaitingConsent && !holding ? editorialApi.getUniverse(universeId, signal) : Promise.resolve(null)),
-    [universeId, awaitingConsent, holding],
+    (signal) => (universeId && !awaitingConsent && !holding && !signedOut ? editorialApi.getUniverse(universeId, signal) : Promise.resolve(null)),
+    [universeId, awaitingConsent, holding, signedOut],
   );
 
   const universe = useMemo<UniverseSummary | null>(() => {
@@ -192,6 +194,8 @@ export default function EditorialShell() {
         <main className="editorial-shell__content">
           {account.deleted !== undefined
             ? <AccountDeleted universes={account.deleted} />
+            : signedOut
+              ? <SignIn onSignedIn={account.refresh} />
             : holding && account.error
             ? <ErrorState title="Could not tell who is signed in" error={account.error} onRetry={account.refresh} />
             : holding

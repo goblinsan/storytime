@@ -169,7 +169,7 @@ function fill(line) {
 }
 
 // The account routes are about the caller, not a universe; they have their own tests.
-const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/account(\/|$)/.test(line));
+const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth)(\/|$)/.test(line));
 
 async function call(who, line) {
   const { method, url } = fill(line);
@@ -240,7 +240,9 @@ describe('what the app asks without naming a universe', () => {
 
   it('answers every one of them for a signed-in person', async () => {
     const refused = [];
-    for (const call of clientCalls()) {
+    // The operator's own list, refused to everyone else by design (siteAuth test covers it).
+    const operatorOnly = new Set(['/account/invites']);
+    for (const call of clientCalls().filter((c) => !operatorOnly.has(c))) {
       const res = await request(publicApp).get(`/api${call}`).set(await headers('owner'));
       if (res.status !== 200) refused.push(`${call} -> ${res.status} ${res.body?.error ?? ''}`);
     }

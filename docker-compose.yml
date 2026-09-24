@@ -32,6 +32,16 @@ services:
       CONTESORA_ACCESS_TEAM_DOMAIN: "${CONTESORA_ACCESS_TEAM_DOMAIN:-}"
       CONTESORA_ACCESS_AUD: "${CONTESORA_ACCESS_AUD:-}"
       CONTESORA_OPERATOR_EMAIL: "${CONTESORA_OPERATOR_EMAIL:-}"
+      # Signing in to the site itself (server/siteAuth.js): "site" instead of
+      # Cloudflare Access, the address people use, who may sign up, and the
+      # two ways in.
+      CONTESORA_AUTH: "${CONTESORA_AUTH:-}"
+      CONTESORA_SITE_ORIGIN: "${CONTESORA_SITE_ORIGIN:-}"
+      CONTESORA_SIGNUP: "${CONTESORA_SIGNUP:-}"
+      CONTESORA_GOOGLE_CLIENT_ID: "${CONTESORA_GOOGLE_CLIENT_ID:-}"
+      CONTESORA_GOOGLE_CLIENT_SECRET: "${CONTESORA_GOOGLE_CLIENT_SECRET:-}"
+      CONTESORA_RESEND_API_KEY: "${CONTESORA_RESEND_API_KEY:-}"
+      CONTESORA_EMAIL_FROM: "${CONTESORA_EMAIL_FROM:-}"
     ports:
       - "${HOST_PORT:-3001}:3001"
     healthcheck:

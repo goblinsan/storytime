@@ -1,0 +1,237 @@
+/**
+ * Signing in to the public site itself (CONTESORA_AUTH=site): sessions, an
+ * emailed link, Google with state, nonce and PKCE (against a fake Google that
+ * signs real tokens), the invite list, rate limits and the origin rule.
+ */
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import request from 'supertest';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+const connectionString = process.env.CONTESORA_TEST_DATABASE_URL || process.env.STORYTIME_TEST_DATABASE_URL;
+if (!connectionString) throw new Error('CONTESORA_TEST_DATABASE_URL is not set.');
+process.env.CONTESORA_DATABASE_URL = connectionString;
+
+const ORIGIN = 'https://contesora.test';
+const ISSUER = 'https://accounts.google.test';
+const CLIENT = 'client-id.apps.test';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+let db;
+let app;
+let accounts;
+let NOTICE;
+let privateKey;
+let google;
+const outbox = [];
+// What the fake Google will say about whoever signs in next.
+let nextSignIn = { email: 'wren@example.com', email_verified: true };
+const codes = new Map();
+
+beforeAll(async () => {
+  db = await import('../db.js');
+  await db.migrate();
+  await db.run('TRUNCATE stories CASCADE');
+  await db.run('DELETE FROM accounts WHERE NOT is_operator');
+  await db.run('DELETE FROM invites');
+  accounts = await import('../accounts.js');
+  ({ NOTICE } = await import('../privacy.js'));
+  const keys = await generateKeyPair('RS256');
+  privateKey = keys.privateKey;
+  const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'g1', alg: 'RS256', use: 'sig' };
+  google = http.createServer((req, res) => {
+    if (req.url.startsWith('/certs')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ keys: [jwk] })); return; }
+    if (req.url.startsWith('/token')) {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', async () => {
+        const form = new URLSearchParams(body);
+        const flow = codes.get(form.get('code'));
+        const challenge = flow && (await import('node:crypto')).createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
+        if (!flow || challenge !== flow.challenge || form.get('client_secret') !== 'shh') { res.writeHead(400); res.end('{}'); return; }
+        const idToken = await new SignJWT({ ...flow.claims, nonce: flow.nonce })
+          .setProtectedHeader({ alg: 'RS256', kid: 'g1' }).setIssuer(ISSUER).setAudience(CLIENT)
+          .setIssuedAt().setExpirationTime('5m').sign(privateKey);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id_token: idToken }));
+      });
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((resolve) => google.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${google.address().port}`;
+  const { createApp } = await import('../app.js');
+  app = createApp({
+    profile: 'public',
+    auth: {
+      mode: 'site',
+      origin: ORIGIN,
+      google: { clientId: CLIENT, clientSecret: 'shh', tokenUrl: `${base}/token`, jwksUrl: `${base}/certs`, issuers: [ISSUER] },
+      sendEmail: async (message) => { outbox.push(message); },
+    },
+  });
+});
+
+afterAll(async () => {
+  await db.run('TRUNCATE stories CASCADE');
+  await db.run('DELETE FROM accounts WHERE NOT is_operator');
+  await db.run('DELETE FROM invites');
+  await db.close();
+  await new Promise((resolve) => google.close(resolve));
+});
+
+beforeEach(() => { outbox.length = 0; });
+
+const cookieFrom = (res, name = '__Host-contesora_session') => {
+  const line = (res.headers['set-cookie'] ?? []).find((c) => c.startsWith(`${name}=`));
+  return line ? line.split(';')[0] : null;
+};
+const post = (url) => request(app).post(url).set('origin', ORIGIN);
+const invite = (email) => db.run('INSERT INTO invites (email) VALUES (?) ON CONFLICT DO NOTHING', email);
+const accept = async (cookie) => post('/api/account/consent').set('cookie', cookie).send({ version: NOTICE.version });
+
+async function signInByEmail(email) {
+  await post('/api/auth/email').send({ email });
+  const link = outbox.at(-1).text.match(/\?signin=([\w-]+)/)[1];
+  const done = await post('/api/auth/email/verify').send({ token: link });
+  return { done, cookie: cookieFrom(done), link };
+}
+
+describe('without a session', () => {
+  it('loads the sign-in routes and refuses every data route', async () => {
+    expect((await request(app).get('/api/health')).status).toBe(200);
+    expect((await request(app).get('/api/auth/providers')).body).toEqual({ google: true, email: true, signup: 'invite' });
+    const inventory = JSON.parse(readFileSync(path.join(root, 'docs', 'route-inventory', 'public.json'), 'utf8')).routes;
+    const open = [];
+    for (const line of inventory.filter((l) => /^GET \/api\//.test(l) && !/\/api\/(health|auth)/.test(l))) {
+      const res = await request(app).get(line.split(' ')[1].replace(/:(\w+)/g, 'x'));
+      if (res.status !== 401) open.push(`${line} -> ${res.status}`);
+    }
+    expect(open).toEqual([]);
+    expect((await request(app).get('/media-files/abcdef0123456789.png')).body.signInRequired).toBe(true);
+  });
+
+  it('sends www to the one address the sign-in belongs to', async () => {
+    const res = await request(app).get('/universes?x=1').set('host', 'www.contesora.test');
+    expect(res.status).toBe(301);
+    expect(res.headers.location).toBe(`${ORIGIN}/universes?x=1`);
+  });
+
+  it('refuses a change that did not come from the site, whoever sends it', async () => {
+    expect((await request(app).post('/api/auth/email').set('origin', 'https://elsewhere.test').send({ email: 'a@b.co' })).status).toBe(403);
+    expect((await request(app).post('/api/auth/email').send({ email: 'a@b.co' })).status).toBe(403);
+  });
+});
+
+describe('an emailed link', () => {
+  it('says the same thing for an address that may not sign in, and sends nothing', async () => {
+    const res = await post('/api/auth/email').send({ email: 'stranger@example.com' });
+    expect(res.status).toBe(200);
+    expect(res.body.message).toMatch(/If that address can sign in here/);
+    expect(outbox).toHaveLength(0);
+  });
+
+  it('signs an invited address in once, with a session cookie that works and holds only a hash', async () => {
+    await invite('tam@example.com');
+    const { done, cookie, link } = await signInByEmail('Tam@Example.com');
+    expect(done.status).toBe(200);
+    expect(done.body).toEqual({ signedIn: true, email: 'tam@example.com' });
+    expect(done.headers['set-cookie'].join(';')).toMatch(/HttpOnly/);
+    expect(done.headers['set-cookie'].join(';')).toMatch(/Secure/);
+    expect(done.headers['set-cookie'].join(';')).toMatch(/SameSite=Lax/);
+    expect(outbox[0].to).toBe('tam@example.com');
+    const me = await request(app).get('/api/account').set('cookie', cookie);
+    expect(me.body).toMatchObject({ email: 'tam@example.com', signIn: 'site', consented: false });
+    const raw = decodeURIComponent(cookie.split('=')[1]);
+    expect(await db.get('SELECT 1 FROM sessions WHERE id_hash = ?', raw)).toBeNull();
+    expect((await db.get('SELECT accepted_at FROM invites WHERE email = ?', 'tam@example.com')).accepted_at).toBeTruthy();
+    // Single use.
+    expect((await post('/api/auth/email/verify').send({ token: link })).status).toBe(400);
+  });
+
+  it('refuses an expired link', async () => {
+    await invite('late@example.com');
+    await post('/api/auth/email').send({ email: 'late@example.com' });
+    const link = outbox.at(-1).text.match(/\?signin=([\w-]+)/)[1];
+    await db.run("UPDATE sign_in_links SET expires_at = now() - interval '1 minute' WHERE email = 'late@example.com'");
+    expect((await post('/api/auth/email/verify').send({ token: link })).status).toBe(400);
+  });
+
+  it('limits how often one address can ask', async () => {
+    const statuses = [];
+    for (let i = 0; i < 6; i += 1) statuses.push((await post('/api/auth/email').send({ email: 'busy@example.com' })).status);
+    expect(statuses.slice(0, 5).every((s) => s === 200)).toBe(true);
+    expect(statuses[5]).toBe(429);
+  });
+});
+
+describe('Google', () => {
+  async function throughGoogle(claims, { tamper } = {}) {
+    const start = await request(app).get('/api/auth/google/start');
+    expect(start.status).toBe(302);
+    const to = new URL(start.headers.location);
+    const flowCookie = cookieFrom(start, '__Host-contesora_flow');
+    const code = `code-${Math.random()}`;
+    codes.set(code, { claims, nonce: to.searchParams.get('nonce'), challenge: to.searchParams.get('code_challenge') });
+    const state = tamper === 'state' ? 'not-the-state' : to.searchParams.get('state');
+    const back = await request(app).get('/api/auth/google/callback').query({ state, code }).set('cookie', flowCookie);
+    return { start: to, back };
+  }
+
+  it('asks Google with state, nonce and a code challenge, and signs a known account in', async () => {
+    await invite('wren@example.com');
+    const { start, back } = await throughGoogle({ email: 'wren@example.com', email_verified: true });
+    expect(start.searchParams.get('client_id')).toBe(CLIENT);
+    expect(start.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/api/auth/google/callback`);
+    expect(start.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(back.status).toBe(302);
+    expect(back.headers.location).toBe('/');
+    const cookie = cookieFrom(back);
+    expect((await request(app).get('/api/account').set('cookie', cookie)).body.email).toBe('wren@example.com');
+  });
+
+  it('turns away an address that is not invited, and one Google has not verified', async () => {
+    expect((await throughGoogle({ email: 'nobody@example.com', email_verified: true })).back.headers.location).toBe('/?signin=not-invited');
+    await invite('unverified@example.com');
+    expect((await throughGoogle({ email: 'unverified@example.com', email_verified: false })).back.headers.location).toBe('/?signin=failed');
+  });
+
+  it('refuses a callback whose state does not match the browser that started it', async () => {
+    const { back } = await throughGoogle({ email: 'wren@example.com', email_verified: true }, { tamper: 'state' });
+    expect(back.headers.location).toBe('/?signin=failed');
+    expect(cookieFrom(back)).toBeNull();
+  });
+});
+
+describe('a session', () => {
+  it('ends on sign-out, and with the account', async () => {
+    await invite('brief@example.com');
+    const { cookie } = await signInByEmail('brief@example.com');
+    await accept(cookie);
+    expect((await request(app).get('/api/stories').set('cookie', cookie)).status).toBe(200);
+    expect((await post('/api/auth/signout').set('cookie', cookie)).status).toBe(200);
+    expect((await request(app).get('/api/stories').set('cookie', cookie)).status).toBe(401);
+
+    const again = await signInByEmail('brief@example.com');
+    expect((await request(app).delete('/api/account').set('origin', ORIGIN).set('cookie', again.cookie).send({ confirm: 'brief@example.com' })).status).toBe(200);
+    expect(await db.get("SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE a.email = 'brief@example.com'")).toBeNull();
+    expect((await request(app).get('/api/stories').set('cookie', again.cookie)).status).toBe(401);
+  });
+});
+
+describe('the invite list', () => {
+  it("is the operator's to keep, and lets the invited in", async () => {
+    const operator = await accounts.nameOperator('operator@example.com');
+    const { cookie } = await signInByEmail('operator@example.com');
+    expect(operator.is_operator).toBe(true);
+    expect((await post('/api/account/invites').set('cookie', cookie).send({ email: 'Friend@Example.com' })).status).toBe(201);
+    expect((await request(app).get('/api/account/invites').set('cookie', cookie)).body.map((i) => i.email)).toContain('friend@example.com');
+    const friend = await signInByEmail('friend@example.com');
+    expect(friend.done.status).toBe(200);
+    expect((await post('/api/account/invites').set('cookie', friend.cookie).send({ email: 'x@example.com' })).status).toBe(403);
+  });
+});

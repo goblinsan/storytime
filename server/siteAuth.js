@@ -1,0 +1,315 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Router } from 'express';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import db from './db.js';
+import { env } from './env.js';
+import { accountByEmail, accountById, ensureAccount } from './accounts.js';
+import { holdsRenderPass, RENDER_ACCOUNT_HEADER, RENDER_HEADER } from './access.js';
+
+/**
+ * Signing in to the public site itself (CONTESORA_AUTH=site), with Google or
+ * an emailed link, instead of through Cloudflare Access (CONTESORA_AUTH=access,
+ * the default). What the plan asks of it (opening-contesora.md, phase 2):
+ *
+ * - a session is a random 256-bit id in a Secure, HttpOnly, SameSite=Lax
+ *   cookie; the database keeps only its hash, and it expires;
+ * - Google sign-in is the authorization-code flow with state, nonce and PKCE,
+ *   and the ID token is verified against Google's keys and this client;
+ * - an emailed link is single use, lasts fifteen minutes, is kept as a hash,
+ *   and is finished by a button rather than by opening it (mail scanners open
+ *   links);
+ * - asking for a link says the same thing whether or not the address may sign
+ *   in, and is rate limited by address and by client;
+ * - every request that changes something must come from the site's own
+ *   origin;
+ * - while sign-up is by invitation (CONTESORA_SIGNUP=invite, the default), an
+ *   address may sign in only if it is invited, already has an account, or is
+ *   the operator's.
+ */
+
+export const SESSION_COOKIE = '__Host-contesora_session';
+const FLOW_COOKIE = '__Host-contesora_flow';
+const SESSION_DAYS = 30;
+const LINK_MINUTES = 15;
+const FLOW_MINUTES = 10;
+
+const GOOGLE = {
+  authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
+  jwksUrl: 'https://www.googleapis.com/oauth2/v3/certs',
+  issuers: ['https://accounts.google.com', 'accounts.google.com'],
+};
+
+export const authMode = () => ((env('AUTH') ?? 'access').toLowerCase() === 'site' ? 'site' : 'access');
+
+export function siteAuthConfig(overrides = {}) {
+  const origin = (overrides.origin ?? env('SITE_ORIGIN') ?? '').replace(/\/+$/, '');
+  const clientId = overrides.google?.clientId ?? env('GOOGLE_CLIENT_ID');
+  const clientSecret = overrides.google?.clientSecret ?? env('GOOGLE_CLIENT_SECRET');
+  const resendKey = overrides.email?.resendKey ?? env('RESEND_API_KEY');
+  const from = overrides.email?.from ?? env('EMAIL_FROM') ?? 'Contesora <signin@contesora.com>';
+  return {
+    origin,
+    signup: (overrides.signup ?? env('SIGNUP') ?? 'invite').toLowerCase() === 'open' ? 'open' : 'invite',
+    google: clientId && clientSecret ? { ...GOOGLE, clientId, clientSecret, ...(overrides.google ?? {}) } : null,
+    email: overrides.sendEmail || resendKey ? { from, send: overrides.sendEmail ?? resendSender(resendKey) } : null,
+    operatorEmail: (env('OPERATOR_EMAIL') ?? '').trim().toLowerCase(),
+  };
+}
+
+/** Refuses to start a site that could not sign anybody in. */
+export function checkSiteAuthConfig(config = siteAuthConfig()) {
+  if (!/^https:\/\//.test(config.origin)) throw new Error('CONTESORA_AUTH=site needs CONTESORA_SITE_ORIGIN, the https address people use');
+  if (!config.google && !config.email) {
+    throw new Error('CONTESORA_AUTH=site needs a way in: CONTESORA_GOOGLE_CLIENT_ID and _SECRET, or CONTESORA_RESEND_API_KEY');
+  }
+  return config;
+}
+
+function resendSender(key) {
+  return async ({ from, to, subject, text, html }) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject, text, html }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`the email service answered ${response.status}`);
+  };
+}
+
+const token = () => randomBytes(32).toString('base64url');
+const hash = (value) => createHash('sha256').update(String(value)).digest('hex');
+const normalize = (email) => String(email ?? '').trim().toLowerCase();
+const looksLikeEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+
+function cookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie ?? '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0) out[part.slice(0, at).trim()] = decodeURIComponent(part.slice(at + 1).trim());
+  }
+  return out;
+}
+
+const cookie = (name, value, seconds) =>
+  `${name}=${encodeURIComponent(value)}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+
+/** Whether an address may sign in, under the sign-up rule. */
+export async function mayEnter(email, config) {
+  if (config.signup === 'open') return true;
+  if (config.operatorEmail && email === config.operatorEmail) return true;
+  if (await accountByEmail(email)) return true;
+  return Boolean(await db.get('SELECT 1 AS ok FROM invites WHERE email = ?', email));
+}
+
+async function startSession(res, email, method) {
+  const account = await ensureAccount(email);
+  await db.run('UPDATE invites SET accepted_at = now() WHERE email = ? AND accepted_at IS NULL', account.email);
+  const id = token();
+  await db.run(
+    `INSERT INTO sessions (id_hash, account_id, method, expires_at) VALUES (?, ?, ?, now() + interval '${SESSION_DAYS} days')`,
+    hash(id), account.id, method,
+  );
+  res.append('Set-Cookie', cookie(SESSION_COOKIE, id, SESSION_DAYS * 86400));
+  return account;
+}
+
+/** The account a request's session cookie belongs to, or null. */
+export async function sessionAccount(req) {
+  const id = cookies(req)[SESSION_COOKIE];
+  if (!id) return null;
+  const row = await db.get(`
+    SELECT a.*, s.id_hash AS "sessionHash", s.last_seen_at AS "sessionSeen"
+    FROM sessions s JOIN accounts a ON a.id = s.account_id
+    WHERE s.id_hash = ? AND s.expires_at > now()
+  `, hash(id));
+  if (!row) return null;
+  if (Date.now() - new Date(row.sessionSeen).getTime() > 3_600_000) {
+    await db.run('UPDATE sessions SET last_seen_at = now() WHERE id_hash = ?', row.sessionHash);
+  }
+  return row;
+}
+
+/** A few tries per window, per key, in this process. */
+function limiter(max, windowMs) {
+  const seen = new Map();
+  return (key) => {
+    const now = Date.now();
+    const recent = (seen.get(key) ?? []).filter((at) => now - at < windowMs);
+    if (recent.length >= max) { seen.set(key, recent); return false; }
+    recent.push(now);
+    seen.set(key, recent);
+    if (seen.size > 10_000) seen.clear();
+    return true;
+  };
+}
+
+const clientOf = (req) => req.get('cf-connecting-ip') || req.ip;
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Who is asking, on a public site that signs people in itself. Anyone may load
+ * the app and the sign-in routes; data needs a session.
+ */
+export function siteIdentity(config) {
+  const home = new URL(config.origin || 'https://invalid.invalid').hostname;
+  return async (req, res, next) => {
+    // One address: the session cookie and the origin rule belong to it.
+    if (req.hostname === `www.${home}`) return res.redirect(301, `${config.origin}${req.originalUrl}`);
+    if (req.get(RENDER_HEADER) !== undefined) {
+      const account = holdsRenderPass(req) ? await accountById(req.get(RENDER_ACCOUNT_HEADER)) : null;
+      if (!account) return res.status(401).json({ error: 'Sign in to Contesora first.', signInRequired: true });
+      req.account = account;
+      return next();
+    }
+    // A change must come from a page on this site: the cookie alone does not
+    // say who made the request.
+    if (UNSAFE.has(req.method) && req.get('origin') !== config.origin) {
+      return res.status(403).json({ error: 'That request did not come from this site.' });
+    }
+    const account = await sessionAccount(req).catch(() => null);
+    if (account) req.account = account;
+    const aboutData = req.path.startsWith('/api/') || req.path.startsWith('/media-files/');
+    if (account || !aboutData || req.path === '/api/health' || req.path.startsWith('/api/auth/')) return next();
+    return res.status(401).json({ error: 'Sign in to Contesora first.', signInRequired: true });
+  };
+}
+
+export function siteAuthRouter(config) {
+  const router = Router();
+  const perAddress = limiter(5, 15 * 60_000);
+  const perClient = limiter(20, 60 * 60_000);
+  const verifyTries = limiter(30, 15 * 60_000);
+  const googleKeys = config.google ? createRemoteJWKSet(new URL(config.google.jwksUrl)) : null;
+  const callback = `${config.origin}/api/auth/google/callback`;
+
+  router.get('/providers', (_req, res) => {
+    res.json({ google: Boolean(config.google), email: Boolean(config.email), signup: config.signup });
+  });
+
+  router.get('/google/start', async (_req, res) => {
+    if (!config.google) return res.status(404).json({ error: 'Google sign-in is not set up here.' });
+    const state = token();
+    const verifier = token();
+    const nonce = token();
+    await db.run(
+      `INSERT INTO sign_in_flows (state_hash, verifier, nonce, expires_at) VALUES (?, ?, ?, now() + interval '${FLOW_MINUTES} minutes')`,
+      hash(state), verifier, nonce,
+    );
+    const url = new URL(config.google.authUrl);
+    url.search = new URLSearchParams({
+      client_id: config.google.clientId,
+      redirect_uri: callback,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      nonce,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    }).toString();
+    res.append('Set-Cookie', cookie(FLOW_COOKIE, state, FLOW_MINUTES * 60));
+    return res.redirect(302, url.toString());
+  });
+
+  router.get('/google/callback', async (req, res) => {
+    const back = (outcome) => {
+      res.append('Set-Cookie', cookie(FLOW_COOKIE, '', 0));
+      return res.redirect(302, `/?signin=${outcome}`);
+    };
+    if (!config.google) return back('failed');
+    const state = String(req.query.state ?? '');
+    if (!state || cookies(req)[FLOW_COOKIE] !== state) return back('failed');
+    const flow = await db.get(
+      'DELETE FROM sign_in_flows WHERE state_hash = ? AND expires_at > now() RETURNING verifier, nonce',
+      hash(state),
+    );
+    if (!flow) return back('failed');
+    if (req.query.error || !req.query.code) return back('cancelled');
+    try {
+      const exchanged = await fetch(config.google.tokenUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: String(req.query.code),
+          client_id: config.google.clientId,
+          client_secret: config.google.clientSecret,
+          redirect_uri: callback,
+          grant_type: 'authorization_code',
+          code_verifier: flow.verifier,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const tokens = await exchanged.json();
+      if (!exchanged.ok || !tokens.id_token) throw new Error(`token exchange answered ${exchanged.status}`);
+      const { payload } = await jwtVerify(tokens.id_token, googleKeys, {
+        issuer: config.google.issuers,
+        audience: config.google.clientId,
+      });
+      if (payload.nonce !== flow.nonce) throw new Error('the sign-in did not match the one started here');
+      if (payload.email_verified !== true) throw new Error('Google has not verified that address');
+      const email = normalize(payload.email);
+      if (!(await mayEnter(email, config))) return back('not-invited');
+      await startSession(res, email, 'google');
+      res.append('Set-Cookie', cookie(FLOW_COOKIE, '', 0));
+      return res.redirect(302, '/');
+    } catch (error) {
+      console.warn(`sign-in: Google sign-in failed: ${error.message}`);
+      return back('failed');
+    }
+  });
+
+  router.post('/email', async (req, res) => {
+    if (!config.email) return res.status(404).json({ error: 'Email sign-in is not set up here.' });
+    const email = normalize(req.body?.email);
+    if (!looksLikeEmail(email)) return res.status(400).json({ error: 'That does not look like an email address.' });
+    if (!perClient(clientOf(req)) || !perAddress(email)) {
+      return res.status(429).json({ error: 'Too many sign-in links asked for. Wait a few minutes and try again.' });
+    }
+    const said = { sent: true, message: 'If that address can sign in here, a link is on its way. It works once, for fifteen minutes.' };
+    if (!(await mayEnter(email, config))) return res.json(said);
+    const link = token();
+    await db.run(
+      `INSERT INTO sign_in_links (token_hash, email, expires_at) VALUES (?, ?, now() + interval '${LINK_MINUTES} minutes')`,
+      hash(link), email,
+    );
+    const url = `${config.origin}/?signin=${link}`;
+    try {
+      await config.email.send({
+        from: config.email.from,
+        to: email,
+        subject: 'Your Contesora sign-in link',
+        text: `Sign in to Contesora: ${url}\n\nThe link works once, for fifteen minutes. If you did not ask for it, you can ignore this email.`,
+        html: `<p><a href="${url}">Sign in to Contesora</a></p><p>The link works once, for fifteen minutes. If you did not ask for it, you can ignore this email.</p>`,
+      });
+    } catch (error) {
+      console.warn(`sign-in: the link email was not sent: ${error.message}`);
+      return res.status(502).json({ error: 'The email could not be sent. Try again in a minute.' });
+    }
+    return res.json(said);
+  });
+
+  router.post('/email/verify', async (req, res) => {
+    if (!config.email) return res.status(404).json({ error: 'Email sign-in is not set up here.' });
+    if (!verifyTries(clientOf(req))) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
+    const used = await db.get(
+      'UPDATE sign_in_links SET used_at = now() WHERE token_hash = ? AND used_at IS NULL AND expires_at > now() RETURNING email',
+      hash(req.body?.token ?? ''),
+    );
+    const stale = { error: 'That link has expired or was already used. Ask for a new one.' };
+    if (!used) return res.status(400).json(stale);
+    if (!(await mayEnter(used.email, config))) return res.status(400).json(stale);
+    const account = await startSession(res, used.email, 'email');
+    return res.json({ signedIn: true, email: account.email });
+  });
+
+  router.post('/signout', async (req, res) => {
+    const id = cookies(req)[SESSION_COOKIE];
+    if (id) await db.run('DELETE FROM sessions WHERE id_hash = ?', hash(id));
+    res.append('Set-Cookie', cookie(SESSION_COOKIE, '', 0));
+    return res.json({ signedOut: true });
+  });
+
+  return router;
+}

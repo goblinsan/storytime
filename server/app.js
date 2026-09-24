@@ -31,6 +31,7 @@ import eventsRouter from './routes/events.js';
 import societiesRouter from './routes/societies.js';
 import { currentProfile } from './profile.js';
 import { accessIdentity } from './access.js';
+import { authMode, siteAuthConfig, siteAuthRouter, siteIdentity } from './siteAuth.js';
 import { membersOnlyPictures, scopeToUniverse } from './scope.js';
 import accountRouter, { requireConsent } from './routes/account.js';
 
@@ -56,10 +57,15 @@ const OPERATOR_ONLY = new Set(['import', 'composer', 'image-sources']);
  * `access` (public profile only) is the identity check's options, so a test can
  * hand it a verifier with its own keys; see server/access.js.
  */
-export function createApp({ profile = currentProfile(), access } = {}) {
+export function createApp({ profile = currentProfile(), access, auth } = {}) {
   const app = express();
   app.locals.profile = profile;
   const isPublic = profile === 'public';
+  // How the public site knows who is asking: Cloudflare Access in front of it
+  // (the default), or its own sign-in (CONTESORA_AUTH=site). See server/siteAuth.js.
+  const signIn = auth?.mode ?? authMode();
+  const siteConfig = isPublic ? siteAuthConfig(auth ?? {}) : null;
+  app.locals.signIn = isPublic ? signIn : null;
   // The scanner stays operator-only, but pictures it brought in are shown
   // from its read route, so the public site keeps that one.
   const importedFiles = express.Router();
@@ -73,10 +79,12 @@ export function createApp({ profile = currentProfile(), access } = {}) {
     else app.use(`${prefix}/${name}`, router);
   };
 
-  app.use(cors());
+  // The public site is only ever called by its own pages, so it answers no
+  // other origin; the operator's instance keeps its open CORS for local tools.
+  if (!isPublic) app.use(cors());
   app.use(express.json({ limit: '50mb' }));
   // On the public site every request says who is asking, or is refused.
-  if (isPublic) app.use(accessIdentity(access));
+  if (isPublic) app.use(signIn === 'site' ? siteIdentity(siteConfig) : accessIdentity(access));
   // ...and has read the privacy notice, before any of their data is touched.
   if (isPublic) app.use(requireConsent);
 
@@ -109,6 +117,9 @@ export function createApp({ profile = currentProfile(), access } = {}) {
     mount(prefix, 'societies', societiesRouter);
     // The signed-in person's own account and privacy notice (public site only).
     if (isPublic) app.use(`${prefix}/account`, accountRouter);
+    // Signing in, out and the ways to do it. Under Access these answer that
+    // nothing is set up, since Access does the signing in.
+    if (isPublic) app.use(`${prefix}/auth`, siteAuthRouter(signIn === 'site' ? siteConfig : { ...siteConfig, google: null, email: null }));
     app.get(`${prefix}/health`, (_req, res) => {
       res.json({ status: 'ok', profile, timestamp: new Date().toISOString() });
     });

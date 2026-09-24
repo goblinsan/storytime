@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { editorialApi } from '../api';
+import InviteList from '../components/InviteList';
+import { SIGNED_OUT, editorialApi } from '../api';
 import { accountDeleted } from '../account';
 import { useAsync } from '../useAsync';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -29,6 +30,16 @@ export default function Account() {
     );
   }
   const account = loaded.data;
+  if (account === SIGNED_OUT) {
+    return (
+      <Surface name="account">
+        <SurfaceMasthead title="Account" status="" />
+        <section className="editorial-band editorial-settings-panel">
+          <p className="editorial-briefing__summary">Sign in to see your account.</p>
+        </section>
+      </Surface>
+    );
+  }
   if (!account) {
     return (
       <Surface name="account">
@@ -83,7 +94,23 @@ export default function Account() {
           )}
       </section>
 
+      {account.isOperator && account.signIn === 'site' && <InviteList />}
+
       <PrivacyNoticeText notice={account.notice} />
+
+      {account.signIn === 'site' && (
+        <section className="editorial-band editorial-settings-panel">
+          <div className="editorial-field__actions">
+            <button
+              type="button"
+              className="editorial-button editorial-button--secondary"
+              onClick={() => { void editorialApi.signOut().finally(() => window.location.assign('/')); }}
+            >
+              Sign out
+            </button>
+          </div>
+        </section>
+      )}
 
       {!account.isOperator && (
         <section className="editorial-band editorial-settings-panel">

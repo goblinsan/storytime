@@ -7,7 +7,7 @@
  * Every statement here has to be true of how the site actually runs.
  */
 export const NOTICE = {
-  version: '2026-09-23',
+  version: '2026-09-23.2',
   title: 'Before you start',
   sections: [
     {
@@ -20,8 +20,8 @@ export const NOTICE = {
       heading: 'What is kept, and where',
       paragraphs: [
         'Your email address, which is how you sign in, and everything you write and every picture you upload or keep here.',
-        "It is all stored on the operator's computers at home: your writing in a database, your pictures on a single drive. The person who runs those computers can read what is stored on them.",
-        'Signing in is handled by Cloudflare, which sees your email address and carries every request between you and the site.',
+        "Your writing is stored in a database on the operator's computers at home. Your pictures are stored in Cloudflare R2, a storage service. The person who runs this site can read what is stored in both.",
+        'You sign in with Google, which tells the site your email address, or with a link emailed to you through Resend, an email service. Cloudflare carries every request between you and the site.',
       ],
     },
     {
@@ -40,7 +40,7 @@ export const NOTICE = {
       heading: 'Copies',
       paragraphs: [
         "The database is copied every night. The copies are kept on the operator's computers for seven days and in the operator's cloud backup storage.",
-        'Pictures have no copy anywhere else yet. A failed drive would lose them, so keep your own copies of anything that matters to you.',
+        'Pictures are kept in Cloudflare R2 only, with no copy anywhere else, so keep your own copies of anything that matters to you.',
         'You can download a copy of any of your universes, with its writing and pictures, from your Account page at any time.',
       ],
     },
@@ -48,7 +48,7 @@ export const NOTICE = {
       heading: 'Deleting your account',
       paragraphs: [
         'From your Account page. It deletes every universe you own, for everyone in it, removes you from the rest, and deletes your account.',
-        "It does not reach the nightly copies until they are cleared, pictures already written to the picture drive (the site can no longer show them to anyone), or copies other people made. To stop being able to sign in at all, ask the person who invited you to take your address off the invite list.",
+        "It does not reach the nightly copies until they are cleared, or copies other people made. To stop being able to sign in at all, ask the person who invited you to take your address off the invite list.",
       ],
     },
     {

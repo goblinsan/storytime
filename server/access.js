@@ -61,7 +61,7 @@ const RENDER_SECRET = randomBytes(32).toString('hex');
 
 export const renderPass = (account) => ({ [RENDER_HEADER]: RENDER_SECRET, [RENDER_ACCOUNT_HEADER]: account.id });
 
-function holdsRenderPass(req) {
+export function holdsRenderPass(req) {
   const given = Buffer.from(String(req.get(RENDER_HEADER) ?? ''));
   const secret = Buffer.from(RENDER_SECRET);
   return given.length === secret.length && timingSafeEqual(given, secret);

@@ -768,20 +768,72 @@ export interface AccountInfo {
   consented: boolean;
   notice: PrivacyNotice;
   universes: { id: string; title: string; role: 'owner' | 'member' }[];
+  /** How this site signs people in: its own sign-in, or Cloudflare Access in front of it. */
+  signIn: 'site' | 'access' | null;
 }
+
+/** The ways in the public site offers (server/siteAuth.js). */
+export interface SignInProviders {
+  google: boolean;
+  email: boolean;
+  signup: 'invite' | 'open';
+}
+
+export interface Invite {
+  email: string;
+  invitedAt: string;
+  acceptedAt: string | null;
+}
+
+/** Nobody is signed in to the public site. */
+export const SIGNED_OUT = 'signed-out' as const;
 
 export const editorialApi = {
   /**
    * Who is signed in, on the public site. The operator's own instance has no
    * account route, and answers 404: that is null here, not an error.
    */
-  async getAccount(signal?: AbortSignal): Promise<AccountInfo | null> {
+  async getAccount(signal?: AbortSignal): Promise<AccountInfo | null | typeof SIGNED_OUT> {
     try {
       return await request<AccountInfo>('GET', '/account', { signal });
     } catch (error) {
       if (error instanceof EditorialApiError && error.status === 404) return null;
+      if (error instanceof EditorialApiError && error.status === 401) return SIGNED_OUT;
       throw error;
     }
+  },
+
+  signInProviders(signal?: AbortSignal): Promise<SignInProviders> {
+    return request('GET', '/auth/providers', { signal });
+  },
+
+  /** Where the browser goes to sign in with Google. */
+  googleSignInUrl(): string {
+    return `${API_BASE}/auth/google/start`;
+  },
+
+  sendSignInLink(email: string, signal?: AbortSignal): Promise<{ sent: boolean; message: string }> {
+    return request('POST', '/auth/email', { signal, body: { email }, details: true });
+  },
+
+  finishSignIn(token: string, signal?: AbortSignal): Promise<{ signedIn: boolean; email: string }> {
+    return request('POST', '/auth/email/verify', { signal, body: { token }, details: true });
+  },
+
+  signOut(signal?: AbortSignal): Promise<{ signedOut: boolean }> {
+    return request('POST', '/auth/signout', { signal });
+  },
+
+  listInvites(signal?: AbortSignal): Promise<Invite[]> {
+    return request('GET', '/account/invites', { signal });
+  },
+
+  invite(email: string, signal?: AbortSignal): Promise<{ email: string }> {
+    return request('POST', '/account/invites', { signal, body: { email }, details: true });
+  },
+
+  uninvite(email: string, signal?: AbortSignal): Promise<{ removed: number }> {
+    return request('DELETE', `/account/invites/${encodeURIComponent(email)}`, { signal });
   },
 
   acceptNotice(version: string, signal?: AbortSignal): Promise<{ consented: boolean }> {

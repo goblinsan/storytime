@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { editorialApi, type AccountInfo } from './api';
+import { SIGNED_OUT, editorialApi, type AccountInfo } from './api';
 
 /**
  * Who is signed in, fetched once per page load and shared.
@@ -18,8 +18,8 @@ import { editorialApi, type AccountInfo } from './api';
 export const PUBLIC_BUILD = import.meta.env.PROD && import.meta.env.BASE_URL === '/';
 
 type Known =
-  | { known: true; account: AccountInfo | null; deleted?: number }
-  | { known: false; account: null; deleted?: undefined };
+  | { known: true; account: AccountInfo | null; signedOut?: boolean; deleted?: number }
+  | { known: false; account: null; signedOut?: undefined; deleted?: undefined };
 
 let known: Known = { known: false, account: null };
 let pending: Promise<AccountInfo | null> | null = null;
@@ -29,8 +29,9 @@ const snapshot = () => known;
 
 function load(): Promise<AccountInfo | null> {
   pending ??= editorialApi.getAccount().then(
-    (account) => {
-      known = { known: true, account };
+    (answer) => {
+      const account = answer === SIGNED_OUT ? null : answer;
+      known = { known: true, account, signedOut: answer === SIGNED_OUT };
       listeners.forEach((listener) => listener());
       return account;
     },
