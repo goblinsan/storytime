@@ -4,6 +4,7 @@ import { startRequestSweep } from './routes/generatedDrafts.js';
 import { currentProfile } from './profile.js';
 import { adoptUnownedUniverses, nameOperator } from './accounts.js';
 import { accessConfig } from './access.js';
+import { startPictureSync } from './pictureSync.js';
 import { env } from './env.js';
 
 const PORT = process.env.PORT || 3001;
@@ -54,4 +55,6 @@ app.listen(PORT, () => {
   // Answer requests filed on any server sharing this database, not only here.
   // The public profile runs no agent, so it has nothing to sweep for.
   if (profile === 'operator') startRequestSweep();
+  // Both copies of every picture, made whole on start and hourly (R2 only).
+  if (profile === 'operator') startPictureSync();
 });

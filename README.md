@@ -74,6 +74,10 @@ See [docs/asking-for-canon.md](docs/asking-for-canon.md) for the whole loop.
 - `CONTESORA_MEDIA_ORIGIN` and `CONTESORA_MEDIA_KEY`: the media store accepted
   pictures are kept in, and read back from at `/media-files/`. How it is
   deployed; see [docs/media-storage.md](docs/media-storage.md).
+- `CONTESORA_R2_ACCOUNT_ID`, `CONTESORA_R2_BUCKET`, `CONTESORA_R2_ACCESS_KEY_ID`,
+  `CONTESORA_R2_SECRET_ACCESS_KEY`: a second copy of every picture in Cloudflare
+  R2, and where the public site serves pictures from. See
+  [docs/media-storage.md](docs/media-storage.md).
 - `CONTESORA_MEDIA_DIR`: or a directory an accepted picture is copied to, and read back
   from at `/media-files/`. Expected to be a mount of network storage. No
   default, deliberately: with nothing set, accepting a preview still works and

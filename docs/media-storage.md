@@ -78,3 +78,27 @@ Accept a preview and look at what `POST /api/media` answered:
 
 The volume is a single drive. Until an off-site copy exists, a drive failure
 loses every kept picture; an S3 backup is owed and tracked on the dashboard.
+
+## R2: the second copy, and where the public site serves from
+
+With the four `CONTESORA_R2_*` settings (server/r2.js), every picture lives in
+two places under one content-hash name: the storage node, and the R2 bucket at
+`media/<name>`.
+
+- **Keeping** writes the storage node first, then R2. If R2 fails the keep still
+  stands; if the storage node cannot take it but R2 can, the picture is kept in R2.
+- **Reading** tries the operator's usual copy first on the operator's instance
+  (the storage node, then R2) and R2 first on the public site.
+- **Serving on the public site**: once the membership check passes, a picture
+  loaded by an `<img>` (`Sec-Fetch-Dest: image`) is answered with a redirect to a
+  one-hour signed R2 link, so its bytes never pass through the home network. A
+  script reading the bytes (copy image) is served them directly, which needs no
+  cross-origin rules on the bucket.
+- **The sync** (server/pictureSync.js) runs on the operator's instance on start
+  and hourly, and on demand with `npm run pictures:sync`. It copies every
+  catalogued picture to whichever side lacks it, and reports any picture that
+  neither side has.
+
+The two copies are each other's backup: a failed drive leaves R2, and a lost
+bucket leaves the drive.
+

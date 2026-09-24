@@ -132,7 +132,7 @@ export function createApp({ profile = currentProfile(), access } = {}) {
   // own disk. See server/mediaStore.js.
   // On the public site a picture is served only to members of a universe
   // that catalogues it (server/scope.js), and never to a shared cache.
-  if (isPublic) app.use('/media-files', membersOnlyPictures, mediaFilesRouter({ privateCache: true }));
+  if (isPublic) app.use('/media-files', membersOnlyPictures, mediaFilesRouter({ privateCache: true, direct: true }));
   else for (const base of bases) app.use(`${base}/media-files`, mediaFilesRouter());
 
   const distDir = path.join(__dirname, '..', 'dist');

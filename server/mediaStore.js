@@ -39,6 +39,7 @@ import express from 'express';
 import { env } from './env.js';
 import { isPublic } from './profile.js';
 import { safeFetch } from './safeFetch.js';
+import { r2Enabled, r2Get, r2Has, r2Put, r2SignedUrl, r2Stream } from './r2.js';
 
 /**
  * A file that only exists on the storage volume itself.
@@ -98,6 +99,26 @@ export const MEDIA_ROUTE = '/media-files';
  */
 export async function readKept(name) {
   if (!KEPT_NAME.test(name)) return null;
+  for (const source of readOrder()) {
+    const found = await (source === 'r2' ? r2Get(name).catch(() => null) : readAtHome(name));
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Which copy to try first. The operator's instance reads the storage node's
+ * copy, on its own network, as it always has, and falls back to R2 when that
+ * copy is unreachable (the drive not yet mounted after a reboot, say). The
+ * public site reads R2 first: it is where the site's readers are served from.
+ */
+const readOrder = () => {
+  if (!r2Enabled()) return ['home'];
+  return isPublic() ? ['r2', 'home'] : ['home', 'r2'];
+};
+
+/** The storage node's copy, through the media store or the directory. */
+async function readAtHome(name) {
   if (mediaOrigin()) {
     try {
       const upstream = await fetch(`${mediaOrigin()}/files/${name}`, {
@@ -114,6 +135,21 @@ export async function readKept(name) {
     const type = Object.entries(EXTENSIONS).find(([, ext]) => name.endsWith(ext))?.[0] ?? 'image/png';
     return { bytes, contentType: type };
   } catch { return null; }
+}
+
+/** Whether the storage node holds the picture: for the sync (server/pictureSync.js). */
+export async function heldAtHome(name) {
+  if (mediaOrigin()) {
+    const upstream = await fetch(`${mediaOrigin()}/files/${name}`, {
+      method: 'HEAD', headers: { 'x-api-key': mediaKey() }, redirect: 'error', signal: AbortSignal.timeout(15_000),
+    });
+    if (upstream.status === 404) return false;
+    if (!upstream.ok) throw new Error(`the media store answered ${upstream.status}`);
+    return true;
+  }
+  const { dir, why } = checkedMediaDir();
+  if (!dir) throw new Error(why);
+  return existsSync(path.join(dir, name));
 }
 
 const EXTENSIONS = {
@@ -234,6 +270,32 @@ export async function keepBytes(bytes, contentType) {
   if (bytes.length > MAX_BYTES) {
     throw new Error(`the image is ${bytes.length} bytes, which is more than this keeps`);
   }
+  const home = await keepAtHome(bytes, contentType);
+  if (!r2Enabled()) return home;
+
+  // The second copy. Written after the first so the storage node's rules (a
+  // refused format, an unmounted volume) still decide what a picture is; a
+  // failure here only delays the copy, which the sync makes good.
+  const name = home.stored ? home.url.slice(MEDIA_ROUTE.length + 1) : nameFor(bytes, contentType);
+  try {
+    await r2Put(name, bytes, contentType);
+  } catch (error) {
+    console.warn(`pictures: ${name} was not copied to R2 (${error.message}); the sync will copy it`);
+    return home;
+  }
+  if (home.stored) return home;
+  // The storage node could not take it, but R2 did: the picture is kept, and
+  // the sync puts the storage node's copy back when it can.
+  return {
+    stored: true,
+    url: `${MEDIA_ROUTE}/${name}`,
+    bytes: bytes.length,
+    detail: `Kept in R2; the storage node's copy will follow (${home.detail})`,
+  };
+}
+
+/** The storage node's copy: through the media store, or into the directory. */
+export async function keepAtHome(bytes, contentType) {
   if (mediaOrigin()) return keepThroughOrigin(bytes, contentType);
   const { dir, why } = checkedMediaDir();
   if (!dir) return { stored: false, url: null, detail: why };
@@ -259,7 +321,7 @@ export async function keepBytes(bytes, contentType) {
  * configured: with no volume there is nothing here to read, and a route that
  * silently serves an empty default directory is worse than a 404.
  */
-export function mediaFilesRouter({ privateCache = false } = {}) {
+export function mediaFilesRouter({ privateCache = false, direct = false } = {}) {
   const router = express.Router();
   // Named by content hash, so a given URL is always the same bytes. On the
   // public site a picture is only for members of its universe, so no shared
@@ -276,7 +338,6 @@ export function mediaFilesRouter({ privateCache = false } = {}) {
         dotfiles: 'deny',
         index: false,
         fallthrough: false,
-        // Named by content hash, so a given URL is always the same bytes.
         immutable: true,
         maxAge: '30d',
         setHeaders: (res) => res.setHeader('Cache-Control', cacheControl),
@@ -285,61 +346,87 @@ export function mediaFilesRouter({ privateCache = false } = {}) {
     return handlers.get(dir);
   };
 
-  router.use((req, res, next) => {
-    if (mediaOrigin()) return streamFromOrigin(req, res, cacheControl);
-    const { dir, why } = checkedMediaDir();
-    // No volume means there is nothing here to read. Saying so beats serving
-    // an empty directory that looks like storage and holds nothing -- which is
-    // exactly what an unmounted bind looks like from in here.
-    if (!dir) return res.status(404).json({ error: why });
-    return handlerFor(dir)(req, res, next);
+  router.use(async (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return res.status(405).json({ error: 'Kept pictures are read here, not written.' });
+    }
+    const name = req.path.replace(/^\/+/, '');
+
+    // A picture drawn by an <img> on the public site is read straight from R2
+    // through a signed link, so the bytes never pass through the operator's
+    // network. Anything else (a script copying the picture) gets the bytes
+    // from here, which needs no cross-origin rules on the bucket.
+    if (direct && r2Enabled() && KEPT_NAME.test(name) && req.get('sec-fetch-dest') === 'image') {
+      const there = await r2Has(name).catch(() => false);
+      if (there) {
+        const seconds = 3600;
+        res.setHeader('Cache-Control', `private, max-age=${seconds - 300}`);
+        return res.redirect(302, await r2SignedUrl(name, { seconds }));
+      }
+    }
+
+    if (!mediaOrigin() && !r2Enabled()) {
+      const { dir, why } = checkedMediaDir();
+      // No volume means there is nothing here to read. Saying so beats serving
+      // an empty directory that looks like storage and holds nothing -- which is
+      // exactly what an unmounted bind looks like from in here.
+      if (!dir) return res.status(404).json({ error: why });
+      return handlerFor(dir)(req, res, next);
+    }
+    if (!KEPT_NAME.test(name)) return res.status(404).json({ error: 'Not a kept picture.' });
+    return streamKept(name, req, res, cacheControl, handlerFor, next);
   });
   return router;
 }
 
 /**
- * Read a kept picture back from the media store, streamed.
- *
- * Nothing lands on this machine's disk or sits whole in memory. Unreachable
- * storage is a 502, never a 404: a 404 says the picture is gone, and a record
- * should not look as though it lost its portrait because a node rebooted.
+ * A kept picture, streamed from the first copy that has it, in the profile's
+ * order (readOrder). Nothing lands on this machine's disk or sits whole in
+ * memory. Unreachable storage is a 502, never a 404: a 404 says the picture is
+ * gone, and a record should not look as though it lost its portrait because a
+ * node rebooted.
  */
-async function streamFromOrigin(req, res, cacheControl) {
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    return res.status(405).json({ error: 'Kept pictures are read here, not written.' });
-  }
-  const name = req.path.replace(/^\/+/, '');
-  if (!KEPT_NAME.test(name)) return res.status(404).json({ error: 'Not a kept picture.' });
-
-  let upstream;
-  try {
-    upstream = await fetch(`${mediaOrigin()}/files/${name}`, {
-      method: req.method,
-      headers: { 'x-api-key': mediaKey() },
-      redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    return res.status(502).json({ error: 'Picture storage is unreachable.' });
-  }
-  if (!upstream.ok) {
-    return upstream.status === 404
-      ? res.status(404).json({ error: 'Not found.' })
-      : res.status(502).json({ error: 'Picture storage error.' });
-  }
-  for (const header of ['content-type', 'content-length', 'etag']) {
-    const value = upstream.headers.get(header);
-    if (value) res.setHeader(header, value);
-  }
-  res.setHeader('Cache-Control', cacheControl);
-  if (req.method === 'HEAD' || !upstream.body) return res.end();
-  const reader = upstream.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!res.write(Buffer.from(value))) {
-      await new Promise((resolve) => res.once('drain', resolve));
+async function streamKept(name, req, res, cacheControl, handlerFor, next) {
+  let unreachable = false;
+  for (const source of readOrder()) {
+    if (source === 'home' && !mediaOrigin()) {
+      const { dir } = checkedMediaDir();
+      if (dir && existsSync(path.join(dir, name))) return handlerFor(dir)(req, res, next);
+      continue;
     }
+    let upstream;
+    try {
+      upstream = source === 'r2'
+        ? await r2Stream(name, req.method)
+        : await fetch(`${mediaOrigin()}/files/${name}`, {
+          method: req.method,
+          headers: { 'x-api-key': mediaKey() },
+          redirect: 'error',
+          signal: AbortSignal.timeout(30_000),
+        });
+    } catch {
+      unreachable = true;
+      continue;
+    }
+    if (upstream.status === 404) continue;
+    if (!upstream.ok) { unreachable = true; continue; }
+    for (const header of ['content-type', 'content-length', 'etag']) {
+      const value = upstream.headers.get(header);
+      if (value) res.setHeader(header, value);
+    }
+    res.setHeader('Cache-Control', cacheControl);
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    const reader = upstream.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!res.write(Buffer.from(value))) {
+        await new Promise((resolve) => res.once('drain', resolve));
+      }
+    }
+    return res.end();
   }
-  return res.end();
+  return unreachable
+    ? res.status(502).json({ error: 'Picture storage is unreachable.' })
+    : res.status(404).json({ error: 'Not found.' });
 }

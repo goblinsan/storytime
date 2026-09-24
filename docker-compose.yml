@@ -15,6 +15,12 @@ services:
       # project media. See docs/media-storage.md.
       CONTESORA_MEDIA_ORIGIN: "${CONTESORA_MEDIA_ORIGIN:-}"
       CONTESORA_MEDIA_KEY: "${CONTESORA_MEDIA_KEY:-}"
+      # The second copy of every picture, in Cloudflare R2 (server/r2.js). All
+      # four or none; with none, pictures live on the storage node alone.
+      CONTESORA_R2_ACCOUNT_ID: "${CONTESORA_R2_ACCOUNT_ID:-}"
+      CONTESORA_R2_BUCKET: "${CONTESORA_R2_BUCKET:-}"
+      CONTESORA_R2_ACCESS_KEY_ID: "${CONTESORA_R2_ACCESS_KEY_ID:-}"
+      CONTESORA_R2_SECRET_ACCESS_KEY: "${CONTESORA_R2_SECRET_ACCESS_KEY:-}"
       # "off" where the container cannot run the agent (it has no signed-in
       # `claude`): requests filed here wait for a server that can answer them,
       # which claims and sweeps them from the shared database.
