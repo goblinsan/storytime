@@ -182,3 +182,25 @@ describe('the sync', () => {
     expect([again.toR2, again.toHome]).toEqual([0, 0]);
   });
 });
+
+describe('with R2 as the only place', () => {
+  it('keeps, reads and serves from R2 alone, and the sync stands down', async () => {
+    delete process.env.CONTESORA_MEDIA_DIR;
+    try {
+      const bytes = png('r2 alone');
+      const kept = await store.keepBytes(bytes, 'image/png');
+      const name = kept.url.split('/').pop();
+      expect(kept).toMatchObject({ stored: true, detail: expect.stringMatching(/Kept \d+ bytes in R2/) });
+      expect(existsSync(path.join(volume, name))).toBe(false);
+      expect(objects.get(key(name)).bytes.equals(bytes)).toBe(true);
+      expect((await store.readKept(name)).bytes.equals(bytes)).toBe(true);
+      const served = await request(operatorApp).get(`/media-files/${name}`);
+      expect(served.status).toBe(200);
+      expect((await sync.syncPictures()).skipped).toMatch(/only place/);
+      expect((await request(operatorApp).get('/media-files/ffffffffffffffff.png')).status).toBe(404);
+    } finally {
+      process.env.CONTESORA_MEDIA_DIR = volume;
+    }
+  });
+});
+

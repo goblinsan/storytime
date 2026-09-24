@@ -102,3 +102,13 @@ two places under one content-hash name: the storage node, and the R2 bucket at
 The two copies are each other's backup: a failed drive leaves R2, and a lost
 bucket leaves the drive.
 
+### R2 alone
+
+With the R2 settings and neither `CONTESORA_MEDIA_ORIGIN` nor
+`CONTESORA_MEDIA_DIR`, R2 is the only place pictures live: keeps go to R2, reads
+come from R2, and the sync stands down. This is how Contesora runs from
+2026-09-23, at the operator's choice. R2 keeps several copies of every object
+inside Cloudflare, but nothing here keeps a copy outside it, so a deleted
+bucket or a lost Cloudflare account loses the pictures. `npm run
+pictures:sync` on a machine with both configured makes a copy again.
+

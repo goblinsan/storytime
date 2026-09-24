@@ -60,6 +60,12 @@ const MARKER = '.contesora-volume';
 export const mediaOrigin = () => (env('MEDIA_ORIGIN') ?? '').trim().replace(/\/+$/, '') || null;
 const mediaKey = () => (env('MEDIA_KEY') ?? '').trim();
 
+/**
+ * Whether the storage node is part of this setup at all. With R2 configured
+ * and no storage node, R2 is the only place pictures live.
+ */
+export const homeConfigured = () => Boolean(mediaOrigin() || env('MEDIA_DIR'));
+
 /** Where kept media lands, or null when there is nowhere yet. No default. */
 export const mediaDir = () => (env('MEDIA_DIR') ? path.resolve(env('MEDIA_DIR')) : null);
 
@@ -114,6 +120,7 @@ export async function readKept(name) {
  */
 const readOrder = () => {
   if (!r2Enabled()) return ['home'];
+  if (!homeConfigured()) return ['r2'];
   return isPublic() ? ['r2', 'home'] : ['home', 'r2'];
 };
 
@@ -269,6 +276,17 @@ export async function keepBytes(bytes, contentType) {
   if (!bytes?.length) throw new Error('the image was empty');
   if (bytes.length > MAX_BYTES) {
     throw new Error(`the image is ${bytes.length} bytes, which is more than this keeps`);
+  }
+  if (r2Enabled() && !homeConfigured()) {
+    // R2 is the one place pictures live.
+    const name = nameFor(bytes, contentType);
+    const { created } = await r2Put(name, bytes, contentType);
+    return {
+      stored: true,
+      url: `${MEDIA_ROUTE}/${name}`,
+      bytes: bytes.length,
+      detail: created ? `Kept ${bytes.length} bytes in R2.` : 'Already in R2.',
+    };
   }
   const home = await keepAtHome(bytes, contentType);
   if (!r2Enabled()) return home;
