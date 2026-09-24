@@ -139,8 +139,8 @@ export function landingHtml(published = []) {
   <ul class="works">
     ${published.map((w) => `<li><a href="/read/${encodeURIComponent(w.slug)}">${escape(w.title)}</a></li>`).join('\n    ')}
   </ul>` : ''}
-  <h2>Signing in with Google or GitHub</h2>
-  <p>Contesora uses Google or GitHub sign-in only to know who you are. It asks for your email address and your name, uses them to sign you in and to fill in your account, and shares them with no one. Read the <a href="/privacy">privacy policy</a> for everything that is kept.</p>
+  <h2>Signing in with Google, GitHub or Apple</h2>
+  <p>Contesora uses Google, GitHub or Apple sign-in only to know who you are. It asks for your email address and your name, uses them to sign you in and to fill in your account, and shares them with no one. Read the <a href="/privacy">privacy policy</a> for everything that is kept.</p>
   <footer><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></footer>
 </main>
 </body>

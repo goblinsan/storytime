@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
-import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { SignJWT, exportJWK, exportPKCS8, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const connectionString = process.env.CONTESORA_TEST_DATABASE_URL || process.env.STORYTIME_TEST_DATABASE_URL;
@@ -31,6 +31,8 @@ const outbox = [];
 let nextSignIn = { email: 'wren@example.com', email_verified: true };
 const codes = new Map();
 const ghCodes = new Map();
+const appleCodes = new Map();
+let appleClientKey;
 const ghTokens = new Map();
 
 beforeAll(async () => {
@@ -41,11 +43,35 @@ beforeAll(async () => {
   await db.run('DELETE FROM invites');
   accounts = await import('../accounts.js');
   ({ NOTICE } = await import('../privacy.js'));
+  appleClientKey = await generateKeyPair('ES256', { extractable: true });
+  const applePem = await exportPKCS8(appleClientKey.privateKey);
   const keys = await generateKeyPair('RS256');
   privateKey = keys.privateKey;
   const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'g1', alg: 'RS256', use: 'sig' };
   google = http.createServer((req, res) => {
     if (req.url.startsWith('/certs')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ keys: [jwk] })); return; }
+    if (req.url.startsWith('/apple/keys')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ keys: [jwk] })); return; }
+    if (req.url.startsWith('/apple/token')) {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', async () => {
+        const form = new URLSearchParams(body);
+        const flow = appleCodes.get(form.get('code'));
+        let secretOk = false;
+        try {
+          const { jwtVerify: verify } = await import('jose');
+          const { payload, protectedHeader } = await verify(form.get('client_secret'), appleClientKey.publicKey, { issuer: 'TEAM123', audience: 'https://apple.test' });
+          secretOk = payload.sub === 'com.contesora.test' && protectedHeader.kid === 'KEY123' && protectedHeader.alg === 'ES256';
+        } catch { secretOk = false; }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        if (!flow || !secretOk || form.get('client_id') !== 'com.contesora.test') { res.end(JSON.stringify({ error: 'invalid_client' })); return; }
+        const idToken = await new SignJWT({ ...flow.claims, nonce: flow.nonce })
+          .setProtectedHeader({ alg: 'RS256', kid: 'g1' }).setIssuer('https://apple.test').setAudience('com.contesora.test')
+          .setIssuedAt().setExpirationTime('5m').sign(privateKey);
+        res.end(JSON.stringify({ id_token: idToken, access_token: 'unused' }));
+      });
+      return;
+    }
     if (req.url.startsWith('/gh/token')) {
       let body = '';
       req.on('data', (c) => { body += c; });
@@ -96,6 +122,7 @@ beforeAll(async () => {
       origin: ORIGIN,
       google: { clientId: CLIENT, clientSecret: 'shh', tokenUrl: `${base}/token`, jwksUrl: `${base}/certs`, issuers: [ISSUER] },
       github: { clientId: 'gh-client', clientSecret: 'gh-shh', authUrl: 'https://github.test/login/oauth/authorize', tokenUrl: `${base}/gh/token`, apiUrl: `${base}/gh/api` },
+      apple: { teamId: 'TEAM123', clientId: 'com.contesora.test', keyId: 'KEY123', privateKey: applePem, authUrl: 'https://apple.test/auth/authorize', tokenUrl: `${base}/apple/token`, jwksUrl: `${base}/apple/keys`, issuer: 'https://apple.test' },
       sendEmail: async (message) => { outbox.push(message); },
     },
   });
@@ -129,7 +156,7 @@ async function signInByEmail(email) {
 describe('without a session', () => {
   it('loads the sign-in routes and refuses every data route', async () => {
     expect((await request(app).get('/api/health')).status).toBe(200);
-    expect((await request(app).get('/api/auth/providers')).body).toEqual({ google: true, github: true, email: true, signup: 'invite' });
+    expect((await request(app).get('/api/auth/providers')).body).toEqual({ google: true, github: true, apple: true, email: true, signup: 'invite' });
     const inventory = JSON.parse(readFileSync(path.join(root, 'docs', 'route-inventory', 'public.json'), 'utf8')).routes;
     const open = [];
     // Published works are public by design (editions.test.js).
@@ -148,7 +175,7 @@ describe('without a session', () => {
     expect(res.text).toContain('href="/signin"');
     expect(res.text).toContain('href="/privacy"');
     expect(res.text).toContain('href="/terms"');
-    expect(res.text).toMatch(/Google or GitHub sign-in only to know who you are/);
+    expect(res.text).toMatch(/Google, GitHub or Apple sign-in only to know who you are/);
   });
 
   it('shows the privacy policy and terms to anyone, the policy being the notice people accept', async () => {
@@ -407,6 +434,57 @@ describe('GitHub', () => {
     await invite('gh-cross@example.com');
     const { back } = await throughGitHub({ login: 'z', emails: [{ email: 'gh-cross@example.com', primary: true, verified: true }] }, { from: 'google' });
     expect(back.headers.location).toBe('/signin?signin=failed');
+  });
+});
+
+describe('Apple', () => {
+  async function throughApple(claims, { user, from = 'apple', origin = 'https://appleid.apple.com' } = {}) {
+    const start = await request(app).get(`/api/auth/${from}/start`);
+    const to = new URL(start.headers.location);
+    const code = `apple-code-${Math.random()}`;
+    appleCodes.set(code, { claims, nonce: to.searchParams.get('nonce') });
+    const flowCookie = cookieFrom(start, from === 'apple' ? '__Host-contesora_apple_flow' : '__Host-contesora_flow');
+    const back = await request(app).post('/api/auth/apple/callback')
+      .set('origin', origin)
+      .set('cookie', flowCookie ?? '')
+      .type('form')
+      .send({ state: to.searchParams.get('state'), code, ...(user ? { user: JSON.stringify(user) } : {}) });
+    return { to, start, back };
+  }
+
+  it('asks Apple for a form post with state and nonce, and ties it to the browser with a cookie that survives the post', async () => {
+    const start = await request(app).get('/api/auth/apple/start');
+    const to = new URL(start.headers.location);
+    expect(to.host).toBe('apple.test');
+    expect(to.searchParams.get('response_mode')).toBe('form_post');
+    expect(to.searchParams.get('scope')).toBe('name email');
+    expect(to.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/api/auth/apple/callback`);
+    expect(to.searchParams.get('nonce')).toBeTruthy();
+    expect(start.headers['set-cookie'].join(';')).toMatch(/__Host-contesora_apple_flow=[^;]+;.*SameSite=None/);
+  });
+
+  it('signs in from Apple\'s cross-site post, with a client secret signed by the Apple key, and takes the first-time name', async () => {
+    await invite('apple@example.com');
+    const { back } = await throughApple({ email: 'Apple@Example.com', email_verified: 'true' }, { user: { name: { firstName: 'Ada', lastName: 'Apple' } } });
+    expect(back.status).toBe(303);
+    expect(back.headers.location).toBe('/');
+    const me = (await request(app).get('/api/account').set('cookie', cookieFrom(back))).body;
+    expect(me).toMatchObject({ email: 'apple@example.com', displayName: 'Ada Apple' });
+  });
+
+  it('turns away an uninvited or unverified address, and a post that did not start here', async () => {
+    expect((await throughApple({ email: 'relay123@privaterelay.appleid.com', email_verified: true })).back.headers.location).toBe('/signin?signin=not-invited');
+    await invite('apple-unverified@example.com');
+    expect((await throughApple({ email: 'apple-unverified@example.com', email_verified: false })).back.headers.location).toBe('/signin?signin=failed');
+    const started = await request(app).get('/api/auth/apple/start');
+    const state = new URL(started.headers.location).searchParams.get('state');
+    const noCookie = await request(app).post('/api/auth/apple/callback').set('origin', 'https://appleid.apple.com').type('form').send({ state, code: 'x' });
+    expect(noCookie.headers.location).toBe('/signin?signin=failed');
+  });
+
+  it('still refuses any other cross-site post', async () => {
+    const res = await request(app).post('/api/auth/signout').set('origin', 'https://appleid.apple.com');
+    expect(res.status).toBe(403);
   });
 });
 

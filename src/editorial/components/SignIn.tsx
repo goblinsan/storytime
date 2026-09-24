@@ -79,7 +79,7 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           <p className="editorial-field__failed" role="alert">{outcome}</p>
         </section>
       )}
-      {(ways.google || ways.github) && (
+      {(ways.google || ways.github || ways.apple) && (
         <section className="editorial-band editorial-settings-panel">
           <div className="editorial-section-header">
             <h2 className="editorial-section-title">With an account you already have</h2>
@@ -87,6 +87,7 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           <div className="editorial-field__actions">
             {ways.google && <a className="editorial-button" href={editorialApi.googleSignInUrl()}>Continue with Google</a>}
             {ways.github && <a className="editorial-button" href={editorialApi.githubSignInUrl()}>Continue with GitHub</a>}
+            {ways.apple && <a className="editorial-button" href={editorialApi.appleSignInUrl()}>Continue with Apple</a>}
           </div>
         </section>
       )}
@@ -116,7 +117,7 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           </form>
         </section>
       )}
-      {!ways.google && !ways.github && !ways.email && (
+      {!ways.google && !ways.github && !ways.apple && !ways.email && (
         <section className="editorial-band editorial-settings-panel">
           <p className="editorial-briefing__summary">Signing in is not set up on this site yet.</p>
         </section>

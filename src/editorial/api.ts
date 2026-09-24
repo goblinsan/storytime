@@ -778,6 +778,7 @@ export interface AccountInfo {
 export interface SignInProviders {
   google: boolean;
   github: boolean;
+  apple: boolean;
   email: boolean;
   signup: 'invite' | 'open';
 }
@@ -851,6 +852,11 @@ export const editorialApi = {
   /** Where the browser goes to sign in with Google. */
   googleSignInUrl(): string {
     return `${API_BASE}/auth/google/start`;
+  },
+
+  /** Where the browser goes to sign in with Apple. */
+  appleSignInUrl(): string {
+    return `${API_BASE}/auth/apple/start`;
   },
 
   /** Where the browser goes to sign in with GitHub. */

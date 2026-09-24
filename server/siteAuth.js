@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Router } from 'express';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import express, { Router } from 'express';
+import { SignJWT, createRemoteJWKSet, importPKCS8, jwtVerify } from 'jose';
 import db from './db.js';
 import { env } from './env.js';
 import { accountByEmail, accountById, ensureAccount } from './accounts.js';
@@ -15,6 +15,8 @@ import { holdsRenderPass, RENDER_ACCOUNT_HEADER, RENDER_HEADER } from './access.
  *   cookie; the database keeps only its hash, and it expires;
  * - Google sign-in is the authorization-code flow with state, nonce and PKCE,
  *   and the ID token is verified against Google's keys and this client;
+ * - Apple sign-in uses state and nonce, verifies Apple's ID token, and signs
+ *   its client secret with the Apple key for five minutes at a time;
  * - GitHub sign-in uses state and PKCE, and takes only a verified address from
  *   the account's email list;
  * - an emailed link is single use, lasts fifteen minutes, is kept as a hash,
@@ -41,6 +43,13 @@ const GITHUB = {
   apiUrl: 'https://api.github.com',
 };
 
+const APPLE = {
+  authUrl: 'https://appleid.apple.com/auth/authorize',
+  tokenUrl: 'https://appleid.apple.com/auth/token',
+  jwksUrl: 'https://appleid.apple.com/auth/keys',
+  issuer: 'https://appleid.apple.com',
+};
+
 const GOOGLE = {
   authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
   tokenUrl: 'https://oauth2.googleapis.com/token',
@@ -54,6 +63,11 @@ export function siteAuthConfig(overrides = {}) {
   const origin = (overrides.origin ?? env('SITE_ORIGIN') ?? '').replace(/\/+$/, '');
   const clientId = overrides.google?.clientId ?? env('GOOGLE_CLIENT_ID');
   const clientSecret = overrides.google?.clientSecret ?? env('GOOGLE_CLIENT_SECRET');
+  const appleTeam = overrides.apple?.teamId ?? env('APPLE_TEAM_ID');
+  const appleClient = overrides.apple?.clientId ?? env('APPLE_SERVICES_ID');
+  const appleKeyId = overrides.apple?.keyId ?? env('APPLE_KEY_ID');
+  const appleKeyB64 = env('APPLE_PRIVATE_KEY_B64');
+  const appleKey = overrides.apple?.privateKey ?? (appleKeyB64 ? Buffer.from(appleKeyB64, 'base64').toString('utf8') : null);
   const githubId = overrides.github?.clientId ?? env('GITHUB_CLIENT_ID');
   const githubSecret = overrides.github?.clientSecret ?? env('GITHUB_CLIENT_SECRET');
   const resendKey = overrides.email?.resendKey ?? env('RESEND_API_KEY');
@@ -63,6 +77,8 @@ export function siteAuthConfig(overrides = {}) {
     signup: (overrides.signup ?? env('SIGNUP') ?? 'invite').toLowerCase() === 'open' ? 'open' : 'invite',
     google: clientId && clientSecret ? { ...GOOGLE, clientId, clientSecret, ...(overrides.google ?? {}) } : null,
     github: githubId && githubSecret ? { ...GITHUB, clientId: githubId, clientSecret: githubSecret, ...(overrides.github ?? {}) } : null,
+    apple: appleTeam && appleClient && appleKeyId && appleKey
+      ? { ...APPLE, teamId: appleTeam, clientId: appleClient, keyId: appleKeyId, privateKey: appleKey, ...(overrides.apple ?? {}) } : null,
     email: overrides.sendEmail || resendKey ? { from, send: overrides.sendEmail ?? resendSender(resendKey) } : null,
     operatorEmail: (env('OPERATOR_EMAIL') ?? '').trim().toLowerCase(),
   };
@@ -71,10 +87,10 @@ export function siteAuthConfig(overrides = {}) {
 /** Refuses to start a site with no address of its own; warns when nobody could sign in. */
 export function checkSiteAuthConfig(config = siteAuthConfig()) {
   if (!/^https:\/\//.test(config.origin)) throw new Error('CONTESORA_AUTH=site needs CONTESORA_SITE_ORIGIN, the https address people use');
-  if (!config.google && !config.github && !config.email) {
+  if (!config.google && !config.github && !config.apple && !config.email) {
     // The public pages still need to be up (Google checks them before it will
     // finish setting up sign-in), so this says so rather than refusing to start.
-    console.warn('sign-in: no way in is set up yet (CONTESORA_GOOGLE_CLIENT_ID and _SECRET, CONTESORA_GITHUB_CLIENT_ID and _SECRET, or CONTESORA_RESEND_API_KEY); nobody can sign in');
+    console.warn('sign-in: no way in is set up yet (CONTESORA_GOOGLE_CLIENT_ID and _SECRET, CONTESORA_GITHUB_CLIENT_ID and _SECRET, the CONTESORA_APPLE_* settings, or CONTESORA_RESEND_API_KEY); nobody can sign in');
   }
   return config;
 }
@@ -145,8 +161,17 @@ function cookies(req) {
   return out;
 }
 
-const cookie = (name, value, seconds) =>
-  `${name}=${encodeURIComponent(value)}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+const cookie = (name, value, seconds, sameSite = 'Lax') =>
+  `${name}=${encodeURIComponent(value)}; Path=/; Secure; HttpOnly; SameSite=${sameSite}; Max-Age=${seconds}`;
+
+/**
+ * Apple answers by posting a form back to the site from appleid.apple.com. A
+ * Lax cookie is not sent on a cross-site post, so the cookie that ties an
+ * Apple sign-in to the browser that started it is SameSite=None, and lives
+ * only for that sign-in.
+ */
+const APPLE_FLOW_COOKIE = '__Host-contesora_apple_flow';
+const APPLE_CALLBACK_PATH = '/api/auth/apple/callback';
 
 /** Whether an address may sign in, under the sign-up rule. */
 export async function mayEnter(email, config) {
@@ -227,7 +252,9 @@ export function siteIdentity(config) {
     }
     // A change must come from a page on this site: the cookie alone does not
     // say who made the request.
-    if (UNSAFE.has(req.method) && req.get('origin') !== config.origin) {
+    // Apple's answer is a form posted from appleid.apple.com; its state, its
+    // own cookie and the signed ID token stand in for the origin there.
+    if (UNSAFE.has(req.method) && req.get('origin') !== config.origin && req.path !== APPLE_CALLBACK_PATH) {
       return res.status(403).json({ error: 'That request did not come from this site.' });
     }
     const account = await sessionAccount(req).catch(() => null);
@@ -248,7 +275,7 @@ export function siteAuthRouter(config) {
   const callback = `${config.origin}/api/auth/google/callback`;
 
   router.get('/providers', (_req, res) => {
-    res.json({ google: Boolean(config.google), github: Boolean(config.github), email: Boolean(config.email), signup: config.signup });
+    res.json({ google: Boolean(config.google), github: Boolean(config.github), apple: Boolean(config.apple), email: Boolean(config.email), signup: config.signup });
   });
 
   router.get('/google/start', async (_req, res) => {
@@ -408,6 +435,96 @@ export function siteAuthRouter(config) {
       return res.redirect(302, '/');
     } catch (error) {
       console.warn(`sign-in: GitHub sign-in failed: ${error.message}`);
+      return back('failed');
+    }
+  });
+
+  /**
+   * Apple. OpenID Connect with state and nonce (Apple has no PKCE for the
+   * web), answered by a form post. The client secret is a short-lived token
+   * signed with the Apple key. Apple gives the name only the first time a
+   * person signs in, in the posted `user` field, and may give a private relay
+   * address when the person hides their email: that address can sign in only
+   * if it is the one invited.
+   */
+  const appleKeys = config.apple ? createRemoteJWKSet(new URL(config.apple.jwksUrl)) : null;
+  const appleCallback = `${config.origin}${APPLE_CALLBACK_PATH}`;
+  const appleSecret = async () => new SignJWT({})
+    .setProtectedHeader({ alg: 'ES256', kid: config.apple.keyId })
+    .setIssuer(config.apple.teamId)
+    .setSubject(config.apple.clientId)
+    .setAudience(config.apple.issuer)
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(await importPKCS8(config.apple.privateKey, 'ES256'));
+
+  router.get('/apple/start', async (_req, res) => {
+    if (!config.apple) return res.status(404).json({ error: 'Apple sign-in is not set up here.' });
+    const state = token();
+    const nonce = token();
+    await db.run(
+      `INSERT INTO sign_in_flows (state_hash, verifier, nonce, provider, expires_at) VALUES (?, '', ?, 'apple', now() + interval '${FLOW_MINUTES} minutes')`,
+      hash(state), nonce,
+    );
+    const url = new URL(config.apple.authUrl);
+    url.search = new URLSearchParams({
+      client_id: config.apple.clientId,
+      redirect_uri: appleCallback,
+      response_type: 'code',
+      response_mode: 'form_post',
+      scope: 'name email',
+      state,
+      nonce,
+    }).toString();
+    res.append('Set-Cookie', cookie(APPLE_FLOW_COOKIE, state, FLOW_MINUTES * 60, 'None'));
+    return res.redirect(302, url.toString());
+  });
+
+  router.post('/apple/callback', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
+    const back = (outcome) => {
+      res.append('Set-Cookie', cookie(APPLE_FLOW_COOKIE, '', 0, 'None'));
+      return res.redirect(303, `/signin?signin=${outcome}`);
+    };
+    if (!config.apple) return back('failed');
+    const state = String(req.body?.state ?? '');
+    if (!state || cookies(req)[APPLE_FLOW_COOKIE] !== state) return back('failed');
+    const flow = await db.get(
+      "DELETE FROM sign_in_flows WHERE state_hash = ? AND expires_at > now() AND provider = 'apple' RETURNING nonce",
+      hash(state),
+    );
+    if (!flow) return back('failed');
+    if (req.body?.error || !req.body?.code) return back('cancelled');
+    try {
+      const exchanged = await fetch(config.apple.tokenUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: config.apple.clientId,
+          client_secret: await appleSecret(),
+          code: String(req.body.code),
+          grant_type: 'authorization_code',
+          redirect_uri: appleCallback,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const tokens = await exchanged.json();
+      if (!exchanged.ok || !tokens.id_token) throw new Error(`token exchange answered ${exchanged.status} ${tokens.error ?? ''}`);
+      const { payload } = await jwtVerify(tokens.id_token, appleKeys, { issuer: config.apple.issuer, audience: config.apple.clientId });
+      if (payload.nonce !== flow.nonce) throw new Error('the sign-in did not match the one started here');
+      if (!(payload.email_verified === true || payload.email_verified === 'true')) throw new Error('Apple has not verified that address');
+      const email = normalize(payload.email);
+      if (!looksLikeEmail(email)) throw new Error('Apple gave no address');
+      if (!(await mayEnter(email, config))) return back('not-invited');
+      let name = '';
+      try {
+        const user = JSON.parse(String(req.body.user ?? '{}'));
+        name = cleanName([user?.name?.firstName, user?.name?.lastName].filter(Boolean).join(' '));
+      } catch { name = ''; }
+      await startSession(res, email, 'apple', name);
+      res.append('Set-Cookie', cookie(APPLE_FLOW_COOKIE, '', 0, 'None'));
+      return res.redirect(303, '/');
+    } catch (error) {
+      console.warn(`sign-in: Apple sign-in failed: ${error.message}`);
       return back('failed');
     }
   });
