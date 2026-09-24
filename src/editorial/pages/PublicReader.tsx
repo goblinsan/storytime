@@ -114,7 +114,7 @@ export default function PublicReader() {
               const placed = (count: number) => pages.filter((p) => p.afterParagraph === count).map((p) => plate(p));
               const later = pages.filter((p) => p.afterParagraph == null || p.afterParagraph > paragraphs.length);
               return (
-                <section key={part.id} aria-label={part.title}>
+                <section className="editorial-reader__part" key={part.id} aria-label={part.title}>
                   {inStory && <h2 className="editorial-reader__chapter-title">{part.title}</h2>}
                   {placed(0)}
                   {paragraphs.map((p) => (
