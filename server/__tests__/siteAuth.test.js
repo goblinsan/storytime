@@ -332,6 +332,18 @@ describe('the front page for somebody signed in', () => {
     expect(res.text ?? '').not.toContain('A writing studio for building story worlds');
   });
 
+  it('sends a sign-in email that says who sent it and why, with the address in plain sight and a text twin', async () => {
+    await invite('mail@example.com');
+    await post('/api/auth/email').send({ email: 'mail@example.com' });
+    const mail = outbox.at(-1);
+    const url = mail.text.match(/https:\/\/\S+\?signin=[\w-]+/)[0];
+    expect(mail.subject).toBe('Sign in to Contesora');
+    expect(mail.text).toContain('Someone asked to sign in to Contesora (contesora.test)');
+    expect(mail.text).toContain('do not forward');
+    expect(mail.html.split(url).length - 1).toBe(3);
+    expect(mail.html).not.toMatch(/<img/);
+  });
+
   it('sends the emailed link to the sign-in page', async () => {
     await invite('where@example.com');
     await post('/api/auth/email').send({ email: 'where@example.com' });

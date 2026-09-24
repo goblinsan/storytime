@@ -91,6 +91,46 @@ function resendSender(key) {
   };
 }
 
+/**
+ * The sign-in email. Mail filters distrust a message that is little more than
+ * a link, so this one says who sent it, why, and what the link does, shows
+ * the address it goes to as plain text beside the button, carries a plain-text
+ * twin, and has no images or tracking.
+ */
+export function signInEmail(url, origin) {
+  const site = origin.replace(/^https?:\/\//, '');
+  const text = [
+    'Sign in to Contesora',
+    '',
+    `Someone asked to sign in to Contesora (${site}) with this email address. If it was you, open this link:`,
+    '',
+    url,
+    '',
+    'The link works once, for fifteen minutes, and signs in whoever opens it, so do not forward this email.',
+    '',
+    'If you did not ask to sign in, you can ignore this email; nothing happens unless the link is opened.',
+    '',
+    `Contesora, ${site}`,
+  ].join('\n');
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to Contesora</title></head>
+<body style="margin:0;padding:0;background:#faf8f4;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf8f4;"><tr><td align="center" style="padding:32px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e4ded5;border-radius:8px;">
+<tr><td style="padding:32px 32px 8px;font-family:Georgia,'Times New Roman',serif;color:#2b2723;">
+<h1 style="margin:0 0 16px;font-size:24px;line-height:1.3;font-weight:bold;">Sign in to Contesora</h1>
+<p style="margin:0 0 20px;font-size:16px;line-height:1.6;">Someone asked to sign in to Contesora (${site}) with this email address. If it was you, use the button below.</p>
+<p style="margin:0 0 24px;"><a href="${url}" style="display:inline-block;background:#8a3b1e;color:#fbf7f2;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;padding:12px 20px;border-radius:6px;">Sign in to Contesora</a></p>
+<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#6b645c;">Or open this address:</p>
+<p style="margin:0 0 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;word-break:break-all;"><a href="${url}" style="color:#8a3b1e;">${url}</a></p>
+<p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#6b645c;">The link works once, for fifteen minutes, and signs in whoever opens it, so do not forward this email. If you did not ask to sign in, you can ignore it; nothing happens unless the link is opened.</p>
+</td></tr>
+<tr><td style="padding:16px 32px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8a8279;border-top:1px solid #efe9e0;">Contesora &middot; ${site}</td></tr>
+</table></td></tr></table>
+</body></html>`;
+  return { subject: 'Sign in to Contesora', text, html };
+}
+
 const token = () => randomBytes(32).toString('base64url');
 const hash = (value) => createHash('sha256').update(String(value)).digest('hex');
 const normalize = (email) => String(email ?? '').trim().toLowerCase();
@@ -388,13 +428,7 @@ export function siteAuthRouter(config) {
     );
     const url = `${config.origin}/signin?signin=${link}`;
     try {
-      await config.email.send({
-        from: config.email.from,
-        to: email,
-        subject: 'Your Contesora sign-in link',
-        text: `Sign in to Contesora: ${url}\n\nThe link works once, for fifteen minutes. If you did not ask for it, you can ignore this email.`,
-        html: `<p><a href="${url}">Sign in to Contesora</a></p><p>The link works once, for fifteen minutes. If you did not ask for it, you can ignore this email.</p>`,
-      });
+      await config.email.send({ from: config.email.from, to: email, ...signInEmail(url, config.origin) });
     } catch (error) {
       console.warn(`sign-in: the link email was not sent: ${error.message}`);
       return res.status(502).json({ error: 'The email could not be sent. Try again in a minute.' });
