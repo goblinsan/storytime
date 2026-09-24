@@ -30,6 +30,7 @@ import Reader from './pages/Reader';
 import Print from './pages/Print';
 import Board from './pages/Board';
 import Account from './pages/Account';
+import PublicReader from './pages/PublicReader';
 
 /**
  * The editorial route tree, which is the whole site since cutover.
@@ -47,6 +48,13 @@ export default function EditorialApp() {
           no surface mounts on the way through. */}
       <Route path={`${RETIRED}/*`} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
       <Route path={RETIRED} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
+
+      {/* A published work, for anyone, signed in or not: outside the shell,
+          which is where signing in is asked for. */}
+      <Route
+        path="read/:slug"
+        element={<SurfaceBoundary key={location.pathname}><PublicReader /></SurfaceBoundary>}
+      />
 
       {/* The reader is full-viewport with its own minimal header, so it sits
           outside the shell rather than inside the content region. */}

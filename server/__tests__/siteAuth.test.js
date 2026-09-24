@@ -132,7 +132,8 @@ describe('without a session', () => {
     expect((await request(app).get('/api/auth/providers')).body).toEqual({ google: true, github: true, email: true, signup: 'invite' });
     const inventory = JSON.parse(readFileSync(path.join(root, 'docs', 'route-inventory', 'public.json'), 'utf8')).routes;
     const open = [];
-    for (const line of inventory.filter((l) => /^GET \/api\//.test(l) && !/\/api\/(health|auth)/.test(l))) {
+    // Published works are public by design (editions.test.js).
+    for (const line of inventory.filter((l) => /^GET \/api\//.test(l) && !/\/api\/(health|auth|editions)/.test(l))) {
       const res = await request(app).get(line.split(' ')[1].replace(/:(\w+)/g, 'x'));
       if (res.status !== 401) open.push(`${line} -> ${res.status}`);
     }

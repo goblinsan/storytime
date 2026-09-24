@@ -115,7 +115,7 @@ export async function requireConsent(req, res, next) {
   if (!req.account || req.account.is_operator) return next();
   const aboutData = req.path.startsWith('/api/') || req.path.startsWith('/media-files/');
   if (!aboutData || req.path === '/api/health' || req.path === '/api/account' || req.path.startsWith('/api/account/')
-    || req.path.startsWith('/api/auth/')) return next();
+    || req.path.startsWith('/api/auth/') || req.path === '/api/editions' || req.path.startsWith('/api/editions/')) return next();
   if (await consentedTo(req.account.id)) return next();
   return res.status(403).json({ error: 'Read and accept the privacy notice first.', consentRequired: true });
 }

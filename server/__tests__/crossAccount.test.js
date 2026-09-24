@@ -168,8 +168,9 @@ function fill(line) {
   return { method: method.toLowerCase(), url };
 }
 
-// The account routes are about the caller, not a universe; they have their own tests.
-const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth)(\/|$)/.test(line));
+// The account and sign-in routes are about the caller, and published works are public by
+// design; each has its own tests.
+const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth|editions)(\/|$)/.test(line));
 
 async function call(who, line) {
   const { method, url } = fill(line);
@@ -217,6 +218,8 @@ describe('the public site, across accounts', () => {
         // A delete takes its children with it, so each starts from a whole universe.
         if (line.startsWith('DELETE')) await seed();
         const res = await call(who, line);
+        // Publishing is the owner's alone: a member is refused it by design.
+        if (who === 'member' && /\/edition$/.test(line) && !line.startsWith('GET') && res.status === 403) continue;
         if (res.status === 401 || res.status === 403 || (res.status === 404 && res.body?.error?.includes('universe you belong to'))) {
           refused.push(`${line} -> ${res.status} ${res.body?.error ?? ''}`);
         }

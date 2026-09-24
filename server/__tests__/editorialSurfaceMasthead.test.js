@@ -75,6 +75,8 @@ describe('one surface masthead', () => {
     'Search.tsx', 'UniverseCreate.tsx', 'Universes.tsx',
     // The signed-in person's own account, on the public site.
     'Account.tsx',
+    // A published work, read by anyone: it has the reader's own bar.
+    'PublicReader.tsx',
   ]);
 
   it('titles the universe rather than itself', () => {

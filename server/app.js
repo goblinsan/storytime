@@ -35,6 +35,8 @@ import { authMode, siteAuthConfig, siteAuthRouter, siteIdentity } from './siteAu
 import { membersOnlyPictures, scopeToUniverse } from './scope.js';
 import accountRouter, { requireConsent } from './routes/account.js';
 import { landingHtml, legalRouter } from './legal.js';
+import { editionPictures, editionsApi } from './editions.js';
+import db from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,6 +119,8 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
     mount(prefix, 'events', eventsRouter);
     mount(prefix, 'societies', societiesRouter);
     // The signed-in person's own account and privacy notice (public site only).
+    // Published works, readable by anyone (server/editions.js).
+    app.use(`${prefix}/editions`, editionsApi());
     if (isPublic) app.use(`${prefix}/account`, accountRouter);
     // Signing in, out and the ways to do it. Under Access these answer that
     // nothing is set up, since Access does the signing in.
@@ -153,8 +157,16 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
   // signed in reads what Contesora is and finds the way in (/signin); a
   // signed-in person gets the app.
   if (isPublic && signIn === 'site') {
-    app.get('/', (req, res, next) => (req.account ? next() : res.type('html').send(landingHtml())));
+    app.get('/', async (req, res, next) => {
+      if (req.account) return next();
+      const published = await db.all(`
+        SELECT slug, title FROM editions WHERE withdrawn_at IS NULL ORDER BY published_at DESC LIMIT 24
+      `).catch(() => []);
+      return res.type('html').send(landingHtml(published));
+    });
   }
+  // A published work's pictures, and only those (server/editions.js).
+  for (const base of isPublic ? [''] : ['', '/storytime']) app.use(`${base}/editions`, editionPictures());
 
   const distDir = path.join(__dirname, '..', 'dist');
   app.use(express.static(distDir));

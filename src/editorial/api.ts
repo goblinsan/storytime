@@ -788,6 +788,28 @@ export interface Invite {
   acceptedAt: string | null;
 }
 
+/** A published work, as anyone reads it: a frozen copy of the story (server/editions.js). */
+export interface Edition {
+  slug: string;
+  title: string;
+  type: string;
+  publishedAt: string;
+  cover: WorkPage | null;
+  parts: { id: string; title: string; type: string; content: string; pages: WorkPage[] }[];
+  pictures: Record<string, { url: string; width: number | null; height: number | null }>;
+}
+
+/** Whether, and where, the story a work belongs to is published. */
+export interface EditionInfo {
+  storyId: string;
+  published: boolean;
+  slug?: string;
+  path?: string;
+  url?: string;
+  publishedAt?: string;
+  withdrawnAt?: string | null;
+}
+
 /** Nobody is signed in to the public site. */
 export const SIGNED_OUT = 'signed-out' as const;
 
@@ -804,6 +826,22 @@ export const editorialApi = {
       if (error instanceof EditorialApiError && error.status === 401) return SIGNED_OUT;
       throw error;
     }
+  },
+
+  getEdition(slug: string, signal?: AbortSignal): Promise<Edition> {
+    return request('GET', `/editions/${encodeURIComponent(slug)}`, { signal, details: true });
+  },
+
+  getWorkEdition(workId: string, signal?: AbortSignal): Promise<EditionInfo> {
+    return request('GET', `/derivatives/${encodeURIComponent(workId)}/edition`, { signal });
+  },
+
+  publishWork(workId: string, signal?: AbortSignal): Promise<EditionInfo> {
+    return request('POST', `/derivatives/${encodeURIComponent(workId)}/edition`, { signal, details: true });
+  },
+
+  withdrawWork(workId: string, signal?: AbortSignal): Promise<EditionInfo> {
+    return request('DELETE', `/derivatives/${encodeURIComponent(workId)}/edition`, { signal, details: true });
   },
 
   signInProviders(signal?: AbortSignal): Promise<SignInProviders> {

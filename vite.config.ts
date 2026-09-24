@@ -42,6 +42,11 @@ export default defineConfig(({ command }) => ({
         target: 'http://localhost:3001',
         changeOrigin: true,
       },
+      // A published work's pictures (server/editions.js).
+      '/editions': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      },
     },
   },
 }))

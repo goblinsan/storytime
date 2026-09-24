@@ -24,6 +24,7 @@ import DeleteRecord from '../components/DeleteRecord';
 import RecordSections, { type RecordGroup, type RecordSpec } from '../components/RecordSections';
 import { WORK_FORMATS, audienceLabel, contentName, formName, formatLabel, hasPages, isReadable } from '../workFormats';
 import { boardPath, printPath, readerPath, type UniverseSection, universeSectionPath } from '../paths';
+import PublishControl from '../components/PublishControl';
 
 /**
  * Where everything is put together.
@@ -677,6 +678,10 @@ function Detail({
           )}
           {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
             <Link className="editorial-link" to={printPath(universeId, parts.length ? parts[0].id : work.id, parts.length ? 'scope=story' : '')}>Print</Link>
+          )}
+          {/* A whole story is published, never one of its parts on its own. */}
+          {!isPart && isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
+            <PublishControl workId={work.id} title={work.title} onSaid={onSaid} />
           )}
         </div>
       </div>

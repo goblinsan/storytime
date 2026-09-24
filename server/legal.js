@@ -90,7 +90,7 @@ function page({ title, version, sections, other }) {
  * uses Google sign-in, and the way in. Google checks that this is public and
  * says what the app does before it will show the app's name at sign-in.
  */
-export function landingHtml() {
+export function landingHtml(published = []) {
   const doors = [
     ['Story worlds', 'Characters, places, peoples, creatures and histories, kept as a canon you can search and build on.'],
     ['Works set in them', 'Novels, stories, picture books and illustrated works, written in chapters, pages and spreads.'],
@@ -119,7 +119,9 @@ export function landingHtml() {
   dt { font-weight: 700; }
   dd { margin: .2rem 0 0; color: var(--muted); }
   h2 { font-size: 1.1rem; margin: 3rem 0 .5rem; }
-  p a { color: var(--accent); }
+  p a, .works a { color: var(--accent); }
+  .works { padding-left: 1.2rem; margin: 0; }
+  .works li { margin: .3rem 0; }
   footer { border-top: 1px solid var(--rule); margin-top: 3rem; padding-top: 1rem; color: var(--muted); font: 14px/1.5 system-ui, sans-serif; }
   footer a { color: inherit; }
 </style>
@@ -133,6 +135,10 @@ export function landingHtml() {
   <dl>
     ${doors.map(([title, text]) => `<div><dt>${escape(title)}</dt><dd>${escape(text)}</dd></div>`).join('\n    ')}
   </dl>
+  ${published.length ? `<h2>Read</h2>
+  <ul class="works">
+    ${published.map((w) => `<li><a href="/read/${encodeURIComponent(w.slug)}">${escape(w.title)}</a></li>`).join('\n    ')}
+  </ul>` : ''}
   <h2>Signing in with Google or GitHub</h2>
   <p>Contesora uses Google or GitHub sign-in only to know who you are. It asks for your email address and your name, uses them to sign you in and to fill in your account, and shares them with no one. Read the <a href="/privacy">privacy policy</a> for everything that is kept.</p>
   <footer><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></footer>

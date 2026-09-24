@@ -134,3 +134,18 @@ address. While sign-up is by invitation, an address may sign in if it is invited
 (the operator's Account page), already has an account, or is `CONTESORA_OPERATOR_EMAIL`.
 Anyone may load the app and the sign-in screen. Data needs a session.
 
+## Published works
+
+Publishing a story (the Publish control on a whole story's work page, owner only on
+the public site) makes a frozen copy of it in `editions` (migration 051,
+`server/editions.js`): its parts in reading order, their words, their pages as
+designed without the author's notes, and the pictures those pages use. Anyone reads
+it at `/read/<slug>`, signed in or not, and published works are listed on the front
+page. Later edits stay private until "Publish the changes" replaces the copy under
+the same address; "Unpublish" makes the address answer 410 and keeps it reserved.
+Kept pictures stay private: a copy's picture addresses are rewritten to
+`/editions/<id>/pictures/<name>`, which serves only the names the copy uses (by a
+signed R2 link for an `<img>`). The reader (`PublicReader.tsx`) draws the copy with
+the editor's own parts: `BookView` for a picture book, the reader's prose and plates
+for any work.
+

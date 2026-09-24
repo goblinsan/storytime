@@ -193,7 +193,8 @@ export function siteIdentity(config) {
     const account = await sessionAccount(req).catch(() => null);
     if (account) req.account = account;
     const aboutData = req.path.startsWith('/api/') || req.path.startsWith('/media-files/');
-    if (account || !aboutData || req.path === '/api/health' || req.path.startsWith('/api/auth/')) return next();
+    if (account || !aboutData || req.path === '/api/health' || req.path.startsWith('/api/auth/')
+      || req.path === '/api/editions' || req.path.startsWith('/api/editions/')) return next();
     return res.status(401).json({ error: 'Sign in to Contesora first.', signInRequired: true });
   };
 }

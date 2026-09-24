@@ -1,5 +1,7 @@
 import { buildEpub } from '../epub.js';
 import { pdfAvailable, printUrlFor, renderPdf } from '../pdf.js';
+import { editionOf, publishStory, withdrawStory } from '../editions.js';
+import { membership } from '../accounts.js';
 import { renderPass } from '../access.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { Router } from 'express';
@@ -411,6 +413,39 @@ router.get('/surface/:id/pdf', async (req, res) => {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${name}.pdf"`);
   return res.send(bytes);
+});
+
+/**
+ * Publishing: a frozen copy of the story this work belongs to, readable by
+ * anyone at /read/<slug> (server/editions.js). On the public site only the
+ * universe's owner may publish or withdraw it.
+ */
+async function mayPublish(req, res) {
+  if (!req.account) return true;
+  const work = await db.get('SELECT project_id AS "projectId" FROM derivative_works WHERE id = ?', req.params.id);
+  if (work && (await membership(req.account.id, work.projectId)) === 'owner') return true;
+  res.status(403).json({ error: 'Only the owner of this universe can publish its works.' });
+  return false;
+}
+
+router.get('/:id/edition', async (req, res) => {
+  const edition = await editionOf(req.params.id);
+  if (!edition) return res.status(404).json({ error: 'Work not found' });
+  return res.json(edition);
+});
+
+router.post('/:id/edition', async (req, res) => {
+  if (!(await mayPublish(req, res))) return undefined;
+  const edition = await publishStory(req.params.id, req.account?.id ?? null);
+  if (!edition) return res.status(404).json({ error: 'Work not found' });
+  return res.status(201).json(edition);
+});
+
+router.delete('/:id/edition', async (req, res) => {
+  if (!(await mayPublish(req, res))) return undefined;
+  const edition = await withdrawStory(req.params.id);
+  if (!edition) return res.status(404).json({ error: 'Work not found' });
+  return res.json(edition);
 });
 
 router.get('/surface/:id/pages', async (req, res) => {
