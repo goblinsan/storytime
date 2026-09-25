@@ -1,0 +1,135 @@
+# The agent runner: Contesora Desk
+
+Status: design, September 2026. Adapts phase 2.5 of
+[opening-contesora.md](opening-contesora.md) to how the site is actually hosted
+(Express on the gateway, not Cloudflare Workers). Phases end at tests, not dates.
+
+## What it is
+
+A menu-bar app on an author's own computer. It pairs with their contesora.com
+account, waits for the agent work they ask for on the site, runs their own agent
+(Claude Code, Codex or Antigravity) on it, and sends the answer back. The site
+never starts an agent for anyone and never holds anyone's AI credentials; there
+is never an open port on the author's computer.
+
+## Decisions (operator, 2026-09-24)
+
+- **A menu-bar desktop app** (Contesora Desk), macOS first, Windows after.
+- **Agents:** Claude Code, Codex and Antigravity (`agy -p`), through supported
+  adapters only.
+- **Scope of the first release:** queued requests (all the fill-in and describe
+  kinds) and Collaborate (ask, propose records, propose changes), which today
+  answer 503 on contesora.com.
+- **The operator moves to the runner too, with a working fallback.** Today's
+  workstation sweep keeps answering the operator's universes whenever the
+  operator's runner is not connected, and stays until the runner has parity.
+
+## How the server uses it
+
+Every agent call on the server goes through `runAgent(prompt)`
+(`server/canonAgent.js`): all request kinds in `server/routes/generatedDrafts.js`
+and Collaborate in `server/routes/collaborate.js`. The runner plugs in there:
+
+- **A remote agent.** For work routed to a runner, `runAgent` does not spawn a
+  process. It opens a *job* for the requesting account, keeps the prompt in the
+  server's memory only, notifies that account's waiting runner, and resolves when
+  the runner answers. Prompt building and answer handling stay exactly as they
+  are, one codebase for every way an agent is reached.
+- **Who answers what** is decided by universe:
+
+  | Universe | Answered by |
+  | --- | --- |
+  | The operator's own (owned, or not yet owned) | The workstation sweep, as today; the operator's runner instead once the operator opts in *and* it is connected (the sweep takes over again whenever it is not) |
+  | Anyone else's | The runner of the account that filed the request, on the public site. Never the operator's agent (fixed 2026-09-24, `sweepCandidates`) |
+
+- **Requests** record who filed them (`generated_drafts.filed_by`). On the public
+  site a relay sweep drives the existing request handlers for requests in
+  non-operator universes, with the remote agent for the filer.
+- **Collaborate is relayed.** On the public site `ask`, `propose-records` and
+  `propose-changes` answer `202` with a pending id, run the same route logic with
+  the remote agent, and the page waits on `GET /api/collaborate/pending/:id`
+  (a long poll under nginx's 60-second and Cloudflare's 100-second limits). The
+  answer lives in memory until collected or expired; it is not stored.
+- **When no runner is connected,** a request waits; a conversation says "Your
+  agent isn't running: open Contesora Desk" after a short wait and then expires,
+  so no page spins forever.
+- **Picture requests** (`*_image_request`, `panel_image_request`) use the
+  operator's image generators and stay with the workstation sweep until Desk can
+  run the author's own image tools.
+
+## The runner protocol, version 1
+
+All over HTTPS to contesora.com, authenticated by a runner token.
+
+- **Pairing (device code).** Desk calls `POST /api/runner/pair` and shows a short
+  code; the author approves it on their Account page while signed in; Desk polls
+  `POST /api/runner/pair/poll` and receives a token. A token belongs to one
+  account and one device, is stored only as a hash, is listed on the Account page
+  and revocable there, and is rejected everywhere but the runner routes.
+- **Waiting.** `GET /api/runner/wait` holds for up to 50 seconds and returns
+  *handles*: job id, kind, universe, a label. Never a prompt. Waiting runners cost
+  no database queries: the server keeps waiters in memory and wakes them when a
+  job opens. On connecting, a runner receives every open handle for its account.
+- **Claiming.** `POST /api/runner/jobs/:id/claim` returns the prompt, the output
+  limits, whether the job is *trusted* (below), a claim generation and a claim
+  secret (stored hashed). The prompt exists outside the server only in this
+  response.
+- **Lease.** The runner renews with `POST .../heartbeat` while its tool works; a
+  lease that lapses frees the job for another claim. The answer
+  (`POST .../answer`) is accepted only with the matching generation and secret,
+  within the lease, while the job is still open. Duplicate delivery is harmless:
+  a handle only leads to a claim, and a claim is fenced.
+- **Failure.** `POST .../fail` with a short reason; the request or conversation
+  says so to the author.
+
+## Desk: the app
+
+Electron, a menu-bar icon and a small window: pairing, which agent answers, which
+universes it answers for (opt-in per universe), what it has answered, start at
+login. Inside, the runner core (the same module the headless test runner uses)
+and one adapter per tool.
+
+**The executable boundary** (from opening-contesora.md item 8), for every job
+that is not trusted:
+
+- the tool is recorded by absolute path and SHA-256 when the author approves it,
+  and a changed binary needs approval again;
+- no shell: an argument vector from a fixed per-tool template; the prompt on
+  standard input, never in the arguments;
+- the tool's own file, shell, web and tool-use features off (Claude Code with
+  tools disallowed, Codex with a read-only sandbox, Antigravity in print mode
+  without approvals);
+- a fresh empty scratch directory per job, deleted afterwards;
+- an allowlisted environment (a fixed PATH, HOME, locale, the tool's own sign-in
+  location); the runner token is never in it;
+- a timeout, an output cap, one process per job.
+
+**Trusted jobs** are the operator's own universes, answered by the operator's own
+runner once the operator opts in: they run with the full toolset the workstation
+agent has today, because the operator's own writing is not someone else's
+instructions. Nothing else is ever trusted, including the operator's requests in
+someone else's shared universe.
+
+## Phases
+
+1. **The protocol on the site.** Pairing and tokens, the Account page's runner
+   list, the job table and in-memory waiters, claim, lease and fenced answer, the
+   remote agent, `filed_by`, the relay sweep for requests. Proven end to end by a
+   headless runner script with a fake agent. *Done when* the tests pass for token
+   scope and revocation, the claim race, lease expiry, fencing, the no-runner
+   state, cross-account isolation (a runner never sees another account's job),
+   and a request filed on the site is answered by that account's runner.
+2. **Collaborate, relayed.** `202` and the pending long poll, the page waiting,
+   the no-runner message. *Done when* ask, propose records and propose changes
+   work on contesora.com through a runner, and the 503 is gone.
+3. **Desk for macOS.** The Electron shell around the runner core; adapters for
+   Claude Code, Codex and Antigravity; the executable boundary and its test
+   suite; pairing UI; per-universe opt-in. *Done when* a friend installs it,
+   pairs, and gets requests and Collaborate answered by their own agent, and the
+   boundary suite passes.
+4. **The operator's move.** The operator's opt-in, trusted jobs, and the
+   automatic fallback to the sweep. A parity checklist: every request kind and
+   Collaborate, answered by the runner as well as by the sweep. *Done when* the
+   checklist passes; the sweep is retired only on the operator's say-so.
+5. **Windows, and signing** with 47 Sunset Studios LLC's Developer ID once the
+   Apple account is an organization.
