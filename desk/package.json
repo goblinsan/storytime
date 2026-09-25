@@ -1,7 +1,7 @@
 {
   "name": "contesora-desk",
   "productName": "Contesora Desk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Your own agent, answering your requests on Contesora.",
   "private": true,
   "type": "module",
@@ -43,10 +43,11 @@
           ]
         }
       ],
-      "identity": null,
+      "identity": "-",
       "extendInfo": {
         "LSUIElement": true
-      }
+      },
+      "hardenedRuntime": false
     },
     "dmg": {
       "title": "Contesora Desk"

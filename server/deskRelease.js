@@ -4,12 +4,13 @@ import { r2Enabled, r2Has, r2SignedUrl } from './r2.js';
 /**
  * Where Contesora Desk is downloaded from: the current release in the R2
  * bucket, handed out as a short-lived signed link to a signed-in author
- * (docs/agent-runner.md). Uploaded by desk/scripts/publish.mjs; bump the
- * version here when a new one is published.
+ * (docs/agent-runner.md). Uploaded by desk/scripts/publish.mjs. A published
+ * version is never replaced (the bucket's writes do not overwrite): a new build
+ * is a new version, here and in desk/package.json.
  */
 export const DESK_RELEASE = {
-  version: '0.1.0',
-  key: 'downloads/contesora-desk/Contesora-Desk-0.1.0-arm64.dmg',
+  version: '0.1.1',
+  key: 'downloads/contesora-desk/Contesora-Desk-0.1.1-arm64.dmg',
   platform: 'macOS 13 or later, Apple silicon',
 };
 

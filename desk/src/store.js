@@ -43,17 +43,28 @@ export async function update(patch) {
   return state;
 }
 
+/**
+ * The smoke runs (CONTESORA_DESK_SMOKE=1) keep their throwaway token in memory:
+ * asking the Keychain would add an item to the login keychain of whoever is
+ * using the Mac, and a rebuilt app, signed afresh, would put a permission
+ * dialog on their screen.
+ */
+const SMOKE = process.env.CONTESORA_DESK_SMOKE === '1';
+let smokeToken = null;
+
 export function canKeepSecrets() {
-  return safeStorage.isEncryptionAvailable();
+  return SMOKE || safeStorage.isEncryptionAvailable();
 }
 
 export async function saveToken(token) {
+  if (SMOKE) { smokeToken = token; return update({ token: 'in-memory' }); }
   if (!canKeepSecrets()) throw new Error('This Mac cannot encrypt the connection for Contesora Desk to keep, so it will not store it.');
   return update({ token: safeStorage.encryptString(token).toString('base64') });
 }
 
 export function readToken() {
   if (!state.token) return null;
+  if (SMOKE) return smokeToken;
   try {
     return safeStorage.decryptString(Buffer.from(state.token, 'base64'));
   } catch {

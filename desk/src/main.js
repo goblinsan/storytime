@@ -37,7 +37,11 @@ const lastNotice = new Map();
 const SMOKE = process.env.CONTESORA_DESK_SMOKE === '1';
 const toolPaths = () => (SMOKE && process.env.CONTESORA_DESK_TOOL_PATHS
   ? process.env.CONTESORA_DESK_TOOL_PATHS.split(':') : undefined);
-if (SMOKE) app.setPath('userData', path.join(os.tmpdir(), `contesora-desk-smoke-${process.pid}`));
+if (SMOKE) {
+  app.setPath('userData', path.join(os.tmpdir(), `contesora-desk-smoke-${process.pid}`));
+  // Chromium keeps its own key in the same Keychain item; a smoke run must not touch the real Keychain at all.
+  app.commandLine.appendSwitch('use-mock-keychain');
+}
 
 if (!SMOKE && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => showWindow());
@@ -463,7 +467,7 @@ async function smoke() {
   if (page.node) failures.push('the page can reach Node');
   if (!page.connectShown) failures.push('the connect step is not shown on first run');
   const agents = await agentStates();
-  console.log(JSON.stringify({ page, agents: agents.map((a) => `${a.label}: ${a.state}`), canKeepSecrets: store.canKeepSecrets(), failures }, null, 2));
+  console.log(JSON.stringify({ page, agents: agents.map((a) => `${a.label}: ${a.state}`), failures }, null, 2));
   quitting = true;
   app.exit(failures.length ? 1 : 0);
 }

@@ -36,7 +36,11 @@ app, set `CONTESORA_DESK_BINARY` to `dist/mac-arm64/Contesora Desk.app/Contents/
 ## Releasing
 
 1. Bump `version` in `package.json` and `DESK_RELEASE` in `server/deskRelease.js`.
-2. `npm run dist`, then `npm run e2e` against the built app.
+2. `npm run dist`, then `npm run e2e` against the built app, and
+   `codesign --verify --deep --strict "dist/mac-arm64/Contesora Desk.app"`. The build
+   is signed ad hoc (`identity: "-"`, no hardened runtime): with a broken signature a
+   downloaded copy is reported as damaged, with no way to open it, where an ad-hoc
+   one only needs Open Anyway.
 3. Copy the `.dmg` to the gateway and, from the deployed contesora checkout with
    its environment loaded, `node desk/scripts/publish.mjs <file>`.
 
