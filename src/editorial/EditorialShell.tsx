@@ -6,6 +6,7 @@ import Sidebar from './Sidebar';
 import ConsentGate from './components/ConsentGate';
 import AccountDeleted from './components/AccountDeleted';
 import SignIn from './components/SignIn';
+import AgentWaiting from './components/AgentWaiting';
 import { ErrorState, LoadingState } from './components/StateViews';
 import { PUBLIC_BUILD, useAccount } from './account';
 import { editorialApi } from './api';
@@ -212,7 +213,12 @@ export default function EditorialShell() {
               ? <LoadingState label="Signing you in…" />
               : awaitingConsent && signedIn
                 ? <ConsentGate account={signedIn} onAccepted={account.refresh} />
-                : <Outlet />}
+                : (
+                  <>
+                    {signedIn?.signIn === 'site' && <AgentWaiting />}
+                    <Outlet />
+                  </>
+                )}
         </main>
       </div>
     </div>

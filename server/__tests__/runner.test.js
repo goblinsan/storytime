@@ -199,6 +199,9 @@ describe('answering', () => {
     await new Promise((r) => setTimeout(r, 600));
     expect(await db.get('SELECT 1 AS open FROM runner_jobs WHERE request_id = ?', filed.body.id)).toBeNull();
     expect(runnerModule.runnerOnline(later.id)).toBe(false);
+    // The page is told why nothing is happening.
+    expect((await api('/api/account/runners/status', { headers: as('later@example.com') })).body).toEqual({ connected: 0, online: false, waiting: 1 });
+    expect((await api('/api/account/runners/status', { headers: as('stranger@example.com') })).body.waiting).toBe(0);
 
     const tokenValue = await pairAs('later@example.com');
     const runner = core.createRunner({ site, token: tokenValue, waitMs: 1000, agent: async () => JSON.stringify({ motivation: 'to be on time' }) });
@@ -209,6 +212,7 @@ describe('answering', () => {
         return r.body.payload?.proposed ? r.body : null;
       });
       expect(read.payload.proposed).toEqual({ motivation: 'to be on time' });
+      expect((await api('/api/account/runners/status', { headers: as('later@example.com') })).body).toMatchObject({ connected: 1, online: true, waiting: 0 });
     } finally {
       runner.stop();
     }

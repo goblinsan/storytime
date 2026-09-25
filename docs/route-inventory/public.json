@@ -32,6 +32,7 @@
     "GET /api/account",
     "GET /api/account/invites",
     "GET /api/account/runners",
+    "GET /api/account/runners/status",
     "GET /api/arcs",
     "GET /api/arcs/:id",
     "GET /api/auth/apple/start",

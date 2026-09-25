@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { CANON_REQUEST, agentEnabled, extractJson, runAgent } from '../canonAgent.js';
+import { isPublic } from '../profile.js';
 import { PLACE_CANON_REQUEST, PLACE_FIELD_NOTES } from '../placeCanonAgent.js';
 import { EVENT_CANON_REQUEST, EVENT_FIELD_NOTES } from '../eventAgent.js';
 import { SOCIETY_CANON_REQUEST, SOCIETY_FIELD_NOTES } from '../societyAgent.js';
@@ -35,6 +36,11 @@ async function directionOf(projectId) {
 
 const turnsOf = (thread) => (Array.isArray(thread) ? thread.filter((t) => t && typeof t.text === 'string') : []);
 
+// On the public site Collaborate needs the author's own agent, which it cannot reach yet (docs/agent-runner.md, phase 2).
+const NOBODY_TO_ASK = () => (isPublic()
+  ? 'Collaborate talks with your own agent, and cannot reach it here yet. Requests you file are answered by your agent once it is connected on your Account page.'
+  : 'The agent is turned off, so there is nobody to ask.');
+
 router.post('/ask', async (req, res) => {
   const { kind, id, fields = [], thread = [], question } = req.body ?? {};
   if (typeof question !== 'string' || !question.trim()) {
@@ -43,7 +49,7 @@ router.post('/ask', async (req, res) => {
   const record = await describeRecord(kind, id);
   if (!record) return res.status(404).json({ error: 'There is no such record to talk about.' });
   if (!agentEnabled()) {
-    return res.status(503).json({ error: 'The agent is turned off, so there is nobody to ask.' });
+    return res.status(503).json({ error: NOBODY_TO_ASK() });
   }
 
   const universe = await db.get(
@@ -84,7 +90,7 @@ router.post('/propose-records', async (req, res) => {
   const { kind, id, thread = [], request: now = '' } = req.body ?? {};
   const record = await describeRecord(kind, id);
   if (!record) return res.status(404).json({ error: 'There is no such record to talk about.' });
-  if (!agentEnabled()) return res.status(503).json({ error: 'The agent is turned off, so there is nobody to ask.' });
+  if (!agentEnabled()) return res.status(503).json({ error: NOBODY_TO_ASK() });
 
   // An act only belongs to an arc, and a part to a work: they are offered
   // when the conversation is about one.
@@ -241,7 +247,7 @@ router.post('/propose-changes', async (req, res) => {
   if (kind !== 'work' && kind !== 'arc') return res.status(400).json({ error: 'Changes are planned for a work or an arc.' });
   const record = await describeRecord(kind, id);
   if (!record) return res.status(404).json({ error: 'There is no such record to talk about.' });
-  if (!agentEnabled()) return res.status(503).json({ error: 'The agent is turned off, so there is nobody to ask.' });
+  if (!agentEnabled()) return res.status(503).json({ error: NOBODY_TO_ASK() });
 
   const parts = kind === 'work'
     ? await db.all(`

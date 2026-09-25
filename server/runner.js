@@ -345,6 +345,14 @@ export function accountRunnersRouter() {
       FROM runner_devices WHERE account_id = ? AND revoked_at IS NULL ORDER BY created_at
     `, req.account.id));
   });
+  // Whether this account's requests have an agent to answer them: the page says so when they do not.
+  router.get('/status', async (req, res) => {
+    const { waitingForRunner } = await import('./routes/generatedDrafts.js');
+    const { connected } = await db.get(
+      'SELECT count(*)::int AS connected FROM runner_devices WHERE account_id = ? AND revoked_at IS NULL', req.account.id,
+    );
+    res.json({ connected, online: runnerOnline(req.account.id), waiting: await waitingForRunner(req.account.id) });
+  });
   router.post('/approve', async (req, res) => {
     const code = String(req.body?.userCode ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(.{4})(.{4})$/, '$1-$2');
     const approved = await db.get(`

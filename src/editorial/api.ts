@@ -27,6 +27,9 @@ export class EditorialApiError extends Error {
   }
 }
 
+/** Fired when a request for the agent has been filed, so the page can say whether anything will answer it. */
+export const REQUEST_FILED = 'editorial:request-filed';
+
 async function request<T>(
   method: string,
   path: string,
@@ -48,6 +51,10 @@ async function request<T>(
       if (typeof error.error === 'string') throw new Error(error.error);
     }
     throw new EditorialApiError(response.status, method, path);
+  }
+
+  if (method === 'POST' && path === '/generated-drafts') {
+    try { window.dispatchEvent(new CustomEvent(REQUEST_FILED)); } catch { /* no window */ }
   }
 
   const text = await response.text();
@@ -783,6 +790,13 @@ export interface SignInProviders {
   signup: 'invite' | 'open';
 }
 
+/** Whether an account's requests have an agent to answer them. */
+export interface RunnerStatus {
+  connected: number;
+  online: boolean;
+  waiting: number;
+}
+
 /** A computer whose own agent answers this account's requests (docs/agent-runner.md). */
 export interface Runner {
   id: string;
@@ -883,6 +897,10 @@ export const editorialApi = {
 
   signOut(signal?: AbortSignal): Promise<{ signedOut: boolean }> {
     return request('POST', '/auth/signout', { signal });
+  },
+
+  runnerStatus(signal?: AbortSignal): Promise<RunnerStatus> {
+    return request('GET', '/account/runners/status', { signal });
   },
 
   listRunners(signal?: AbortSignal): Promise<Runner[]> {

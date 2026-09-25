@@ -2363,6 +2363,12 @@ async function relayRow(row) {
   return true;
 }
 
+/** How many requests an account made wait for its own runner, with nothing else to answer them. */
+export async function waitingForRunner(accountId) {
+  const rows = await relayCandidates({ accountId, limit: 100 });
+  return rows.filter((row) => !NOT_RELAYED.test(row.artifact_type)).length;
+}
+
 export async function relayRequest(id) {
   const [row] = (await relayCandidates({ limit: 200 })).filter((r) => r.id === id);
   return row ? relayRow(row) : false;

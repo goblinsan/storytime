@@ -6562,3 +6562,18 @@
   .panel-prompt { padding: var(--editorial-space-4); }
   .panel-prompt__settings { grid-template-columns: 1fr 1fr; }
 }
+
+/* A request with nothing to answer it: says so above the page, once. */
+.editorial-app .editorial-agent-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--editorial-space-2, 0.5rem) var(--editorial-space-4, 1rem);
+  margin: 0 0 var(--editorial-space-4, 1rem);
+  padding: var(--editorial-space-3, 0.75rem) var(--editorial-space-4, 1rem);
+  border: 1px solid var(--editorial-border-subtle, #e5e3dd);
+  border-radius: var(--editorial-radius-md, 6px);
+  background: var(--editorial-accent-secondary-subtle, #ffedd5);
+  color: var(--editorial-accent-secondary-text, #7c2d12);
+}
