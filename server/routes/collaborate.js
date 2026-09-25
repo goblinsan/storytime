@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { CANON_REQUEST, agentEnabled, extractJson, runAgent } from '../canonAgent.js';
-import { isPublic } from '../profile.js';
+import { relayed } from '../conversationRelay.js';
 import { PLACE_CANON_REQUEST, PLACE_FIELD_NOTES } from '../placeCanonAgent.js';
 import { EVENT_CANON_REQUEST, EVENT_FIELD_NOTES } from '../eventAgent.js';
 import { SOCIETY_CANON_REQUEST, SOCIETY_FIELD_NOTES } from '../societyAgent.js';
@@ -36,12 +36,9 @@ async function directionOf(projectId) {
 
 const turnsOf = (thread) => (Array.isArray(thread) ? thread.filter((t) => t && typeof t.text === 'string') : []);
 
-// On the public site Collaborate needs the author's own agent, which it cannot reach yet (docs/agent-runner.md, phase 2).
-const NOBODY_TO_ASK = () => (isPublic()
-  ? 'Collaborate talks with your own agent, and cannot reach it here yet. Requests you file are answered by your agent once it is connected on your Account page.'
-  : 'The agent is turned off, so there is nobody to ask.');
+const NOBODY_TO_ASK = () => 'The agent is turned off, so there is nobody to ask.';
 
-router.post('/ask', async (req, res) => {
+router.post('/ask', relayed('ask', async (req, res) => {
   const { kind, id, fields = [], thread = [], question } = req.body ?? {};
   if (typeof question !== 'string' || !question.trim()) {
     return res.status(400).json({ error: 'Ask something first.' });
@@ -78,7 +75,7 @@ router.post('/ask', async (req, res) => {
     console.warn(`collaborate ask: ${error.message}`);
     return res.status(502).json({ error: error.message });
   }
-});
+}));
 
 const BASE_KINDS = ['character', 'place', 'event', 'society', 'creature', 'technology', 'arc', 'work'];
 
@@ -86,7 +83,7 @@ const BASE_KINDS = ['character', 'place', 'event', 'society', 'creature', 'techn
  * Records to make, proposed from a conversation. Nothing is made: the author
  * chooses which, and each is made the way its own surface makes one.
  */
-router.post('/propose-records', async (req, res) => {
+router.post('/propose-records', relayed('propose-records', async (req, res) => {
   const { kind, id, thread = [], request: now = '' } = req.body ?? {};
   const record = await describeRecord(kind, id);
   if (!record) return res.status(404).json({ error: 'There is no such record to talk about.' });
@@ -158,7 +155,7 @@ router.post('/propose-records', async (req, res) => {
     });
   }
   return res.json({ projectId: record.projectId, records, dropped });
-});
+}));
 
 /**
  * Newly made records, written: the usual request for each field, carrying
@@ -206,7 +203,7 @@ router.post('/write', async (req, res) => {
     // One request per field, as each surface asks: several fields in one
     // answer come back as one.
     for (const field of plan.fields) {
-      if (await fileRequest({ projectId: row.projectId, artifactType: plan.type, payload: { ...record, fields: [field], brief } })) filed += 1;
+      if (await fileRequest({ projectId: row.projectId, artifactType: plan.type, payload: { ...record, fields: [field], brief }, filedBy: req.account?.id ?? null })) filed += 1;
     }
   }
   // Their ties, once every record in the batch exists: a tie to another new
@@ -220,7 +217,11 @@ router.post('/write', async (req, res) => {
     const self = await db.get(`SELECT project_id AS "projectId" FROM ${r.kind === 'society' ? 'factions' : 'characters'} WHERE id = ?`, r.id);
     if (!self) continue;
     for (const t of r.ties.slice(0, 5)) {
-      const other = t.toId ? { id: t.toId, type: t.toType === 'faction' ? 'faction' : 'character' }
+      // A tie reaches only a person or group in the same universe: an id from anywhere else is dropped.
+      const named = t.toId ? await db.get(
+        `SELECT id FROM ${t.toType === 'faction' ? 'factions' : 'characters'} WHERE id = ? AND project_id = ?`, t.toId, self.projectId,
+      ) : null;
+      const other = t.toId ? (named ? { id: t.toId, type: t.toType === 'faction' ? 'faction' : 'character' } : null)
         : madeByName.get(String(t.toName ?? '').toLowerCase());
       if (!other || other.id === r.id || typeof t.kind !== 'string') continue;
       const now = new Date().toISOString();
@@ -242,7 +243,7 @@ router.post('/write', async (req, res) => {
  * carrying its own instruction and the conversation. Revising a written
  * part's prose is asked for as a revision, which the work agent allows.
  */
-router.post('/propose-changes', async (req, res) => {
+router.post('/propose-changes', relayed('propose-changes', async (req, res) => {
   const { kind, id, thread = [], request: now = '' } = req.body ?? {};
   if (kind !== 'work' && kind !== 'arc') return res.status(400).json({ error: 'Changes are planned for a work or an arc.' });
   const record = await describeRecord(kind, id);
@@ -292,7 +293,9 @@ router.post('/propose-changes', async (req, res) => {
       const payload = kind === 'work'
         ? { workId: target.id, fields: [field], brief, ...(field === 'content' ? { revise: true } : {}) }
         : { arcId: id, ...(change.number === 0 ? {} : { actId: target.id }), fields: [field], brief };
-      const created = await fileRequest({ projectId: record.projectId, artifactType: kind === 'work' ? WORK_CANON_REQUEST : ARC_CANON_REQUEST, payload });
+      const created = await fileRequest({
+        projectId: record.projectId, artifactType: kind === 'work' ? WORK_CANON_REQUEST : ARC_CANON_REQUEST, payload, filedBy: req.account?.id ?? null,
+      });
       if (created) {
         filed.push(field);
         requests.push(created.id);
@@ -303,7 +306,7 @@ router.post('/propose-changes', async (req, res) => {
     if (filed.length) asked.push({ id: target.id, number: change.number, title: target.title, fields: filed, instruction: change.instruction, requests });
   }
   return res.json({ projectId: record.projectId, asked });
-});
+}));
 
 function said(v) { return String(v ?? '').replace(/\s+/g, ' ').trim(); }
 

@@ -109,7 +109,7 @@ export async function remoteAgent(prompt, route) {
       if (row?.status !== 'open') return;
       await finish(id, 'expired', 'no runner claimed it');
       settle(id, 'reject', new Error("Your agent isn't running: open Contesora Desk, and ask again."));
-    }, timing.claimWindowMs);
+    }, route.claimWindowMs ?? timing.claimWindowMs);
     const overall = setTimeout(async () => {
       await finish(id, 'expired', 'took too long');
       settle(id, 'reject', new Error('Your agent took too long to answer.'));

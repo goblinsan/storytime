@@ -37,6 +37,7 @@ import accountRouter, { requireConsent } from './routes/account.js';
 import { landingHtml, legalRouter } from './legal.js';
 import { editionPictures, editionsApi } from './editions.js';
 import { accountRunnersRouter, runnerRouter } from './runner.js';
+import { conversationPendingRouter } from './conversationRelay.js';
 import db from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -125,6 +126,8 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
     // The agent runner (docs/agent-runner.md): its own token, its own routes;
     // and, signed in, the author's list of paired runners.
     if (isPublic) app.use(`${prefix}/runner`, runnerRouter());
+    // A Collaborate answer from the asker's runner, collected by the page that asked.
+    if (isPublic) app.use(`${prefix}/collaborate/pending`, conversationPendingRouter());
     if (isPublic) app.use(`${prefix}/account/runners`, accountRunnersRouter());
     if (isPublic) app.use(`${prefix}/account`, accountRouter);
     // Signing in, out and the ways to do it. Under Access these answer that

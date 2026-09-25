@@ -78,6 +78,16 @@ const PARAMS = {
   import: { id: 'assets' },
 };
 
+/**
+ * Routers whose requests name their records in the body, as a kind and an id:
+ * Collaborate talks about one record, and writes several newly made ones.
+ */
+const BODY_RECORDS = {
+  collaborate: (body) => (Array.isArray(body?.records) ? body.records : [body])
+    .filter((r) => r && r.id !== undefined && r.id !== null)
+    .map((r) => ({ kind: r.kind === 'part' ? 'work' : r.kind, id: r.id })),
+};
+
 /** Routes about the account, not a universe: answered with no universe named. */
 const ABOUT_THE_ACCOUNT = new Set([
   'stories GET /',
@@ -121,6 +131,13 @@ export async function universesNamed(name, matched, req) {
     const table = typeof spec[param] === 'function' ? spec[param](matched.params, req.path) : spec[param];
     if (!table) continue;
     const universe = await universeOf(table, value);
+    if (!universe) return null;
+    named.add(universe);
+  }
+  for (const { kind, id } of BODY_RECORDS[name]?.(req.body) ?? []) {
+    const table = recordTable(kind);
+    if (!table) return null;
+    const universe = await universeOf(table, id);
     if (!universe) return null;
     named.add(universe);
   }

@@ -67,6 +67,22 @@ async function request<T>(
   }
 }
 
+/**
+ * A Collaborate call. On the public site the asker's own agent answers it,
+ * which can take longer than a request may stay open, so the server says
+ * `{ pending }` and the answer is collected, as often as it takes, from
+ * /collaborate/pending/:id. On the operator's instance the answer comes back
+ * at once and this is a plain POST.
+ */
+async function collaborate<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  let answer = await request<unknown>('POST', path, { signal, body, details: true });
+  while (answer && typeof answer === 'object' && typeof (answer as { pending?: unknown }).pending === 'string') {
+    const id = (answer as { pending: string }).pending;
+    answer = await request<unknown>('GET', `/collaborate/pending/${encodeURIComponent(id)}`, { signal, details: true });
+  }
+  return answer as T;
+}
+
 export type CanonRow = Record<string, unknown> & { id?: string; name?: string; title?: string };
 
 /** The artifact type a request for canon is stored under. */
@@ -2045,7 +2061,7 @@ export const editorialApi = {
     about: { kind: string; id: string; fields?: string[]; thread: CollaborateTurn[]; question: string },
     signal?: AbortSignal,
   ): Promise<{ answer: string }> {
-    return request('POST', '/collaborate/ask', { signal, body: about, details: true }) as Promise<{ answer: string }>;
+    return collaborate<{ answer: string }>('/collaborate/ask', about, signal);
   },
 
   /**
@@ -2056,8 +2072,7 @@ export const editorialApi = {
     about: { kind: string; id: string; thread: CollaborateTurn[]; request?: string },
     signal?: AbortSignal,
   ): Promise<{ projectId: string; asked: PlannedChange[] }> {
-    return request('POST', '/collaborate/propose-changes', { signal, body: about, details: true }) as Promise<
-      { projectId: string; asked: PlannedChange[] }>;
+    return collaborate<{ projectId: string; asked: PlannedChange[] }>('/collaborate/propose-changes', about, signal);
   },
 
   /** Records the agent would make from a conversation. Nothing is made by asking. */
@@ -2065,8 +2080,9 @@ export const editorialApi = {
     about: { kind: string; id: string; thread: CollaborateTurn[]; request?: string },
     signal?: AbortSignal,
   ): Promise<{ projectId: string; records: OfferedRecord[]; dropped?: Array<{ name: string; why: string }> }> {
-    return request('POST', '/collaborate/propose-records', { signal, body: about, details: true }) as Promise<
-      { projectId: string; records: OfferedRecord[]; dropped?: Array<{ name: string; why: string }> }>;
+    return collaborate<{ projectId: string; records: OfferedRecord[]; dropped?: Array<{ name: string; why: string }> }>(
+      '/collaborate/propose-records', about, signal,
+    );
   },
 
   /** Ask for newly made records to be written, carrying the conversation they came from. */

@@ -6,7 +6,7 @@ import { proseParagraphs, readPages } from '../workPages.js';
 import { panelImageContext, resolvePanelImageSettings, validatePanelImageSettings } from '../panelImageAgent.js';
 import { env } from '../env.js';
 import { isPublic } from '../profile.js';
-import { withRunner } from '../agentRoute.js';
+import { agentRoute, withRunner } from '../agentRoute.js';
 import { onRunnerArrives, runnerOnline } from '../runner.js';
 import {
   CANON_REQUEST, agentEnabled, agentModel, buildPrompt, checkAnswer, extractJson, runAgent,
@@ -2004,8 +2004,12 @@ async function answerIfClaimed(draft) {
 }
 
 function announce(draft) {
-  void answerIfClaimed(draft);
-  if (isPublic()) void relayRequest(draft.id);
+  // Filed from inside a relayed conversation, a request is its own job, with
+  // its own route: it does not answer under the conversation's.
+  agentRoute.exit(() => {
+    void answerIfClaimed(draft);
+    if (isPublic()) void relayRequest(draft.id);
+  });
   const url = env('CANON_REQUEST_WEBHOOK');
   if (!url) return;
   const body = JSON.stringify({ event: 'draft.created', draft });
@@ -2026,7 +2030,7 @@ const fingerprintOf = (artifactType, payload) => createHash('sha256')
  * uses this to ask for the records that mention it to be tidied. Returns the
  * request, or null when the same request is already open.
  */
-export async function fileRequest({ projectId, artifactType, payload }) {
+export async function fileRequest({ projectId, artifactType, payload, filedBy = null }) {
   const fingerprint = fingerprintOf(artifactType, payload);
   const duplicate = await db.get(
     `SELECT id FROM generated_drafts
@@ -2038,9 +2042,9 @@ export async function fileRequest({ projectId, artifactType, payload }) {
   await db.run(`
     INSERT INTO generated_drafts
       (id, project_id, artifact_type, payload, status, model_provider, model_name,
-       dashboard_task_id, prompt_fingerprint)
-    VALUES (?, ?, ?, ?, 'generated', '', '', '', ?)
-  `, id, projectId, artifactType, JSON.stringify(payload ?? {}), fingerprint);
+       dashboard_task_id, prompt_fingerprint, filed_by)
+    VALUES (?, ?, ?, ?, 'generated', '', '', '', ?, ?)
+  `, id, projectId, artifactType, JSON.stringify(payload ?? {}), fingerprint, filedBy);
   const created = toArtifact(await db.get('SELECT * FROM generated_drafts WHERE id = ?', id));
   announce(created);
   return created;

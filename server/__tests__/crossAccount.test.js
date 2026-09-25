@@ -170,8 +170,9 @@ function fill(line) {
 
 // The account and sign-in routes are about the caller, and published works are public by
 // design; each has its own tests.
-// Runner routes take a device token, not a session; runner.test.js holds their isolation.
-const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth|editions|runner)(\/|$)/.test(line));
+// Runner routes take a device token, not a session, and a pending Collaborate answer belongs to
+// whoever asked: runner.test.js holds the isolation of both.
+const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth|editions|runner|collaborate\/pending)(\/|$)/.test(line));
 
 async function call(who, line) {
   const { method, url } = fill(line);

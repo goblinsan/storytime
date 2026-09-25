@@ -80,7 +80,7 @@ describe('the deployment profile', () => {
     ];
     // And the author's own agent, reached through their runner (docs/agent-runner.md).
     const runnerRoutes = [
-      'GET /api/runner/wait', 'POST /api/runner/hello', 'POST /api/runner/jobs/:id/answer',
+      'GET /api/collaborate/pending/:id', 'GET /api/runner/wait', 'POST /api/runner/hello', 'POST /api/runner/jobs/:id/answer',
       'POST /api/runner/jobs/:id/claim', 'POST /api/runner/jobs/:id/fail', 'POST /api/runner/jobs/:id/heartbeat',
       'POST /api/runner/pair', 'POST /api/runner/pair/poll', 'USE /api/runner',
     ];

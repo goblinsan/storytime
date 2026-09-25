@@ -59,9 +59,18 @@ export const CLAUDE_LOCKED = [
   '--output-format', 'text',
 ];
 
+/**
+ * An answer with every email address taken out. Claude Code keeps the address
+ * it is signed in with in its own context, where no flag removes it, and on a
+ * shared universe other people read what comes back. Nothing a story needs
+ * is an email address, so none leaves this computer.
+ */
+export const EMAIL = /[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}/gi;
+export const withoutEmails = (text) => String(text).replace(EMAIL, '(an email address)');
+
 export function claudeAgent({ bin = 'claude', model, timeoutMs, spawnImpl } = {}) {
   const args = [...CLAUDE_LOCKED, ...(model ? ['--model', model] : [])];
-  return (job) => runLocked(bin, args, job.prompt, { timeoutMs, spawnImpl });
+  return async (job) => withoutEmails(await runLocked(bin, args, job.prompt, { timeoutMs, spawnImpl }));
 }
 
 export const AGENTS = {

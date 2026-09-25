@@ -50,9 +50,19 @@ and Collaborate in `server/routes/collaborate.js`. The runner plugs in there:
   the remote agent, and the page waits on `GET /api/collaborate/pending/:id`
   (a long poll under nginx's 60-second and Cloudflare's 100-second limits). The
   answer lives in memory until collected or expired; it is not stored.
-- **When no runner is connected,** a request waits; a conversation says "Your
-  agent isn't running: open Contesora Desk" after a short wait and then expires,
-  so no page spins forever.
+  Built (phase 2) as `relayed()` in `server/conversationRelay.js` around the three
+  routes: the route runs unchanged inside the asker's runner route, its response
+  is kept in memory for ten minutes, and `GET /api/collaborate/pending/:id` holds
+  45 seconds at a time and answers only the account that asked. Requests a
+  conversation files record the asker in `filed_by` and leave the conversation's
+  route (`agentRoute.exit`), so each is its own job. On the public site the
+  membership check reads Collaborate's records from the body (`BODY_RECORDS` in
+  `server/scope.js`), and a tie made by `write` reaches only a person or group in
+  the same universe.
+- **When no runner is connected,** a request waits, and the page says so (the
+  notice from `GET /api/account/runners/status`); a conversation is refused at
+  once with `503 { agent: 'not-running' }`, and one whose runner goes away is
+  refused after a minute unclaimed, so no page spins forever.
 - **Picture requests** (`*_image_request`, `panel_image_request`) use the
   operator's image generators and stay with the workstation sweep until Desk can
   run the author's own image tools.
@@ -126,11 +136,10 @@ token lives in `~/.contesora/runner.json` (mode 600) and is never printed. The
 Claude Code adapter (`runner/agents.js`) runs `claude -p --safe-mode --restricted
 --tools "" --strict-mcp-config --no-session-persistence` in a fresh scratch
 directory with the prompt on stdin. Checked by asking it on 2026-09-24: it sees no
-CLAUDE.md, memory, skills or hooks. **One known gap:** Claude Code still puts the
-signed-in Claude account's email in its own context, so a prompt written to
-extract it could get it into an answer. In phase 1 an answer only ever lands in
-the runner owner's own universe. Close it before Collaborate relays across
-members (phase 2), or before Desk's allowlisted environment (phase 3) lands.
+CLAUDE.md, memory, skills or hooks. Claude Code does still carry the signed-in
+Claude account's email in its own context, and no flag removes it, so the runner
+takes every email address out of an answer before it leaves the computer
+(`withoutEmails`): on a shared universe other members read what comes back.
 
 Sign-in always returns to the front page, so a pairing link opened while signed
 out keeps its code in the browser (`src/editorial/pairing.ts`, 10 minutes, the

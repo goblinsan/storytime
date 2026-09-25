@@ -50,6 +50,7 @@
     "GET /api/characters/:id",
     "GET /api/characters/family-tree",
     "GET /api/characters/shared",
+    "GET /api/collaborate/pending/:id",
     "GET /api/derivatives",
     "GET /api/derivatives/:id",
     "GET /api/derivatives/:id/cast",

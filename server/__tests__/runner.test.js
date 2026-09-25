@@ -52,7 +52,7 @@ beforeAll(async () => {
   core = await import('../../runner/core.js');
   runnerModule.configureRunner({ claimWindowMs: 1500, jobMaxMs: 15_000 });
   const { NOTICE } = await import('../privacy.js');
-  for (const email of ['friend@example.com', 'stranger@example.com', 'later@example.com']) {
+  for (const email of ['friend@example.com', 'stranger@example.com', 'later@example.com', 'quiet@example.com']) {
     const a = await accounts.ensureAccount(email);
     await db.run('INSERT INTO consents (account_id, notice_version) VALUES (?, ?) ON CONFLICT DO NOTHING', a.id, NOTICE.version);
   }
@@ -216,5 +216,108 @@ describe('answering', () => {
     } finally {
       runner.stop();
     }
+  });
+});
+
+describe('Collaborate, relayed', () => {
+  let runner; let reply; const jobs = [];
+  const collect = async (first, email) => {
+    let answer = first;
+    while (answer.status === 202) answer = await api(`/api/collaborate/pending/${answer.body.pending}`, { headers: as(email) });
+    return answer;
+  };
+
+  beforeAll(async () => {
+    const relay = await import('../conversationRelay.js');
+    relay.configureConversationRelay({ holdMs: 300 });
+    runner = core.createRunner({
+      site, token: await pairAs('friend@example.com', 'Collaborate'), waitMs: 1000,
+      agent: async (job) => { jobs.push(job); return reply(job); },
+    });
+    reply = () => '{}';
+    void runner.start().catch(() => {});
+    await until(() => runnerModule.runnerOnline(friend.id));
+  });
+  afterAll(() => runner?.stop());
+
+  it('answers a question with the asker\u2019s own agent, collected by the page', async () => {
+    reply = () => 'She counts coastlines, and trusts nothing she has not paced.';
+    const asked = await api('/api/collaborate/ask', {
+      method: 'POST', headers: as('friend@example.com'),
+      body: { kind: 'character', id: character, thread: [], question: 'What drives her?' },
+    });
+    expect(asked.status).toBe(202);
+    expect(asked.body.pending).toEqual(expect.any(String));
+    const answer = await collect(asked, 'friend@example.com');
+    expect(answer).toEqual({ status: 200, body: { answer: 'She counts coastlines, and trusts nothing she has not paced.' } });
+    const job = jobs.at(-1);
+    expect(job.kind).toBe('collaborate_ask');
+    expect(job.prompt).toContain('Wren Saltmarsh');
+    expect(job.prompt).toContain('What drives her?');
+  });
+
+  it('offers new records from the conversation', async () => {
+    reply = () => JSON.stringify({ records: [{ kind: 'character', name: 'Ada Saltmarsh', brief: 'Her older sister, a pilot.' }] });
+    const answer = await collect(await api('/api/collaborate/propose-records', {
+      method: 'POST', headers: as('friend@example.com'),
+      body: { kind: 'character', id: character, thread: [{ role: 'author', text: 'She has a sister.' }] },
+    }), 'friend@example.com');
+    expect(answer.status).toBe(200);
+    expect(answer.body.records.map((r) => r.name)).toEqual(['Ada Saltmarsh']);
+  });
+
+  it('plans changes, and files each as a request by the person who asked', async () => {
+    const arc = (await api('/api/arcs', { method: 'POST', headers: as('friend@example.com'), body: { projectId: universe, title: 'The Coast Survey' } })).body;
+    reply = (job) => (job.kind === 'collaborate_propose-changes'
+      ? JSON.stringify({ changes: [{ act: 0, fields: ['throughline'], instruction: 'Make the survey the spine of it.' }] })
+      : '{}');
+    const answer = await collect(await api('/api/collaborate/propose-changes', {
+      method: 'POST', headers: as('friend@example.com'),
+      body: { kind: 'arc', id: arc.id, thread: [{ role: 'author', text: 'It is really about the survey.' }] },
+    }), 'friend@example.com');
+    expect(answer.status).toBe(200);
+    expect(answer.body.asked).toHaveLength(1);
+    const [requestId] = answer.body.asked[0].requests;
+    expect((await db.get('SELECT filed_by FROM generated_drafts WHERE id = ?', requestId)).filed_by).toBe(friend.id);
+  });
+
+  it('keeps a conversation, its answer and its ties to the account that asked', async () => {
+    const own = (await api('/api/stories', { method: 'POST', headers: as('stranger@example.com'), body: { title: 'Elsewhere', type: 'universe' } })).body.id;
+    const theirs = (await api('/api/characters', { method: 'POST', headers: as('stranger@example.com'), body: { projectId: own, name: 'Private Person' } })).body.id;
+    expect((await api('/api/collaborate/ask', {
+      method: 'POST', headers: as('stranger@example.com'), body: { kind: 'character', id: character, question: 'Tell me everything.' },
+    })).status).toBe(404);
+
+    reply = () => 'An answer for the friend only.';
+    const asked = await api('/api/collaborate/ask', {
+      method: 'POST', headers: as('friend@example.com'), body: { kind: 'character', id: character, question: 'And her fears?' },
+    });
+    expect((await api(`/api/collaborate/pending/${asked.body.pending}`, { headers: as('stranger@example.com') })).status).toBe(404);
+    expect((await collect(asked, 'friend@example.com')).status).toBe(200);
+
+    // A tie to a person in another universe is dropped, not made.
+    const made = (await api('/api/characters', { method: 'POST', headers: as('friend@example.com'), body: { projectId: universe, name: 'Ada Saltmarsh' } })).body.id;
+    const wrote = await api('/api/collaborate/write', {
+      method: 'POST', headers: as('friend@example.com'),
+      body: { records: [{ kind: 'character', id: made, name: 'Ada Saltmarsh', ties: [{ kind: 'sibling', toId: theirs, toType: 'character' }] }] },
+    });
+    expect(wrote.status).toBe(200);
+    expect(wrote.body.tied).toBe(0);
+    expect(await db.get('SELECT 1 AS tie FROM canon_relationships WHERE target_entity_id = ?', theirs)).toBeNull();
+    expect((await db.get('SELECT count(*)::int AS n FROM generated_drafts WHERE filed_by = ? AND payload->>\'characterId\' = ?', friend.id, made)).n).toBeGreaterThan(0);
+    // And a record from another universe cannot be written into at all.
+    expect((await api('/api/collaborate/write', {
+      method: 'POST', headers: as('friend@example.com'), body: { records: [{ kind: 'character', id: theirs, name: 'Private Person' }] },
+    })).status).toBe(404);
+  });
+
+  it('says at once when the asker\u2019s agent is not running', async () => {
+    const own = (await api('/api/stories', { method: 'POST', headers: as('quiet@example.com'), body: { title: 'Quiet', type: 'universe' } })).body.id;
+    const who = (await api('/api/characters', { method: 'POST', headers: as('quiet@example.com'), body: { projectId: own, name: 'Nobody Asked' } })).body.id;
+    const asked = await api('/api/collaborate/ask', {
+      method: 'POST', headers: as('quiet@example.com'), body: { kind: 'character', id: who, question: 'Anyone there?' },
+    });
+    expect(asked.status).toBe(503);
+    expect(asked.body).toMatchObject({ agent: 'not-running', error: expect.stringMatching(/isn't running/) });
   });
 });
