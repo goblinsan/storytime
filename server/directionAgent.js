@@ -11,6 +11,7 @@
  */
 import { env } from './env.js';
 import { isPublic } from './profile.js';
+import { currentRoute } from './agentRoute.js';
 
 export const DIRECTION_REQUEST = 'universe_direction_request';
 
@@ -122,4 +123,4 @@ export function checkDirection(answer, asked) {
 
 /** On unless it is turned off, like the others. */
 export const directionEnabled = () =>
-  !isPublic() && (env('DIRECTION_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off';
+  Boolean(currentRoute()?.remote) || (!isPublic() && (env('DIRECTION_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off');

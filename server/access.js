@@ -80,7 +80,7 @@ export function accessIdentity({ verify } = {}) {
   // itself before it listens (server/index.js).
   let verifier = verify;
   return async (req, res, next) => {
-    if (OPEN_PATHS.has(req.path) || /^\/(api\/editions|editions|read)(\/|$)/.test(req.path)) return next();
+    if (OPEN_PATHS.has(req.path) || /^\/(api\/editions|api\/runner|editions|read)(\/|$)/.test(req.path)) return next();
     if (req.get(RENDER_HEADER) !== undefined) {
       const account = holdsRenderPass(req) ? await accountById(req.get(RENDER_ACCOUNT_HEADER)) : null;
       if (!account) return res.status(401).json({ error: 'Sign in to Contesora first.' });

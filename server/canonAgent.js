@@ -21,6 +21,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { env } from './env.js';
 import { isPublic } from './profile.js';
+import { currentRoute } from './agentRoute.js';
 
 export const CANON_REQUEST = 'character_canon_request';
 
@@ -278,6 +279,11 @@ export function agentArgs(command = agentCommand()) {
 export const agentTimeoutMs = () => Number(env('AGENT_TIMEOUT_MS')) || 15 * 60_000;
 
 export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs() } = {}) {
+  // Work that belongs to someone's runner goes to that runner, with the same
+  // prompt; the answer comes back here and is handled exactly as a local one.
+  const route = currentRoute();
+  // Loaded on demand: the runner needs the database, and this module is used without one.
+  if (route?.remote) return import('./runner.js').then(({ remoteAgent }) => remoteAgent(prompt, route));
   return new Promise((resolve, reject) => {
     const [bin, args] = agentArgs(command);
     const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -307,4 +313,4 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
 }
 
 /** On unless it is turned off, so the button works without a second process. */
-export const agentEnabled = () => !isPublic() && (env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off';
+export const agentEnabled = () => Boolean(currentRoute()?.remote) || (!isPublic() && (env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off');

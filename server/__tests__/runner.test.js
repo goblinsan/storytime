@@ -1,0 +1,216 @@
+/**
+ * The agent runner protocol (docs/agent-runner.md), over real HTTP: the runner
+ * core in runner/core.js talking to a running public site, as it will on an
+ * author's computer.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const connectionString = process.env.CONTESORA_TEST_DATABASE_URL || process.env.STORYTIME_TEST_DATABASE_URL;
+if (!connectionString) throw new Error('CONTESORA_TEST_DATABASE_URL is not set.');
+process.env.CONTESORA_DATABASE_URL = connectionString;
+// The public site, whose only agent is the author's runner: nothing here may
+// reach the local agent on this machine.
+process.env.CONTESORA_PROFILE = 'public';
+process.env.CONTESORA_CANON_AGENT = 'off';
+
+let db; let accounts; let runnerModule; let routeModule; let core;
+let server; let site;
+let friend; let stranger; let universe; let character;
+
+const as = (email) => ({ 'cf-access-jwt-assertion': email, 'content-type': 'application/json' });
+const api = async (path, { method = 'GET', headers = {}, body } = {}) => {
+  const r = await fetch(`${site}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+};
+
+async function pairAs(email, name = 'Test runner') {
+  const started = await api('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: { name } });
+  await api('/api/account/runners/approve', { method: 'POST', headers: as(email), body: { userCode: started.body.userCode } });
+  const paired = await api('/api/runner/pair/poll', { method: 'POST', headers: { 'content-type': 'application/json' }, body: { deviceCode: started.body.deviceCode } });
+  return paired.body.token;
+}
+
+const until = async (check, ms = 8000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value || Date.now() > end) return value;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
+
+beforeAll(async () => {
+  db = await import('../db.js');
+  await db.migrate();
+  await db.run('TRUNCATE stories CASCADE');
+  await db.run('DELETE FROM accounts WHERE NOT is_operator');
+  accounts = await import('../accounts.js');
+  runnerModule = await import('../runner.js');
+  routeModule = await import('../agentRoute.js');
+  core = await import('../../runner/core.js');
+  runnerModule.configureRunner({ claimWindowMs: 1500, jobMaxMs: 15_000 });
+  const { NOTICE } = await import('../privacy.js');
+  for (const email of ['friend@example.com', 'stranger@example.com', 'later@example.com']) {
+    const a = await accounts.ensureAccount(email);
+    await db.run('INSERT INTO consents (account_id, notice_version) VALUES (?, ?) ON CONFLICT DO NOTHING', a.id, NOTICE.version);
+  }
+  friend = await accounts.accountByEmail('friend@example.com');
+  stranger = await accounts.accountByEmail('stranger@example.com');
+  const { createApp } = await import('../app.js');
+  const app = createApp({ profile: 'public', access: { verify: async (t) => ({ email: t }) } });
+  server = app.listen(0);
+  site = `http://127.0.0.1:${server.address().port}`;
+  const { startRelaySweep } = await import('../routes/generatedDrafts.js');
+  startRelaySweep();
+  universe = (await api('/api/stories', { method: 'POST', headers: as('friend@example.com'), body: { title: 'Salt Road', type: 'universe' } })).body.id;
+  character = (await api('/api/characters', { method: 'POST', headers: as('friend@example.com'), body: { projectId: universe, name: 'Wren Saltmarsh', role: 'Cartographer' } })).body.id;
+});
+
+afterAll(async () => {
+  await new Promise((r) => server.close(r));
+  await db.run('TRUNCATE stories CASCADE');
+  await db.run('DELETE FROM accounts WHERE NOT is_operator');
+  await db.close();
+});
+
+describe('pairing', () => {
+  it('gives a token once, to the device the signed-in author approved', async () => {
+    const started = await api('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: { name: 'Laptop' } });
+    expect(started.status).toBe(201);
+    expect(started.body.userCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(started.body.verifyUrl).toContain(`pair=${started.body.userCode}`);
+    const poll = () => api('/api/runner/pair/poll', { method: 'POST', headers: { 'content-type': 'application/json' }, body: { deviceCode: started.body.deviceCode } });
+    expect((await poll()).body.status).toBe('pending');
+    expect((await api('/api/account/runners/approve', { method: 'POST', headers: as('friend@example.com'), body: { userCode: 'ZZZZ-ZZZZ' } })).status).toBe(404);
+    expect((await api('/api/account/runners/approve', { method: 'POST', headers: as('friend@example.com'), body: { userCode: started.body.userCode.toLowerCase() } })).status).toBe(200);
+    const paired = await poll();
+    expect(paired.body).toMatchObject({ status: 'paired', email: 'friend@example.com' });
+    expect(paired.body.token).toMatch(/^ctr_/);
+    expect((await poll()).status).toBe(410);
+    const stored = await db.get('SELECT token_hash FROM runner_devices WHERE id = ?', paired.body.deviceId);
+    expect(stored.token_hash).not.toContain(paired.body.token);
+    const listed = await api('/api/account/runners', { headers: as('friend@example.com') });
+    expect(listed.body.map((d) => d.name)).toContain('Laptop');
+  });
+
+  it('keeps the token to the runner routes, and a session out of them', async () => {
+    const tokenValue = await pairAs('friend@example.com');
+    expect((await api('/api/stories', { headers: { authorization: `Bearer ${tokenValue}` } })).status).toBe(401);
+    expect((await api('/api/runner/wait?ms=100', { headers: as('friend@example.com') })).status).toBe(401);
+    expect((await api('/api/runner/wait?ms=100', { headers: { authorization: `Bearer ${tokenValue}` } })).status).toBe(200);
+  });
+
+  it('stops a revoked runner at once', async () => {
+    const tokenValue = await pairAs('friend@example.com', 'Old laptop');
+    const device = (await api('/api/account/runners', { headers: as('friend@example.com') })).body.find((d) => d.name === 'Old laptop');
+    expect((await api(`/api/account/runners/${device.id}`, { method: 'DELETE', headers: as('friend@example.com') })).body.revoked).toBe(1);
+    expect((await api('/api/runner/wait?ms=100', { headers: { authorization: `Bearer ${tokenValue}` } })).status).toBe(401);
+  });
+});
+
+describe('answering', () => {
+  it('answers a request filed on the site with the filer’s own runner, the prompt sent only in the claim', async () => {
+    const tokenValue = await pairAs('friend@example.com');
+    const prompts = [];
+    const runner = core.createRunner({
+      site, token: tokenValue, waitMs: 1000,
+      agent: async (job) => { prompts.push(job.prompt); return JSON.stringify({ motivation: 'to finish the map', tendencies: 'counts her steps' }); },
+    });
+    void runner.start().catch(() => {});
+    try {
+      await until(() => runnerModule.runnerOnline(friend.id));
+      const filed = await api('/api/generated-drafts', {
+        method: 'POST', headers: as('friend@example.com'),
+        body: { projectId: universe, artifactType: 'character_canon_request', payload: { characterId: character, fields: ['motivation', 'tendencies'] } },
+      });
+      expect(filed.status).toBe(201);
+      expect((await db.get('SELECT filed_by FROM generated_drafts WHERE id = ?', filed.body.id)).filed_by).toBe(friend.id);
+      const read = await until(async () => {
+        const r = await api(`/api/generated-drafts/${filed.body.id}`, { headers: as('friend@example.com') });
+        return r.body.payload?.proposed ? r.body : null;
+      });
+      expect(read.payload.proposed).toEqual({ motivation: 'to finish the map', tendencies: 'counts her steps' });
+      expect(prompts[0]).toContain('Wren Saltmarsh');
+      const job = await db.get('SELECT * FROM runner_jobs WHERE request_id = ?', filed.body.id);
+      expect(job).toMatchObject({ status: 'answered', account_id: friend.id, trusted: false });
+      expect(JSON.stringify(job)).not.toContain('Wren Saltmarsh');
+    } finally {
+      runner.stop();
+    }
+  });
+
+  it('shows a runner nothing of another account’s work, and refuses it the claim', async () => {
+    const strangerToken = await pairAs('stranger@example.com');
+    const answer = routeModule.withRunner({ accountId: friend.id, universeId: universe, kind: 'test', label: 'private' }, () => runnerModule.remoteAgent('secret prompt', routeModule.currentRoute()));
+    answer.catch(() => {});
+    const job = await until(() => db.get("SELECT id FROM runner_jobs WHERE label = 'private' AND status = 'open'"));
+    const waited = await api('/api/runner/wait?ms=200', { headers: { authorization: `Bearer ${strangerToken}` } });
+    expect(waited.body.jobs.map((j) => j.id)).not.toContain(job.id);
+    expect((await api(`/api/runner/jobs/${job.id}/claim`, { method: 'POST', headers: { authorization: `Bearer ${strangerToken}` } })).status).toBe(404);
+    await expect(answer).rejects.toThrow(/isn't running/);
+  });
+
+  it('lets one of two racing runners claim a job, and refuses a lapsed runner’s answer', async () => {
+    const a = await pairAs('friend@example.com', 'A');
+    const b = await pairAs('friend@example.com', 'B');
+    const answer = routeModule.withRunner({ accountId: friend.id, universeId: universe, kind: 'test', label: 'race' }, () => runnerModule.remoteAgent('race prompt', routeModule.currentRoute()));
+    const job = await until(() => db.get("SELECT id FROM runner_jobs WHERE label = 'race' AND status = 'open'"));
+    const claim = (t) => api(`/api/runner/jobs/${job.id}/claim`, { method: 'POST', headers: { authorization: `Bearer ${t}` } });
+    const [first, second] = await Promise.all([claim(a), claim(b)]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const winner = first.status === 200 ? first : second;
+    const loserToken = first.status === 200 ? b : a;
+    const winnerToken = first.status === 200 ? a : b;
+    expect(winner.body.prompt).toBe('race prompt');
+
+    // The winner's lease lapses; the other runner takes the job over.
+    await db.run("UPDATE runner_jobs SET lease_until = now() - interval '1 second' WHERE id = ?", job.id);
+    const takeover = await claim(loserToken);
+    expect(takeover.status).toBe(200);
+    expect(takeover.body.generation).toBe(winner.body.generation + 1);
+    const stale = await api(`/api/runner/jobs/${job.id}/answer`, {
+      method: 'POST', headers: { authorization: `Bearer ${winnerToken}`, 'content-type': 'application/json' },
+      body: { generation: winner.body.generation, secret: winner.body.secret, output: 'stale answer' },
+    });
+    expect(stale.status).toBe(409);
+    const heartbeat = await api(`/api/runner/jobs/${job.id}/heartbeat`, {
+      method: 'POST', headers: { authorization: `Bearer ${winnerToken}`, 'content-type': 'application/json' },
+      body: { generation: winner.body.generation, secret: winner.body.secret },
+    });
+    expect(heartbeat.status).toBe(409);
+    const fresh = await api(`/api/runner/jobs/${job.id}/answer`, {
+      method: 'POST', headers: { authorization: `Bearer ${loserToken}`, 'content-type': 'application/json' },
+      body: { generation: takeover.body.generation, secret: takeover.body.secret, output: 'fresh answer' },
+    });
+    expect(fresh.status).toBe(200);
+    await expect(answer).resolves.toBe('fresh answer');
+  });
+
+  it('holds a request filed while its author’s runner is away, and delivers it when the runner connects', async () => {
+    const later = await accounts.accountByEmail('later@example.com');
+    const own = (await api('/api/stories', { method: 'POST', headers: as('later@example.com'), body: { title: 'Later', type: 'universe' } })).body.id;
+    const who = (await api('/api/characters', { method: 'POST', headers: as('later@example.com'), body: { projectId: own, name: 'Ossian Late' } })).body.id;
+    const filed = await api('/api/generated-drafts', {
+      method: 'POST', headers: as('later@example.com'),
+      body: { projectId: own, artifactType: 'character_canon_request', payload: { characterId: who, fields: ['motivation'] } },
+    });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(await db.get('SELECT 1 AS open FROM runner_jobs WHERE request_id = ?', filed.body.id)).toBeNull();
+    expect(runnerModule.runnerOnline(later.id)).toBe(false);
+
+    const tokenValue = await pairAs('later@example.com');
+    const runner = core.createRunner({ site, token: tokenValue, waitMs: 1000, agent: async () => JSON.stringify({ motivation: 'to be on time' }) });
+    void runner.start().catch(() => {});
+    try {
+      const read = await until(async () => {
+        const r = await api(`/api/generated-drafts/${filed.body.id}`, { headers: as('later@example.com') });
+        return r.body.payload?.proposed ? r.body : null;
+      });
+      expect(read.payload.proposed).toEqual({ motivation: 'to be on time' });
+    } finally {
+      runner.stop();
+    }
+  });
+});

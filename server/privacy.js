@@ -7,7 +7,7 @@
  * Every statement here has to be true of how the site actually runs.
  */
 export const NOTICE = {
-  version: '2026-09-24.4',
+  version: '2026-09-24.5',
   title: 'Before you start',
   sections: [
     {
@@ -34,7 +34,9 @@ export const NOTICE = {
     {
       heading: 'Artificial intelligence',
       paragraphs: [
-        'This site does not send your writing to any AI service, and it holds no AI accounts or keys. If that changes, this notice will say how, and you will be asked again before it applies to you.',
+        'This site holds no AI accounts or keys, and sends nothing to an AI service itself.',
+        'You can connect your own AI agent, such as Claude Code on your own computer, from your Account page. Then a request you make in a universe goes to your agent with the parts of that universe it needs to answer, which can include what other people in that universe wrote. Your agent handles it under its own terms, which you agreed to with its maker.',
+        'In the same way, when someone you share a universe with makes a request there, it goes to their agent, and that can include what you wrote in that universe. Nothing goes to an agent if the person asking has not connected one.',
       ],
     },
     {

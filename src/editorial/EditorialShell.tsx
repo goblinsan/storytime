@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBars, faCircleHalfStroke, faCircleUser } from '@fortawesome/free-solid-svg-icons';
 import Sidebar from './Sidebar';
@@ -9,6 +9,7 @@ import SignIn from './components/SignIn';
 import { ErrorState, LoadingState } from './components/StateViews';
 import { PUBLIC_BUILD, useAccount } from './account';
 import { editorialApi } from './api';
+import { takePairing } from './pairing';
 import { useAsync } from './useAsync';
 import { themeStyle } from './themes';
 import { UNIVERSE_ROUTE_PATTERN, accountPath, dashboardPath, isUniverseId, universePath, universesPath } from './paths';
@@ -110,6 +111,15 @@ export default function EditorialShell() {
     setDrawerRoute(location.pathname);
     setMobileOpen(false);
   }
+
+  // Somebody who opened a runner's pairing link signed out is brought back to approve it.
+  const navigate = useNavigate();
+  const ready = Boolean(signedIn && !awaitingConsent);
+  useEffect(() => {
+    if (!ready) return;
+    const code = takePairing();
+    if (code) navigate(`${accountPath()}?pair=${encodeURIComponent(code)}`);
+  }, [ready, navigate]);
 
   useEffect(() => { store(COLLAPSED_KEY, String(collapsed)); }, [collapsed]);
   useEffect(() => {

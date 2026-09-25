@@ -783,6 +783,15 @@ export interface SignInProviders {
   signup: 'invite' | 'open';
 }
 
+/** A computer whose own agent answers this account's requests (docs/agent-runner.md). */
+export interface Runner {
+  id: string;
+  name: string;
+  agents: string[];
+  createdAt: string;
+  lastSeenAt: string | null;
+}
+
 export interface Invite {
   email: string;
   invitedAt: string;
@@ -874,6 +883,18 @@ export const editorialApi = {
 
   signOut(signal?: AbortSignal): Promise<{ signedOut: boolean }> {
     return request('POST', '/auth/signout', { signal });
+  },
+
+  listRunners(signal?: AbortSignal): Promise<Runner[]> {
+    return request('GET', '/account/runners', { signal });
+  },
+
+  approveRunner(userCode: string, signal?: AbortSignal): Promise<{ approved: boolean; name: string }> {
+    return request('POST', '/account/runners/approve', { signal, body: { userCode }, details: true });
+  },
+
+  removeRunner(id: string, signal?: AbortSignal): Promise<{ revoked: number }> {
+    return request('DELETE', `/account/runners/${encodeURIComponent(id)}`, { signal });
   },
 
   listInvites(signal?: AbortSignal): Promise<Invite[]> {

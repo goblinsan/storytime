@@ -110,6 +110,37 @@ agent has today, because the operator's own writing is not someone else's
 instructions. Nothing else is ever trusted, including the operator's requests in
 someone else's shared universe.
 
+## Running it without Desk (phase 1)
+
+Until Desk exists, the command-line runner is the same core with one adapter:
+
+```bash
+node runner/cli.js pair            # prints a link to /account?pair=CODE; approve it signed in
+node runner/cli.js run             # answers with Claude Code until Ctrl-C
+node runner/cli.js status
+node runner/cli.js forget          # then remove the computer on the Account page too
+```
+
+`--site` points it at another Contesora (a local public-profile server, say). The
+token lives in `~/.contesora/runner.json` (mode 600) and is never printed. The
+Claude Code adapter (`runner/agents.js`) runs `claude -p --safe-mode --restricted
+--tools "" --strict-mcp-config --no-session-persistence` in a fresh scratch
+directory with the prompt on stdin. Checked by asking it on 2026-09-24: it sees no
+CLAUDE.md, memory, skills or hooks. **One known gap:** Claude Code still puts the
+signed-in Claude account's email in its own context, so a prompt written to
+extract it could get it into an answer. In phase 1 an answer only ever lands in
+the runner owner's own universe. Close it before Collaborate relays across
+members (phase 2), or before Desk's allowlisted environment (phase 3) lands.
+
+Sign-in always returns to the front page, so a pairing link opened while signed
+out keeps its code in the browser (`src/editorial/pairing.ts`, 10 minutes, the
+life of a code) and brings the author back to approve it.
+
+Which requests are relayed: on the public site, requests in universes whose owner
+is not the operator, to the account that filed the request, falling back to the
+owner. Image and map requests are never relayed. The operator's universes stay
+with the workstation sweep until phase 4.
+
 ## Phases
 
 1. **The protocol on the site.** Pairing and tokens, the Account page's runner

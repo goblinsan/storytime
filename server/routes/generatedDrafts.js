@@ -5,6 +5,9 @@ import db from '../db.js';
 import { proseParagraphs, readPages } from '../workPages.js';
 import { panelImageContext, resolvePanelImageSettings, validatePanelImageSettings } from '../panelImageAgent.js';
 import { env } from '../env.js';
+import { isPublic } from '../profile.js';
+import { withRunner } from '../agentRoute.js';
+import { onRunnerArrives, runnerOnline } from '../runner.js';
 import {
   CANON_REQUEST, agentEnabled, agentModel, buildPrompt, checkAnswer, extractJson, runAgent,
 } from '../canonAgent.js';
@@ -2002,6 +2005,7 @@ async function answerIfClaimed(draft) {
 
 function announce(draft) {
   void answerIfClaimed(draft);
+  if (isPublic()) void relayRequest(draft.id);
   const url = env('CANON_REQUEST_WEBHOOK');
   if (!url) return;
   const body = JSON.stringify({ event: 'draft.created', draft });
@@ -2101,10 +2105,10 @@ router.post('/', async (req, res) => {
   await db.run(`
     INSERT INTO generated_drafts
       (id, project_id, artifact_type, payload, status, model_provider, model_name,
-       dashboard_task_id, prompt_fingerprint)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       dashboard_task_id, prompt_fingerprint, filed_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, id, projectId, artifactType, JSON.stringify(payload ?? {}), status,
-  modelProvider, modelName, dashboardTaskId, fingerprint);
+  modelProvider, modelName, dashboardTaskId, fingerprint, req.account?.id ?? null);
 
   const row = await db.get('SELECT * FROM generated_drafts WHERE id = ?', id);
   const created = toArtifact(row);
@@ -2314,3 +2318,69 @@ export function startRequestSweep() {
 }
 
 export default router;
+
+/**
+ * The relay: on the public site, requests in other people's universes are
+ * answered by the runner of whoever filed them (docs/agent-runner.md). The
+ * operator's own universes stay with the operator's workstation sweep. Picture
+ * and map requests use the operator's image generators, so they are never
+ * relayed. A request waits, untouched, until its author's runner is connected.
+ */
+const NOT_RELAYED = /(_image_request|_map_request)$/;
+
+export async function relayCandidates({ limit = 20, accountId = null } = {}) {
+  return db.all(`
+    SELECT g.*, COALESCE(g.filed_by, owner.account_id) AS "relayTo"
+    FROM generated_drafts g
+    JOIN universe_members owner ON owner.universe_id = g.project_id AND owner.role = 'owner'
+    JOIN accounts oa ON oa.id = owner.account_id
+    WHERE g.status = 'generated'
+      AND g.artifact_type LIKE '%_request'
+      AND g.payload->'proposed' IS NULL
+      AND g.payload->'failed' IS NULL
+      AND g.created_at > now() - interval '24 hours'
+      AND NOT oa.is_operator
+      AND (?::text IS NULL OR COALESCE(g.filed_by, owner.account_id) = ?)
+    ORDER BY g.created_at
+    LIMIT ?
+  `, accountId, accountId, limit);
+}
+
+async function relayRow(row) {
+  if (NOT_RELAYED.test(row.artifact_type) || !row.relayTo || !runnerOnline(row.relayTo)) return false;
+  const draft = toArtifact(row);
+  const { answering } = parseJsonSafe(row.payload, {}) ?? {};
+  if (answering?.round === roundOf(draft.payload)
+    && Date.parse(answering.at) > Date.now() - CLAIM_STALE_MINUTES * 60_000) return false;
+  const route = {
+    accountId: row.relayTo,
+    universeId: row.project_id,
+    requestId: row.id,
+    kind: row.artifact_type,
+    label: String(row.artifact_type).replace(/_request$/, '').replace(/_/g, ' '),
+  };
+  void withRunner(route, () => answerIfClaimed(draft));
+  return true;
+}
+
+export async function relayRequest(id) {
+  const [row] = (await relayCandidates({ limit: 200 })).filter((r) => r.id === id);
+  return row ? relayRow(row) : false;
+}
+
+export async function relaySweep({ accountId = null } = {}) {
+  let relayed = 0;
+  for (const row of await relayCandidates({ accountId })) if (await relayRow(row)) relayed += 1;
+  return relayed;
+}
+
+export function startRelaySweep() {
+  // When a runner starts waiting, what its author asked for while it was away goes to it.
+  onRunnerArrives((accountId) => relaySweep({ accountId }).catch((e) => console.warn(`relay: ${e.message}`)));
+  const timer = setInterval(() => {
+    relaySweep().catch((error) => console.warn(`relay sweep failed: ${error.message}`));
+  }, 30_000);
+  timer.unref();
+  return timer;
+}
+

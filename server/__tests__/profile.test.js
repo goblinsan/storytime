@@ -69,15 +69,23 @@ describe('the deployment profile', () => {
     const routes = routeInventory(createApp({ profile: 'public' }));
     // The one thing only the public site has: the signed-in person's own account, and signing in.
     const accountRoutes = [
-      'DELETE /api/account', 'DELETE /api/account/invites/:email', 'GET /api/account', 'GET /api/account/invites',
+      'DELETE /api/account', 'DELETE /api/account/invites/:email', 'DELETE /api/account/runners/:id',
+      'GET /api/account', 'GET /api/account/invites', 'GET /api/account/runners',
       'GET /api/auth/apple/start', 'GET /api/auth/github/callback', 'GET /api/auth/github/start',
       'GET /api/auth/google/callback', 'GET /api/auth/google/start', 'GET /api/auth/providers',
       'GET /privacy', 'GET /terms', 'PATCH /api/account',
-      'POST /api/account/consent', 'POST /api/account/invites', 'POST /api/auth/apple/callback', 'POST /api/auth/email', 'POST /api/auth/email/verify',
+      'POST /api/account/consent', 'POST /api/account/invites', 'POST /api/account/runners/approve',
+      'POST /api/auth/apple/callback', 'POST /api/auth/email', 'POST /api/auth/email/verify',
       'POST /api/auth/signout',
     ];
+    // And the author's own agent, reached through their runner (docs/agent-runner.md).
+    const runnerRoutes = [
+      'GET /api/runner/wait', 'POST /api/runner/hello', 'POST /api/runner/jobs/:id/answer',
+      'POST /api/runner/jobs/:id/claim', 'POST /api/runner/jobs/:id/fail', 'POST /api/runner/jobs/:id/heartbeat',
+      'POST /api/runner/pair', 'POST /api/runner/pair/poll', 'USE /api/runner',
+    ];
     const strangers = routes.filter((line) => !fallback(line) && !operator.has(line));
-    expect(strangers, 'the public profile answers nothing the operator does not, but the account').toEqual(accountRoutes);
+    expect(strangers.sort(), 'the public profile answers nothing the operator does not, but the account').toEqual([...accountRoutes, ...runnerRoutes].sort());
     // The scanner's one read route stays, for pictures it brought in.
     expect(routes.filter((line) => /\/(import|composer|image-sources)(\/|$)/.test(line))).toEqual(['GET /api/import/:id']);
     expect(routes.filter((line) => line.includes('/storytime'))).toEqual([]);

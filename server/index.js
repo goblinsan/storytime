@@ -1,10 +1,11 @@
 import app from './app.js';
 import { migrate, pendingMigrations } from './db.js';
-import { startRequestSweep } from './routes/generatedDrafts.js';
+import { startRelaySweep, startRequestSweep } from './routes/generatedDrafts.js';
 import { currentProfile } from './profile.js';
 import { adoptUnownedUniverses, nameOperator } from './accounts.js';
 import { accessConfig } from './access.js';
 import { startPictureSync } from './pictureSync.js';
+import { expireOrphanedJobs } from './runner.js';
 import { authMode, checkSiteAuthConfig } from './siteAuth.js';
 import { env } from './env.js';
 
@@ -60,4 +61,10 @@ app.listen(PORT, () => {
   if (profile === 'operator') startRequestSweep();
   // Both copies of every picture, made whole on start and hourly (R2 only).
   if (profile === 'operator') startPictureSync();
+  // Runners answer other people's requests on the public site. Jobs a previous
+  // process held can never be answered (their prompts died with it).
+  if (profile === 'public') {
+    expireOrphanedJobs().then((n) => { if (n) console.log(`runner: expired ${n} job${n === 1 ? '' : 's'} left by an earlier process`); }).catch(() => {});
+    startRelaySweep();
+  }
 });

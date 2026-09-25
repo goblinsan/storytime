@@ -36,6 +36,7 @@ import { membersOnlyPictures, scopeToUniverse } from './scope.js';
 import accountRouter, { requireConsent } from './routes/account.js';
 import { landingHtml, legalRouter } from './legal.js';
 import { editionPictures, editionsApi } from './editions.js';
+import { accountRunnersRouter, runnerRouter } from './runner.js';
 import db from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -121,6 +122,10 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
     // The signed-in person's own account and privacy notice (public site only).
     // Published works, readable by anyone (server/editions.js).
     app.use(`${prefix}/editions`, editionsApi());
+    // The agent runner (docs/agent-runner.md): its own token, its own routes;
+    // and, signed in, the author's list of paired runners.
+    if (isPublic) app.use(`${prefix}/runner`, runnerRouter());
+    if (isPublic) app.use(`${prefix}/account/runners`, accountRunnersRouter());
     if (isPublic) app.use(`${prefix}/account`, accountRouter);
     // Signing in, out and the ways to do it. Under Access these answer that
     // nothing is set up, since Access does the signing in.

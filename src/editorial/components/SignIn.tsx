@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { editorialApi } from '../api';
 import { useAsync } from '../useAsync';
+import { rememberPairing } from '../pairing';
 import Surface from './Surface';
 import SurfaceMasthead from './SurfaceMasthead';
 import { ErrorState, LoadingState } from './StateViews';
@@ -27,6 +28,8 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const signin = params.get('signin') ?? '';
   const outcome = OUTCOMES[signin] ?? null;
   const token = signin && !outcome ? signin : null;
+  const pairing = params.get('pair');
+  useEffect(() => { if (pairing) rememberPairing(pairing); }, [pairing]);
 
   const clearQuery = () => window.history.replaceState(null, '', window.location.pathname);
 

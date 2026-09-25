@@ -254,6 +254,9 @@ export function siteIdentity(config) {
     // say who made the request.
     // Apple's answer is a form posted from appleid.apple.com; its state, its
     // own cookie and the signed ID token stand in for the origin there.
+    // A runner is not a browser: it carries its own bearer token, which no other
+    // site can make a browser send, so the origin rule and sessions are not its.
+    if (req.path.startsWith('/api/runner/')) return next();
     if (UNSAFE.has(req.method) && req.get('origin') !== config.origin && req.path !== APPLE_CALLBACK_PATH) {
       return res.status(403).json({ error: 'That request did not come from this site.' });
     }

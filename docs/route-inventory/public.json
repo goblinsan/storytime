@@ -3,6 +3,7 @@
   "routes": [
     "DELETE /api/account",
     "DELETE /api/account/invites/:email",
+    "DELETE /api/account/runners/:id",
     "DELETE /api/arcs/:id",
     "DELETE /api/bestiary/:id",
     "DELETE /api/bestiary/surface/range/:rangeId",
@@ -30,6 +31,7 @@
     "GET /^(?!\\/(api|reference|media-files)).*/",
     "GET /api/account",
     "GET /api/account/invites",
+    "GET /api/account/runners",
     "GET /api/arcs",
     "GET /api/arcs/:id",
     "GET /api/auth/apple/start",
@@ -94,6 +96,7 @@
     "GET /api/reader-review/:workId/sections/:sectionId/context",
     "GET /api/records/:kind/:id/consequences",
     "GET /api/relationships",
+    "GET /api/runner/wait",
     "GET /api/societies",
     "GET /api/societies/:factionId",
     "GET /api/stories",
@@ -136,6 +139,7 @@
     "PATCH /api/technologies/surface/:id",
     "POST /api/account/consent",
     "POST /api/account/invites",
+    "POST /api/account/runners/approve",
     "POST /api/arcs",
     "POST /api/arcs/:id/acts",
     "POST /api/auth/apple/callback",
@@ -180,6 +184,13 @@
     "POST /api/reader-review/repairs/:id/approve",
     "POST /api/reader-review/repairs/:id/reject",
     "POST /api/relationships",
+    "POST /api/runner/hello",
+    "POST /api/runner/jobs/:id/answer",
+    "POST /api/runner/jobs/:id/claim",
+    "POST /api/runner/jobs/:id/fail",
+    "POST /api/runner/jobs/:id/heartbeat",
+    "POST /api/runner/pair",
+    "POST /api/runner/pair/poll",
     "POST /api/stories",
     "POST /api/technologies",
     "POST /api/timeline-events",
@@ -204,6 +215,7 @@
     "PUT /api/timeline-events/:id",
     "PUT /api/timeline-events/:id/protection",
     "STATIC /",
+    "USE /api/runner",
     "USE /media-files"
   ]
 }
