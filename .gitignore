@@ -37,3 +37,7 @@ import/*
 
 # Claude desktop dev-server launch config
 .claude/launch.json
+
+# Contesora Desk: the runner copied in at build time (desk/scripts/sync-runner.mjs), and the icon source set
+desk/src/shared/
+desk/assets/icon.iconset/

@@ -320,6 +320,26 @@ export function runnerRouter() {
     return res.json({ accepted: true });
   });
 
+  // Disconnecting from the runner's side: the token stops working at once, as a removal on the Account page does.
+  router.post('/bye', async (req, res) => {
+    await db.run('UPDATE runner_devices SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL', req.runner.id);
+    return res.json({ revoked: true });
+  });
+
+  // A runner that will not answer for this universe says so now, rather than
+  // leaving the author waiting for a job that nobody takes.
+  router.post('/jobs/:id/decline', async (req, res) => {
+    const reason = String(req.body?.reason ?? 'this runner does not answer for that universe').slice(0, 500);
+    const declined = await db.get(`
+      UPDATE runner_jobs SET status = 'failed', error = ?, finished_at = now()
+      WHERE id = ? AND account_id = ? AND status = 'open'
+      RETURNING id
+    `, `declined: ${reason}`, req.params.id, req.runner.accountId);
+    if (!declined) return res.status(409).json({ error: 'That job is taken or finished.' });
+    settle(req.params.id, 'reject', new Error(`Your agent did not answer: ${reason}`));
+    return res.json({ declined: true });
+  });
+
   router.post('/jobs/:id/fail', async (req, res) => {
     const reason = String(req.body?.error ?? 'the agent failed').slice(0, 2000);
     const failed = await db.get(`

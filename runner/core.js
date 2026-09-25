@@ -16,7 +16,15 @@ export class RunnerError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
 
-export function createRunner({ site, token, agent, log = () => {}, fetchImpl = globalThis.fetch, waitMs = 50_000 }) {
+/**
+ * `accepts(handle)` (may be async) decides whether this runner answers a job at all (Desk's
+ * per-universe choice); a job it will not answer is declined at once, with the
+ * reason it returns, so the author is told instead of left waiting.
+ */
+export function createRunner({
+  site, token, agent, log = () => {}, fetchImpl = globalThis.fetch, waitMs = 50_000,
+  accepts = () => true, onEvent = () => {},
+}) {
   const base = site.replace(/\/+$/, '');
   let running = false;
   let stopped = false;
@@ -39,7 +47,20 @@ export function createRunner({ site, token, agent, log = () => {}, fetchImpl = g
     return call('POST', '/hello', { protocol: PROTOCOL, agents });
   }
 
+  /** Revokes this runner's own token on the site. */
+  async function bye() {
+    return call('POST', '/bye', {});
+  }
+
   async function work(handle) {
+    const verdict = await accepts(handle);
+    if (verdict !== true) {
+      const reason = typeof verdict === 'string' ? verdict : 'this computer does not answer for that universe';
+      await call('POST', `/jobs/${encodeURIComponent(handle.id)}/decline`, { reason }).catch(() => {});
+      log(`declined ${handle.label || handle.kind}: ${reason}`);
+      onEvent({ type: 'declined', handle, reason });
+      return null;
+    }
     let claim;
     try {
       claim = await call('POST', `/jobs/${encodeURIComponent(handle.id)}/claim`);
@@ -55,16 +76,19 @@ export function createRunner({ site, token, agent, log = () => {}, fetchImpl = g
       });
     }, Math.max(5_000, (claim.limits?.leaseSeconds ?? 90) * 1000 / 3));
     current = claim;
+    onEvent({ type: 'answering', handle });
     log(`answering ${claim.label || claim.kind}${handle.universeTitle ? ` in ${handle.universeTitle}` : ''}`);
     try {
       const output = await agent(claim);
       if (lost) return null;
       await call('POST', `/jobs/${claim.id}/answer`, { ...fence, output: String(output) });
       log(`answered ${claim.label || claim.kind}`);
+      onEvent({ type: 'answered', handle });
       return 'answered';
     } catch (error) {
       if (!lost) await call('POST', `/jobs/${claim.id}/fail`, { ...fence, error: String(error.message ?? error).slice(0, 2000) }).catch(() => {});
       log(`could not answer ${claim.label || claim.kind}: ${error.message ?? error}`);
+      onEvent({ type: 'failed', handle, reason: String(error.message ?? error) });
       return 'failed';
     } finally {
       clearInterval(beat);
@@ -104,9 +128,11 @@ export function createRunner({ site, token, agent, log = () => {}, fetchImpl = g
       try {
         await once();
         backoff = 1_000;
+        onEvent({ type: 'connected' });
       } catch (error) {
         if (!running) break;
         if (error.status === 401) { log(error.message); running = false; throw error; }
+        onEvent({ type: 'offline', reason: String(error.message ?? error) });
         log(`the site could not be reached (${error.message}); trying again`);
         await new Promise((r) => setTimeout(r, backoff));
         backoff = Math.min(backoff * 2, 60_000);
@@ -114,7 +140,7 @@ export function createRunner({ site, token, agent, log = () => {}, fetchImpl = g
     }
   }
 
-  return { hello, once, start, stop, get current() { return current; } };
+  return { hello, bye, once, start, stop, get current() { return current; } };
 }
 
 /** Pairing by device code: returns the code to show, and a promise of the token. */

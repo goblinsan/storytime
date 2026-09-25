@@ -1,0 +1,56 @@
+{
+  "name": "contesora-desk",
+  "productName": "Contesora Desk",
+  "version": "0.1.0",
+  "description": "Your own agent, answering your requests on Contesora.",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "author": "47 Sunset Studios LLC",
+  "scripts": {
+    "sync": "node scripts/sync-runner.mjs",
+    "start": "npm run sync && electron .",
+    "dist": "npm run sync && electron-builder --mac dmg --arm64 --publish never",
+    "smoke": "npm run sync && CONTESORA_DESK_SMOKE=1 electron .",
+    "e2e": "npm run sync && node --env-file=../.env.test test/e2e.mjs",
+    "publish": "node scripts/publish.mjs"
+  },
+  "devDependencies": {
+    "electron": "^44.4.5",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.47sunsetstudios.contesora-desk",
+    "productName": "Contesora Desk",
+    "copyright": "\u00a9 2026 47 Sunset Studios LLC",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "src/**",
+      "assets/trayTemplate.png",
+      "assets/trayTemplate@2x.png"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    },
+    "dmg": {
+      "title": "Contesora Desk"
+    },
+    "artifactName": "Contesora-Desk-${version}-${arch}.${ext}"
+  }
+}

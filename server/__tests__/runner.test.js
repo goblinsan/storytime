@@ -16,7 +16,7 @@ process.env.CONTESORA_PROFILE = 'public';
 process.env.CONTESORA_CANON_AGENT = 'off';
 
 let db; let accounts; let runnerModule; let routeModule; let core;
-let server; let site;
+let server; let site; let sweep;
 let friend; let stranger; let universe; let character;
 
 const as = (email) => ({ 'cf-access-jwt-assertion': email, 'content-type': 'application/json' });
@@ -25,10 +25,14 @@ const api = async (path, { method = 'GET', headers = {}, body } = {}) => {
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
 
+let pairings = 0;
 async function pairAs(email, name = 'Test runner') {
-  const started = await api('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: { name } });
+  // Each pairing from its own client, as the pairing routes are rate limited per client.
+  const client = { 'content-type': 'application/json', 'cf-connecting-ip': `203.0.113.${(pairings += 1)}` };
+  const started = await api('/api/runner/pair', { method: 'POST', headers: client, body: { name } });
   await api('/api/account/runners/approve', { method: 'POST', headers: as(email), body: { userCode: started.body.userCode } });
-  const paired = await api('/api/runner/pair/poll', { method: 'POST', headers: { 'content-type': 'application/json' }, body: { deviceCode: started.body.deviceCode } });
+  const paired = await api('/api/runner/pair/poll', { method: 'POST', headers: client, body: { deviceCode: started.body.deviceCode } });
+  if (!paired.body.token) throw new Error(`pairing failed: ${paired.status} ${JSON.stringify(paired.body)}`);
   return paired.body.token;
 }
 
@@ -63,13 +67,17 @@ beforeAll(async () => {
   server = app.listen(0);
   site = `http://127.0.0.1:${server.address().port}`;
   const { startRelaySweep } = await import('../routes/generatedDrafts.js');
-  startRelaySweep();
+  sweep = startRelaySweep();
   universe = (await api('/api/stories', { method: 'POST', headers: as('friend@example.com'), body: { title: 'Salt Road', type: 'universe' } })).body.id;
   character = (await api('/api/characters', { method: 'POST', headers: as('friend@example.com'), body: { projectId: universe, name: 'Wren Saltmarsh', role: 'Cartographer' } })).body.id;
 });
 
 afterAll(async () => {
+  // Background work first: a sweep still querying deadlocks against the truncate below.
+  clearInterval(sweep);
+  server.closeAllConnections?.();
   await new Promise((r) => server.close(r));
+  await new Promise((r) => setTimeout(r, 300));
   await db.run('TRUNCATE stories CASCADE');
   await db.run('DELETE FROM accounts WHERE NOT is_operator');
   await db.close();
@@ -100,6 +108,14 @@ describe('pairing', () => {
     expect((await api('/api/stories', { headers: { authorization: `Bearer ${tokenValue}` } })).status).toBe(401);
     expect((await api('/api/runner/wait?ms=100', { headers: as('friend@example.com') })).status).toBe(401);
     expect((await api('/api/runner/wait?ms=100', { headers: { authorization: `Bearer ${tokenValue}` } })).status).toBe(200);
+  });
+
+  it('lets a runner disconnect itself', async () => {
+    const tokenValue = await pairAs('friend@example.com', 'Leaving');
+    const runner = core.createRunner({ site, token: tokenValue, agent: async () => '' });
+    await expect(runner.bye()).resolves.toEqual({ revoked: true });
+    expect((await api('/api/runner/wait?ms=100', { headers: { authorization: `Bearer ${tokenValue}` } })).status).toBe(401);
+    expect((await api('/api/account/runners', { headers: as('friend@example.com') })).body.map((d) => d.name)).not.toContain('Leaving');
   });
 
   it('stops a revoked runner at once', async () => {
@@ -319,5 +335,30 @@ describe('Collaborate, relayed', () => {
     });
     expect(asked.status).toBe(503);
     expect(asked.body).toMatchObject({ agent: 'not-running', error: expect.stringMatching(/isn't running/) });
+  });
+});
+
+describe('declining', () => {
+  it('tells the author at once when their computer does not answer for that universe', async () => {
+    const tokenValue = await pairAs('friend@example.com', 'Choosy');
+    const agentRan = [];
+    const runner = core.createRunner({
+      site, token: tokenValue, waitMs: 1000,
+      accepts: (handle) => (handle.universeId === universe ? 'Contesora Desk is not answering for Salt Road' : true),
+      agent: async (job) => { agentRan.push(job); return 'never'; },
+    });
+    void runner.start().catch(() => {});
+    try {
+      await until(() => runnerModule.runnerOnline(friend.id));
+      const started = Date.now();
+      const answer = routeModule.withRunner({ accountId: friend.id, universeId: universe, kind: 'test', label: 'declined' },
+        () => runnerModule.remoteAgent('a prompt nobody should see', routeModule.currentRoute()));
+      await expect(answer).rejects.toThrow(/did not answer: Contesora Desk is not answering for Salt Road/);
+      expect(Date.now() - started).toBeLessThan(1400);
+      expect(agentRan).toEqual([]);
+      expect((await db.get("SELECT status, error FROM runner_jobs WHERE label = 'declined'"))).toEqual({ status: 'failed', error: 'declined: Contesora Desk is not answering for Salt Road' });
+    } finally {
+      runner.stop();
+    }
   });
 });

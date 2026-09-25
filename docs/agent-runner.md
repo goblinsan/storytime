@@ -120,6 +120,23 @@ agent has today, because the operator's own writing is not someone else's
 instructions. Nothing else is ever trusted, including the operator's requests in
 someone else's shared universe.
 
+## Desk, as built (phase 3)
+
+`desk/` (see its README): Electron 44, a menu-bar app with no Dock icon. Pairing
+shows the code and opens the approval page; the token is kept encrypted with the
+Keychain. Approving an agent pins it and runs the canary through the boundary
+(`runner/boundary.js`, tested in `server/__tests__/runnerBoundary.test.js`, and
+proven against the real Claude Code and Codex on 2026-09-24). Universes you own
+are answered by default, shared ones only when turned on; a job from a universe
+that is off is declined at once (`POST /api/runner/jobs/:id/decline`) and the
+author is told. Disconnecting revokes the token (`POST /api/runner/bye`).
+`npm run e2e` drives the real app, headless, through pairing, the canary, a
+waiting request and a Collaborate question. The site hands out the `.dmg` from R2
+(`GET /api/downloads/desk`, `server/deskRelease.js`).
+
+Antigravity is not supported: no answer-only mode (its agent works with tools in
+the app and takes the request as an argument).
+
 ## Running it without Desk (phase 1)
 
 Until Desk exists, the command-line runner is the same core with one adapter:

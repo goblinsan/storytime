@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contesora Desk</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <div class="drag" aria-hidden="true"></div>
+  <main class="desk" id="desk" aria-live="polite">
+    <header class="masthead">
+      <h1>Contesora Desk</h1>
+      <p class="status" id="status"><span class="dot" id="status-dot"></span><span id="status-text">Starting…</span></p>
+    </header>
+
+    <p class="notice" id="notice" role="alert" hidden>
+      <span id="notice-text"></span>
+      <button type="button" class="link" id="notice-dismiss">Dismiss</button>
+    </p>
+
+    <section class="band" id="connect" hidden>
+      <h2><span class="step">1</span>Connect to Contesora</h2>
+      <p class="lede">Desk answers the requests you make on Contesora with an agent on this Mac. Connecting shows a code; you approve it on the site, signed in.</p>
+      <div id="connect-idle">
+        <button type="button" class="primary" id="pair">Show a code</button>
+      </div>
+      <div id="connect-pairing" hidden>
+        <p class="code" id="code" aria-label="Pairing code"></p>
+        <p class="hint">Check that the site shows the same code, then approve it.</p>
+        <div class="actions">
+          <button type="button" class="primary" id="open-approval">Approve on Contesora</button>
+          <span class="waiting">Waiting for you to approve…</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="agents" hidden>
+      <h2 id="agents-title">Your agent</h2>
+      <p class="lede">Before Desk uses an agent it checks, with a test file, that the agent cannot open your files or run commands. It answers with the one you choose.</p>
+      <ul class="rows" id="agent-list"></ul>
+    </section>
+
+    <section class="band" id="universes" hidden>
+      <h2>Answers for</h2>
+      <p class="lede" id="universes-lede">Requests from a universe that is off are turned down, and the site says so.</p>
+      <ul class="rows" id="universe-list"></ul>
+    </section>
+
+    <section class="band" id="recent" hidden>
+      <h2>Recently</h2>
+      <ul class="rows activity" id="activity-list"></ul>
+    </section>
+
+    <section class="band settings" id="settings" hidden>
+      <label class="check"><input type="checkbox" id="paused"> Pause answering</label>
+      <label class="check"><input type="checkbox" id="login"> Open at login</label>
+      <div class="identity">
+        <p><span class="meta">Signed in as</span> <span id="email"></span></p>
+        <p><span class="meta">This Mac is</span> <span id="device"></span></p>
+        <p class="actions">
+          <button type="button" class="link" id="open-account">Your agent on Contesora</button>
+          <button type="button" class="link danger" id="disconnect">Disconnect this Mac</button>
+        </p>
+      </div>
+    </section>
+  </main>
+  <script src="ui.js"></script>
+</body>
+</html>

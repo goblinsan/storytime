@@ -956,6 +956,11 @@ export const editorialApi = {
   },
 
   /** Where a universe downloads as one file: its records and its pictures. */
+  /** Contesora Desk for Mac: a short-lived link to the current release. */
+  deskDownloadUrl(): string {
+    return `${API_BASE}/downloads/desk`;
+  },
+
   universeExportUrl(universeId: string): string {
     return `${API_BASE}/stories/${encodeURIComponent(universeId)}/export`;
   },

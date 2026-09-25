@@ -172,7 +172,7 @@ function fill(line) {
 // design; each has its own tests.
 // Runner routes take a device token, not a session, and a pending Collaborate answer belongs to
 // whoever asked: runner.test.js holds the isolation of both.
-const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth|editions|runner|collaborate\/pending)(\/|$)/.test(line));
+const apiRoutes = inventory.filter((line) => /^(GET|POST|PUT|PATCH|DELETE) \/api\//.test(line) && !line.endsWith('/api/health') && !/ \/api\/(account|auth|editions|runner|downloads|collaborate\/pending)(\/|$)/.test(line));
 
 async function call(who, line) {
   const { method, url } = fill(line);

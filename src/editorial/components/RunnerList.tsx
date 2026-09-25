@@ -49,10 +49,15 @@ export default function RunnerList() {
         <h2 className="editorial-section-title">Your agent</h2>
       </div>
       <p className="editorial-briefing__summary">
-        Requests you file here are answered by an agent on your own computer, such as Claude Code, through a runner you connect. It sees only the request, and cannot run commands or open your files. Until one is connected, requests wait.
+        Requests you file here are answered by an agent on your own computer, Claude Code or Codex, through Contesora Desk. It sees only the request, and cannot run commands or open your files. Until one is connected, requests wait.
       </p>
+      <div className="editorial-field__actions">
+        <a className="editorial-button editorial-button--secondary" href={editorialApi.deskDownloadUrl()}>
+          Download Contesora Desk for Mac
+        </a>
+      </div>
       <p className="editorial-rail__note">
-        Contesora Desk, the app that connects it, is not out yet. For now the runner starts from a copy of Contesora&apos;s code, with <code>node runner/cli.js pair</code>, which shows the code to enter here.
+        For Macs with Apple silicon. Open the download and drag Contesora Desk to Applications. It is not signed by Apple yet, so the first time you open it macOS refuses: open System Settings, then Privacy &amp; Security, and choose Open Anyway. Desk then shows a code to enter below.
       </p>
       {approved && <p className="editorial-rail__note" role="status">Connected {approved}. It starts answering once it is running.</p>}
       <form onSubmit={(event) => { event.preventDefault(); void approve(); }}>

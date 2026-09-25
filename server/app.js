@@ -38,6 +38,7 @@ import { landingHtml, legalRouter } from './legal.js';
 import { editionPictures, editionsApi } from './editions.js';
 import { accountRunnersRouter, runnerRouter } from './runner.js';
 import { conversationPendingRouter } from './conversationRelay.js';
+import { deskDownloadRouter } from './deskRelease.js';
 import db from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -126,6 +127,8 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
     // The agent runner (docs/agent-runner.md): its own token, its own routes;
     // and, signed in, the author's list of paired runners.
     if (isPublic) app.use(`${prefix}/runner`, runnerRouter());
+    // Contesora Desk, for a signed-in author to download.
+    if (isPublic) app.use(`${prefix}/downloads`, deskDownloadRouter());
     // A Collaborate answer from the asker's runner, collected by the page that asked.
     if (isPublic) app.use(`${prefix}/collaborate/pending`, conversationPendingRouter());
     if (isPublic) app.use(`${prefix}/account/runners`, accountRunnersRouter());

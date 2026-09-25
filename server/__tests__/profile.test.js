@@ -80,8 +80,8 @@ describe('the deployment profile', () => {
     ];
     // And the author's own agent, reached through their runner (docs/agent-runner.md).
     const runnerRoutes = [
-      'GET /api/collaborate/pending/:id', 'GET /api/runner/wait', 'POST /api/runner/hello', 'POST /api/runner/jobs/:id/answer',
-      'POST /api/runner/jobs/:id/claim', 'POST /api/runner/jobs/:id/fail', 'POST /api/runner/jobs/:id/heartbeat',
+      'GET /api/collaborate/pending/:id', 'GET /api/downloads/desk', 'GET /api/downloads/desk.json', 'GET /api/runner/wait', 'POST /api/runner/bye', 'POST /api/runner/hello', 'POST /api/runner/jobs/:id/answer',
+      'POST /api/runner/jobs/:id/claim', 'POST /api/runner/jobs/:id/decline', 'POST /api/runner/jobs/:id/fail', 'POST /api/runner/jobs/:id/heartbeat',
       'POST /api/runner/pair', 'POST /api/runner/pair/poll', 'USE /api/runner',
     ];
     const strangers = routes.filter((line) => !fallback(line) && !operator.has(line));

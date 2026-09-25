@@ -8,13 +8,17 @@
  * memory, skills, hooks), no saved session, in an empty scratch directory
  * that is removed afterwards. It can only read the prompt and write an answer.
  *
- * Claude Code is the first adapter; Codex and Antigravity follow in Contesora
- * Desk (phase 3).
+ * This is the command-line runner's quick path: Claude Code, unpinned. Contesora
+ * Desk runs every tool through runner/boundary.js, which pins the program by hash
+ * and scrubs its environment too.
  */
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { CLAUDE_LOCKED, withoutEmails } from './boundary.js';
+
+export { CLAUDE_LOCKED, withoutEmails };
 
 const FIFTEEN_MINUTES = 15 * 60_000;
 
@@ -47,26 +51,6 @@ export async function runLocked(bin, args, prompt, { timeoutMs = FIFTEEN_MINUTES
     await rm(scratch, { recursive: true, force: true });
   }
 }
-
-/** The flags that take everything away from Claude Code but the prompt and the answer. */
-export const CLAUDE_LOCKED = [
-  '-p',
-  '--safe-mode',
-  '--restricted',
-  '--tools', '',
-  '--strict-mcp-config',
-  '--no-session-persistence',
-  '--output-format', 'text',
-];
-
-/**
- * An answer with every email address taken out. Claude Code keeps the address
- * it is signed in with in its own context, where no flag removes it, and on a
- * shared universe other people read what comes back. Nothing a story needs
- * is an email address, so none leaves this computer.
- */
-export const EMAIL = /[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}/gi;
-export const withoutEmails = (text) => String(text).replace(EMAIL, '(an email address)');
 
 export function claudeAgent({ bin = 'claude', model, timeoutMs, spawnImpl } = {}) {
   const args = [...CLAUDE_LOCKED, ...(model ? ['--model', model] : [])];
