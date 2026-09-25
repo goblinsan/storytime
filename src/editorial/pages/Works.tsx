@@ -585,6 +585,14 @@ function Detail({
   const partsPending = requests.some(
     (r) => mine(r) && !r.payload?.proposed && r.artifactType === 'work_parts_request',
   );
+  // Read and Print need prose in force. Prose an agent writes arrives as a
+  // proposal, so a new work -- or one whose chapters are still proposals --
+  // has none yet; the page says so rather than leaving the links missing.
+  const readableNow = isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0);
+  const asksForProse = (r: CanonRequest) => ((r.payload as { fields?: string[] }).fields ?? []).includes('content');
+  const proseWaiting = [...proposals, ...partProposals].some(asksForProse);
+  const proseWriting = requests.some((r) => (mine(r) || partIds.has(workOf(r)))
+    && !r.payload?.proposed && r.artifactType === 'work_canon_request' && asksForProse(r));
 
   // The newest thing asked of this work, when it came to nothing. Asking again,
   // or accepting anything since, is newer and so hides it.
@@ -670,20 +678,30 @@ function Detail({
           />
           {/* The three views of a work, named as they are named in every
               view's own bar: Read, Studio, Print. */}
-          {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
+          {readableNow && (
             <Link className="editorial-link" to={readerPath(universeId, parts.length ? parts[0].id : work.id)}>Read</Link>
           )}
           {hasPages(work.type) && (
             <Link className="editorial-link" to={boardPath(universeId, isPart || !parts.length ? work.id : parts[0].id)}>Studio</Link>
           )}
-          {isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
+          {readableNow && (
             <Link className="editorial-link" to={printPath(universeId, parts.length ? parts[0].id : work.id, parts.length ? 'scope=story' : '')}>Print</Link>
           )}
         </div>
       </div>
 
+      {isReadable(work.type) && !readableNow && (
+        <p className="editorial-rail__note">
+          {proseWaiting
+            ? 'Read and Print open once its prose is in force. The prose written for it is below, waiting for you to put it in force.'
+            : proseWriting
+              ? 'Read and Print open once its prose is written and put in force. It is being written now.'
+              : `Read and Print open once ${parts.length ? 'a part' : 'it'} has prose.`}
+        </p>
+      )}
+
       {/* A whole story is published, never one of its parts on its own. */}
-      {!isPart && isReadable(work.type) && (parts.length ? partWords > 0 : work.words > 0) && (
+      {!isPart && readableNow && (
         <PublishControl workId={work.id} title={work.title} onSaid={onSaid} />
       )}
 
