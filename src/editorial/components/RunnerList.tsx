@@ -26,6 +26,8 @@ const seen = (at: string | null) => {
 export default function RunnerList() {
   const runners = useAsync((signal) => editorialApi.listRunners(signal), []);
   const [code, setCode] = useState(pairingCode);
+  // Opened from a runner's pairing link: the one time the form is shown.
+  const [pairing] = useState(() => Boolean(pairingCode()));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [approved, setApproved] = useState<string | null>(null);
@@ -46,10 +48,10 @@ export default function RunnerList() {
   return (
     <section className="editorial-band editorial-settings-panel" id="your-agent">
       <div className="editorial-section-header">
-        <h2 className="editorial-section-title">Your agent</h2>
+        <h2 className="editorial-section-title">Contesora Desk</h2>
       </div>
       <p className="editorial-briefing__summary">
-        Requests you file here are answered by an agent on your own computer, Claude Code or Codex, through Contesora Desk. It sees only the request, and cannot run commands or open your files. Until one is connected, requests wait.
+        Contesora on your Mac: your universe kept where you choose, on the Mac itself or in your own Postgres, and your own agent, Claude Code or Codex, answering your requests and talking things over with you in Collaborate. You choose how much the agent may do.
       </p>
       <div className="editorial-field__actions">
         <a className="editorial-button editorial-button--secondary" href={editorialApi.deskDownloadUrl()}>
@@ -57,9 +59,16 @@ export default function RunnerList() {
         </a>
       </div>
       <p className="editorial-rail__note">
-        For Macs with Apple silicon. Open the download and drag Contesora Desk to Applications. It is not signed by Apple yet, so the first time you open it macOS refuses: open System Settings, then Privacy &amp; Security, and choose Open Anyway. Desk then shows a code to enter below.
+        For Macs with Apple silicon. Open the download, drag Contesora Desk to Applications, and open it. It is not signed by Apple yet, so the first time macOS refuses: open System Settings, then Privacy &amp; Security, and choose Open Anyway.
       </p>
       {approved && <p className="editorial-rail__note" role="status">Connected {approved}. It starts answering once it is running.</p>}
+      {/* Connecting a computer to universes kept here: the runner from before
+          Desk 0.2, which a pairing link still opens and which can be removed
+          here. Desk 0.2 keeps a universe on the author's side and needs none of it. */}
+      {(pairing || (runners.status === 'ready' && runners.data.length > 0)) && (
+        <h3 className="editorial-section-title">Computers answering for universes kept here</h3>
+      )}
+      {pairing && (
       <form onSubmit={(event) => { event.preventDefault(); void approve(); }}>
         <label className="editorial-form-label" htmlFor="runner-code">Code shown on your computer</label>
         <input
@@ -78,6 +87,7 @@ export default function RunnerList() {
           <button type="submit" className="editorial-button editorial-button--secondary" disabled={busy || !code.trim()}>Connect this computer</button>
         </div>
       </form>
+      )}
       {runners.status === 'loading' && <LoadingState label="Reading your computers…" />}
       {runners.status === 'error' && <ErrorState title="Could not load your computers" error={runners.error} onRetry={runners.retry} />}
       {runners.status === 'ready' && runners.data.length > 0 && (
