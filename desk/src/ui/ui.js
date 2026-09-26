@@ -215,6 +215,7 @@ function render() {
   $('notice-text').textContent = notice ?? '';
 
   renderStorage(s);
+  $('back-to-app').hidden = !s.storage.running;
 
   const ready = s.agents.some((a) => a.state === 'ready');
   // Pairing with contesora.com is for universes kept in Contesora cloud, which
@@ -278,6 +279,7 @@ $('cancel-storage').addEventListener('click', () => { editing = false; render();
 $('ask-other').addEventListener('click', () => { editing = true; render(); });
 $('change-storage').addEventListener('click', () => { editing = true; render(); });
 $('open-app').addEventListener('click', () => act(() => window.desk.openApp()));
+$('back-to-app').addEventListener('click', () => act(() => window.desk.openApp()));
 $('ask-yes').addEventListener('click', () => act(async () => {
   said('ask-result', 'Working…');
   const answer = await window.desk.updateDatabase();

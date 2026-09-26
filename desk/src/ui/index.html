@@ -8,10 +8,12 @@
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
-  <div class="drag" aria-hidden="true"></div>
   <main class="desk" id="desk" aria-live="polite">
     <header class="masthead">
-      <h1>Contesora Desk</h1>
+      <div class="masthead-row">
+        <h1>Desk settings</h1>
+        <button type="button" class="secondary" id="back-to-app" hidden>Back to Contesora</button>
+      </div>
       <p class="status" id="status"><span class="dot" id="status-dot"></span><span id="status-text">Starting…</span></p>
     </header>
 

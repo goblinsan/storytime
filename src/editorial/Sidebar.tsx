@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { DESK_BUILD } from './account';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { UniverseSummary } from './types';
 import { editorialApi } from './api';
@@ -418,6 +419,21 @@ export function Sidebar({
                   </NavLink>
                 )}
               </li>
+              {/* In Contesora Desk, its settings open over the app in the same
+                  window: Desk catches this address rather than loading it. */}
+              {DESK_BUILD && (
+                <li>
+                  <a
+                    href="/desk/open-settings"
+                    className="editorial-sidebar__link"
+                    title={collapsed ? 'Desk settings' : undefined}
+                    aria-label={collapsed ? 'Desk settings' : undefined}
+                  >
+                    <FontAwesomeIcon icon={faGear} className="editorial-sidebar__icon" aria-hidden="true" />
+                    <span className="editorial-sidebar__text">Desk settings</span>
+                  </a>
+                </li>
+              )}
             </ul>
           </nav>
         </div>

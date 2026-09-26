@@ -1,5 +1,5 @@
 import {
-  BrowserWindow, Menu, Notification, Tray, app, ipcMain, nativeImage, session, shell,
+  BrowserWindow, Menu, Notification, Tray, WebContentsView, app, ipcMain, nativeImage, session, shell,
 } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,14 +22,16 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 let tray = null;
-let win = null;
+// The one window (the app, from the local server) and Desk settings, shown over it in the same window.
+let mainWin = null;
+let settingsView = null;
+let settingsShown = false;
 let runner = null;
 let pairing = null;
 let quitting = false;
 // The Contesora server Desk runs (src/server.js), and the window showing the app from it.
 let local = null;
 let localError = null;
-let appWin = null;
 let appLoadedFor = null;
 // A Postgres of the author's that needs setting up or updating, waiting for their word.
 let databaseAsk = null;
@@ -54,7 +56,7 @@ if (SMOKE) {
 }
 
 if (!SMOKE && !app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => showWindow());
+app.on('second-instance', () => (local ? showApp() : showSettings()));
 
 
 // ── The author's agent, at the reach they chose (docs/contesora-desk-intent.md) ──
@@ -248,7 +250,7 @@ async function startPairing() {
     pairing = null;
     live.connection = 'connected';
     await restart();
-    showWindow();
+    showSettings();
   }).catch(async (error) => {
     pairing = null;
     live.connection = store.readToken() ? 'connected' : 'none';
@@ -301,7 +303,7 @@ async function view() {
 
 async function push() {
   refreshTray();
-  if (win && !win.isDestroyed()) win.webContents.send('desk:state', await view());
+  if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('desk:state', await view());
 }
 
 function statusLine() {
@@ -312,7 +314,7 @@ function statusLine() {
   if (!local) return 'Starting Contesora…';
   if (pairing) return 'Waiting for you to approve the code';
   if (!s.token) return live.connection === 'revoked' ? 'Disconnected on the site' : 'Not connected';
-  if (s.paused) return 'Paused';
+  if (s.paused) return 'Paused: your agent is not answering';
   if (live.attention) return 'Needs your attention';
   if (live.current) return `Answering: ${live.current.label}`;
   if (live.offline) return 'Cannot reach Contesora; trying again';
@@ -326,18 +328,20 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: statusLine(), enabled: false },
     { type: 'separator' },
-    { label: 'Open Contesora', enabled: Boolean(local), click: () => openApp() },
-    { label: 'Desk settings…', click: () => showWindow() },
-    ...(s.token ? [{ label: s.paused ? 'Resume answering' : 'Pause answering', click: () => setPaused(!s.paused) }] : []),
+    { label: 'Open Contesora', enabled: Boolean(local), click: () => showApp() },
+    { label: 'Desk settings…', click: () => showSettings() },
+    ...(s.agent || s.token ? [{ label: s.paused ? 'Resume answering' : 'Pause answering', click: () => setPaused(!s.paused) }] : []),
     { label: 'Open contesora.com', click: () => shell.openExternal(s.site) },
     { type: 'separator' },
     { label: 'Quit Contesora Desk', click: () => { quitting = true; stop(); app.quit(); } },
   ]));
 }
 
+/** Paused, the agent answers nothing: the server runs without it, and the runner stops. */
 async function setPaused(paused) {
   await store.update({ paused });
   if (paused) stop(); else await start();
+  await restartLocal();
   await push();
 }
 
@@ -348,37 +352,7 @@ function notify(kind, body) {
   if (Notification.isSupported()) new Notification({ title: 'Contesora Desk', body }).show();
 }
 
-// ── The window ──
-
-function createWindow() {
-  win = new BrowserWindow({
-    width: 460,
-    height: 680,
-    minWidth: 400,
-    minHeight: 520,
-    show: false,
-    title: 'Contesora Desk',
-    fullscreenable: false,
-    titleBarStyle: 'hiddenInset',
-    webPreferences: {
-      preload: path.join(here, 'preload.cjs'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-    },
-  });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (event) => event.preventDefault());
-  win.on('close', (event) => {
-    if (quitting) return;
-    event.preventDefault();
-    win.hide();
-  });
-  win.webContents.on('did-finish-load', () => { void push(); });
-  void win.loadFile(path.join(here, 'ui', 'index.html'));
-}
-
-// ── The Contesora server, and the app window ──
+// ── The Contesora server ──
 
 const serverRoot = () => (app.isPackaged
   ? path.join(process.resourcesPath, 'server')
@@ -426,6 +400,7 @@ function serverSettings() {
 
 /** The agent the server runs (server/deskAgent.js), when one is chosen. */
 async function agentEnv() {
+  if (store.get().paused) return {};
   const agent = await chosenAgent();
   if (!agent.ok) return {};
   return { CONTESORA_DESK_AGENT: JSON.stringify({ name: agent.name, path: agent.path, reach: agent.reach, model: null }) };
@@ -490,7 +465,7 @@ async function restartLocal() {
   const started = await startLocal();
   await push();
   // A window already open follows the server to its new database.
-  if (started && appWin && !appWin.isDestroyed() && appWin.isVisible()) openApp();
+  if (started && mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !settingsShown) showApp();
   return started;
 }
 
@@ -557,8 +532,16 @@ const ownPage = (url) => {
   }
 };
 
-function createAppWindow() {
-  appWin = new BrowserWindow({
+// ── The one window ──
+
+/**
+ * One window, "Contesora". Its page is the app, from the local server, with no
+ * way into Desk: the author's own writing is shown there, and none of it
+ * reaches Desk's controls. Desk settings is its own page (ui/index.html, with
+ * the preload bridge), shown over the app in the same window when asked for.
+ */
+function createMainWindow() {
+  mainWin = new BrowserWindow({
     width: 1320,
     height: 880,
     minWidth: 900,
@@ -567,58 +550,122 @@ function createAppWindow() {
     title: 'Contesora',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  // The window shows the local server's pages and nothing else; anything
-  // else a page links to opens in the author's browser.
+  // The app shows the local server's pages and nothing else; anything else a
+  // page links to opens in the author's browser.
   const outside = (url) => { if (/^https?:\/\//.test(url) && !ownPage(url)) void shell.openExternal(url); };
-  appWin.webContents.setWindowOpenHandler(({ url }) => {
+  mainWin.webContents.setWindowOpenHandler(({ url }) => {
     if (ownPage(url)) return { action: 'allow' };
     outside(url);
     return { action: 'deny' };
   });
-  appWin.webContents.on('will-navigate', (event, url) => {
-    // The app's "Choose an agent" link: Desk's settings, not a page.
+  mainWin.webContents.on('will-navigate', (event, url) => {
+    // The app's "Desk settings" and "Choose an agent" links: Desk's settings, not a page.
     if (ownPage(url) && new URL(url).pathname === '/desk/open-settings') {
       event.preventDefault();
-      showWindow();
+      showSettings();
       return;
     }
     if (ownPage(url)) return;
     event.preventDefault();
     outside(url);
   });
-  appWin.on('close', (event) => {
+  mainWin.on('close', (event) => {
     if (quitting) return;
     event.preventDefault();
-    appWin.hide();
+    mainWin.hide();
     app.dock?.hide();
   });
+
+  settingsView = new WebContentsView({
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  settingsView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  settingsView.webContents.on('will-navigate', (event) => event.preventDefault());
+  settingsView.webContents.on('did-finish-load', () => { void push(); });
+  void settingsView.webContents.loadFile(path.join(here, 'ui', 'index.html'));
+  mainWin.contentView.addChildView(settingsView);
+  const fit = () => {
+    const [width, height] = mainWin.getContentSize();
+    settingsView.setBounds({ x: 0, y: 0, width, height });
+  };
+  mainWin.on('resize', fit);
+  fit();
+  settingsView.setVisible(false);
 }
 
-/** Shows the app, logged in to this launch of the server. */
-function openApp({ show = true } = {}) {
+function showMainWindow(show) {
+  if (!mainWin || mainWin.isDestroyed()) createMainWindow();
+  if (show) {
+    app.dock?.show();
+    mainWin.show();
+    mainWin.focus();
+  }
+}
+
+/** Shows the app, logged in to this launch of the server; with no server running, Desk settings says why. */
+function showApp({ show = true } = {}) {
   if (!local) {
-    showWindow();
+    showSettings({ show });
     return null;
   }
-  if (!appWin || appWin.isDestroyed()) createAppWindow();
+  showMainWindow(show);
   // A new launch of the server has a new token: the window proves it again.
   if (appLoadedFor !== local.token) {
     appLoadedFor = local.token;
-    void appWin.loadURL(local.enterUrl);
+    void mainWin.webContents.loadURL(local.enterUrl);
   }
-  if (show) {
-    app.dock?.show();
-    appWin.show();
-    appWin.focus();
-  }
-  return appWin;
+  settingsShown = false;
+  settingsView.setVisible(false);
+  mainWin.setTitle('Contesora');
+  if (show) mainWin.webContents.focus();
+  return mainWin;
 }
 
-function showWindow() {
-  if (!win || win.isDestroyed()) createWindow();
-  win.show();
-  win.focus();
+/** Shows Desk settings over the app, in the same window. */
+function showSettings({ show = true } = {}) {
+  showMainWindow(show);
+  settingsShown = true;
+  settingsView.setVisible(true);
+  mainWin.setTitle('Contesora: Desk settings');
+  if (show) settingsView.webContents.focus();
+  void push();
   void refreshUniverses();
+}
+
+function setAppMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { label: 'Desk Settings…', accelerator: 'CommandOrControl+,', click: () => showSettings() },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { label: 'Quit Contesora Desk', accelerator: 'CommandOrControl+Q', click: () => { quitting = true; app.quit(); } },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Contesora', accelerator: 'CommandOrControl+1', click: () => showApp() },
+        { label: 'Desk Settings', accelerator: 'CommandOrControl+2', click: () => showSettings() },
+        { type: 'separator' },
+        { label: 'Reload', accelerator: 'CommandOrControl+R', click: () => { if (!settingsShown && local) mainWin?.webContents.reload(); } },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+  ]));
 }
 
 function registerIpc() {
@@ -681,7 +728,7 @@ function registerIpc() {
   handle('desk:test-pictures', (s3) => testPictures(s3 ?? {}, String(s3?.secret ?? '') || (store.get().storage?.pictures === 's3' ? store.readSecret('s3-secret') : '')));
   handle('desk:save-storage', (choice) => saveStorage(choice ?? {}));
   handle('desk:update-database', () => updateDatabase());
-  handle('desk:open-app', () => { openApp(); });
+  handle('desk:open-app', () => { showApp(); });
 }
 
 app.whenReady().then(async () => {
@@ -693,8 +740,9 @@ app.whenReady().then(async () => {
     await store.update({ deviceName: `Contesora Desk on ${os.hostname().replace(/\.local$/, '')}` });
   }
   registerIpc();
-  createWindow();
+  createMainWindow();
   if (SMOKE) return smoke();
+  setAppMenu();
   const icon = nativeImage.createFromPath(path.join(here, '..', 'assets', 'trayTemplate.png'));
   icon.setTemplateImage(true);
   tray = new Tray(icon);
@@ -703,9 +751,9 @@ app.whenReady().then(async () => {
   await start();
   refreshTray();
   // First run, a database waiting for the author's word, or one that would not
-  // start: the settings window says what is needed. Otherwise, the app.
-  if (local) openApp();
-  else showWindow();
+  // start: Desk settings says what is needed. Otherwise, the app.
+  if (local) showApp();
+  else showSettings();
 });
 
 /**
@@ -821,9 +869,9 @@ async function smoke() {
   };
 
   // The settings window, as before.
-  await new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
+  await new Promise((resolve) => settingsView.webContents.once('did-finish-load', resolve));
   await new Promise((resolve) => setTimeout(resolve, 500));
-  const page = await win.webContents.executeJavaScript(`({
+  const page = await settingsView.webContents.executeJavaScript(`({
     bridge: typeof window.desk?.view === 'function',
     node: typeof require !== 'undefined' || typeof process !== 'undefined',
     agents: [...document.querySelectorAll('#agent-list .row-name')].map((n) => n.textContent),
@@ -845,7 +893,7 @@ async function smoke() {
   if (made.status !== 201) failures.push(`making a universe got ${made.status}`);
 
   // The app window, shown from the server, listing it.
-  const view = openApp({ show: false });
+  const view = showApp({ show: false });
   await new Promise((resolve) => view.webContents.once('did-finish-load', resolve));
   let shows = false;
   for (let i = 0; i < 40 && !shows; i += 1) {
@@ -864,6 +912,31 @@ async function smoke() {
     await writeFile(process.env.CONTESORA_DESK_SMOKE_SHOT, (await view.webContents.capturePage()).toPNG());
   }
   if (appPage.node) failures.push('the app window can reach Node');
+
+  // One window: the app's "Desk settings" link brings settings over the app,
+  // in the same window, without the app leaving its page; Back returns to it.
+  const windows = BrowserWindow.getAllWindows().length;
+  if (windows !== 1) failures.push(`Desk has ${windows} windows, not one`);
+  const before = view.webContents.getURL();
+  await view.webContents.executeJavaScript(`document.querySelector('a[href="/desk/open-settings"]')?.click(); true`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  if (process.env.CONTESORA_DESK_SMOKE_SHOT) {
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(process.env.CONTESORA_DESK_SMOKE_SHOT.replace(/\.png$/, '-settings.png'), (await settingsView.webContents.capturePage()).toPNG());
+  }
+  const oneWindow = {
+    windows,
+    sidebarLink: await view.webContents.executeJavaScript(`Boolean(document.querySelector('a[href="/desk/open-settings"]'))`),
+    settingsShown,
+    appStayed: view.webContents.getURL() === before,
+    backShown: await settingsView.webContents.executeJavaScript(`!document.getElementById('back-to-app').hidden`),
+  };
+  await settingsView.webContents.executeJavaScript(`document.getElementById('back-to-app').click(); true`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  oneWindow.backToApp = !settingsShown;
+  if (!oneWindow.sidebarLink) failures.push('the app has no Desk settings link');
+  if (!oneWindow.settingsShown || !oneWindow.appStayed) failures.push('the Desk settings link did not bring settings over the app');
+  if (!oneWindow.backShown || !oneWindow.backToApp) failures.push('Back to Contesora did not return to the app');
   if (appPage.signIn) failures.push('the app shows the public site\'s sign-in or notice');
 
   // A page from anywhere else, in the same browser (so holding Desk's cookie), cannot read from the server.
@@ -876,7 +949,7 @@ async function smoke() {
   stranger.destroy();
   if (stolen !== 'blocked') failures.push(`a page from elsewhere could read: ${stolen}`);
 
-  finish({ page, server: { refused, made: made.status, shows, appPage, stranger: stolen } });
+  finish({ page, server: { refused, made: made.status, shows, appPage, stranger: stolen }, oneWindow });
 }
 
 app.on('before-quit', () => { quitting = true; stop(); local?.stop(); });

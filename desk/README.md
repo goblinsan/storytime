@@ -32,6 +32,20 @@ universe is kept in Desk's folder (`~/Library/Application Support/Contesora
 Desk/universe`, PGlite) and its pictures beside it (`pictures/`). The server's
 log is `~/Library/Logs/Contesora Desk/server.log`.
 
+## One window
+
+Desk is one window, "Contesora". Its page is the app from the local server,
+which has no way into Desk: the author's own writing is shown there, and none
+of it reaches Desk's controls. Desk settings (`src/ui/`, with the preload
+bridge) is its own page, a `WebContentsView` shown over the app in the same
+window: from the app's sidebar ("Desk settings", a link to
+`/desk/open-settings` that Desk catches instead of loading), from Desk
+Settings… (⌘,) in the app menu, or from the menu bar. "Back to Contesora"
+returns. Before a universe's storage is chosen, or when the server will not
+start, the window shows settings. The menu bar keeps status, Open Contesora,
+Desk settings, Pause answering (the server runs without the agent until
+resumed) and Quit.
+
 ## Where the universe lives
 
 The first run asks, in the settings window, before starting anything:
