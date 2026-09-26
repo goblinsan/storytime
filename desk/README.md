@@ -32,14 +32,34 @@ universe is kept in Desk's folder (`~/Library/Application Support/Contesora
 Desk/universe`, PGlite) and its pictures beside it (`pictures/`). The server's
 log is `~/Library/Logs/Contesora Desk/server.log`.
 
+## Where the universe lives
 
+The first run asks, in the settings window, before starting anything:
+
+- **On this Mac** (the default): PGlite in Desk's folder. Nothing to set up.
+- **My Postgres**: a connection string (your server, Supabase, Neon), tested
+  with `server/database.js status` before it is saved, and kept encrypted with
+  the Keychain. An empty or out-of-date database is not touched until the
+  author says so ("Set it up" / "Update it", which runs `server/database.js
+  migrate`); one a newer Contesora made is refused.
+- **Pictures**: a folder beside the universe (the default), or S3-compatible
+  object storage (R2, S3, Supabase Storage), tested with `server/pictures.js
+  check` (it writes `.contesora-desk-check` and reads it back); the secret key
+  is kept in the Keychain.
+
+Changing any of it later restarts the server on the new choice, and an open app
+window follows it. The settings file (`desk.json`) holds only what is safe to
+see: the Postgres is described by user, host and database, never its password.
+
+## Working on it
 
 ```bash
 cd desk
 npm install
 npm start          # runs it (menu bar + window); CONTESORA_DESK_SITE=http://localhost:3001 for a local site
 npm run smoke      # starts headless with throwaway settings, checks the window and bridge, quits
-npm run e2e        # the whole path against a local public-profile site on the test database
+npm run e2e        # the runner path against a local public-profile site on the test database
+node --env-file=../.env.test test/setup.mjs   # setup, every path, headless (npm run stage first)
 npm run dist       # dist/Contesora-Desk-<version>-arm64.dmg, unsigned
 ```
 
