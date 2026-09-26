@@ -15,9 +15,11 @@
     "test": "node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs run",
     "test:watch": "node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs",
     "routes:inventory": "node scripts/route-inventory.mjs",
-    "pictures:sync": "node --env-file-if-exists=.env scripts/sync-pictures.mjs"
+    "pictures:sync": "node --env-file-if-exists=.env scripts/sync-pictures.mjs",
+    "test:pglite": "CONTESORA_TEST_DATABASE_URL=pglite:memory node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.5.8",
     "@fortawesome/fontawesome-svg-core": "^7.2.0",
     "@fortawesome/free-regular-svg-icons": "^7.2.0",
     "@fortawesome/free-solid-svg-icons": "^7.2.0",

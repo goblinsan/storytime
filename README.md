@@ -90,6 +90,11 @@ See [docs/asking-for-canon.md](docs/asking-for-canon.md) for the whole loop.
   `STORYTIME_DATABASE_URL` is still read, so a host can be migrated after the
   deploy rather than during it. Every `CONTESORA_*` setting answers to its old
   `STORYTIME_*` name the same way; the server names any it still sees at boot.
+- `CONTESORA_DATABASE_DIR`, or a `CONTESORA_DATABASE_URL` of `pglite:<folder>`:
+  Postgres kept in a folder and run inside the server by PGlite, with nothing
+  else to install, as Contesora Desk keeps a universe on the author's computer.
+  It starts empty until migrated. `pglite:memory` keeps nothing: `npm run
+  test:pglite` runs the whole suite on it, as `npm test` does on Postgres.
 - `LLM_BASE_URL`: local LLM API base URL.
 - `LLM_MODEL`: local model name.
 - `LLM_PROVIDER`: `ollama` by default, or `openai-compatible`.
