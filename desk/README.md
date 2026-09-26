@@ -70,6 +70,18 @@ both answer at both levels, and at look things up neither could write a file.
 With no agent chosen, the app says requests are waiting (`GET /api/desk/status`)
 and its link opens Desk settings.
 
+**Looking things up in the universe.** At *look things up*, the agent also gets
+the universe as read-only MCP tools (`server/mcpUniverse.js`, the server named
+`contesora`): `list_universes`, `search` (every word, through records' fields
+and works' prose), `read_record`, `read_work` (all parts, or one), and
+`canon_index`. They ask Desk's own server (`/api/desk/lookup`,
+`server/deskLookup.js`) with this launch's token, which is kept in a file only
+the author can read for the length of one request, never on a command line.
+Claude Code is allowed the tools in advance (`mcp__contesora`); Codex takes the
+server as config overrides. Checked on 2026-09-26 with the real tools: asked
+something recorded only in a character's history, Claude Code and Codex both
+looked it up, and so did Claude through Collaborate in the packaged app.
+
 ## Working on it
 
 ```bash

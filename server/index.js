@@ -1,6 +1,7 @@
 import app from './app.js';
 import { databaseStatus, migrate, pendingMigrations } from './db.js';
 import { deskStartup } from './deskDatabase.js';
+import { setDeskOrigin } from './deskAgent.js';
 import { startRelaySweep, startRequestSweep } from './routes/generatedDrafts.js';
 import { currentProfile } from './profile.js';
 import { adoptUnownedUniverses, nameOperator } from './accounts.js';
@@ -74,6 +75,7 @@ if (profile === 'desk') {
 const host = profile === 'desk' ? '127.0.0.1' : undefined;
 const server = app.listen(PORT, host, () => {
   const { port } = server.address();
+  if (profile === 'desk') setDeskOrigin(`http://127.0.0.1:${port}`);
   console.log(`Contesora API server (${profile} profile) running on http://${host ?? 'localhost'}:${port}`);
   // Answer requests filed on any server sharing this database, not only here.
   // The public profile runs no agent, so it has nothing to sweep for; Desk's

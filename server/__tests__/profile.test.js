@@ -57,9 +57,11 @@ describe('the deployment profile', () => {
     const desk = routeInventory(createApp({ profile: 'desk', desk: { token: 't'.repeat(40) } })).filter((line) => !fallback(line));
     const atRoot = operator.filter((line) => !line.includes('/storytime') && line !== 'STATIC /reference');
     // Plus Desk's own status: its agent, and requests waiting for one.
-    const deskOnly = ['GET /api/desk/status', 'USE /api/desk'];
+    const lookup = ['GET /api/desk/lookup/universes', 'GET /api/desk/lookup/search', 'GET /api/desk/lookup/record/:kind/:id',
+      'GET /api/desk/lookup/index/:universe', 'GET /api/desk/lookup/work/:id'];
+    const deskOnly = ['GET /api/desk/status', 'USE /api/desk', 'USE /api/desk/lookup', ...lookup];
     expect(desk.filter((line) => !deskOnly.includes(line))).toEqual(atRoot);
-    expect(deskOnly.filter((line) => desk.includes(line))).toEqual(['GET /api/desk/status']);
+    expect(deskOnly.filter((line) => desk.includes(line) && line.startsWith('GET'))).toEqual(['GET /api/desk/status', ...lookup]);
     expect(desk.filter((line) => line.includes('/storytime'))).toEqual([]);
   });
 

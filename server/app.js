@@ -41,6 +41,7 @@ import { conversationPendingRouter } from './conversationRelay.js';
 import { deskDownloadRouter } from './deskRelease.js';
 import { deskGuard } from './deskGuard.js';
 import { deskStatusRouter } from './deskStatus.js';
+import { deskLookupRouter } from './deskLookup.js';
 import db from './db.js';
 import { env } from './env.js';
 
@@ -139,6 +140,8 @@ export function createApp({ profile = currentProfile(), access, auth, desk } = {
     if (isPublic) app.use(`${prefix}/runner`, runnerRouter());
     // Desk's own status: its agent, and requests waiting for one (desk profile only).
     if (isDesk) app.use(`${prefix}/desk`, deskStatusRouter());
+    // Reading the universe, for the author's agent (server/mcpUniverse.js).
+    if (isDesk) app.use(`${prefix}/desk/lookup`, deskLookupRouter());
     // Contesora Desk, for a signed-in author to download.
     if (isPublic) app.use(`${prefix}/downloads`, deskDownloadRouter());
     // A Collaborate answer from the asker's runner, collected by the page that asked.

@@ -23,7 +23,7 @@
  * command-line runner all use it (server/__tests__/runnerBoundary.test.js).
  */
 import { spawn } from 'node:child_process';
-import { access, constants, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { access, constants, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 
@@ -79,6 +79,30 @@ const withModel = (flag, model) => (model ? [flag, model] : []);
 const codexTail = ({ scratch, answerFile, model }) => [...withModel('--model', model), '-C', scratch, '-o', answerFile, '-'];
 
 /**
+ * The universe, as read-only tools (server/mcpUniverse.js), for an agent that
+ * may look things up: the MCP server named "contesora". Claude reads it from
+ * an MCP config file and is allowed its tools in advance; Codex takes it as
+ * config overrides. Its address and token are in a file only the author can
+ * read, never on the command line.
+ */
+export const LOOKUP_SERVER = 'contesora';
+const claudeLookup = ({ model, mcp }) => [
+  '-p',
+  '--tools', CLAUDE_LOOKUP_TOOLS,
+  '--allowedTools', mcp ? `${CLAUDE_LOOKUP_TOOLS},mcp__${LOOKUP_SERVER}` : CLAUDE_LOOKUP_TOOLS,
+  ...(mcp ? ['--mcp-config', mcp.claudeFile] : []),
+  '--strict-mcp-config',
+  '--no-session-persistence',
+  '--output-format', 'text',
+  ...withModel('--model', model),
+];
+const codexMcp = (mcp) => (mcp ? [
+  '-c', `mcp_servers.${LOOKUP_SERVER}.command=${JSON.stringify(mcp.command)}`,
+  '-c', `mcp_servers.${LOOKUP_SERVER}.args=${JSON.stringify([mcp.script, '--config', mcp.tokenFile])}`,
+  '-c', `mcp_servers.${LOOKUP_SERVER}.env={ ${Object.entries(mcp.env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')} }`,
+] : []);
+
+/**
  * The agents a runner can answer with, and the argument list for each level
  * it offers. Nothing from a request reaches the arguments but the folders the
  * runner made (and the request itself, for a tool that takes it only as an argument).
@@ -91,7 +115,7 @@ export const TOOLS = {
     answer: 'stdout',
     levels: {
       answer: ({ model }) => [...CLAUDE_LOCKED, ...withModel('--model', model)],
-      lookup: ({ model }) => [...CLAUDE_LOOKUP, ...withModel('--model', model)],
+      lookup: claudeLookup,
       full: null,
     },
     install: 'https://claude.com/claude-code',
@@ -104,7 +128,7 @@ export const TOOLS = {
     env: ['CODEX_HOME'],
     levels: {
       answer: (ctx) => [...CODEX_LOCKED, ...codexTail(ctx)],
-      lookup: (ctx) => [...CODEX_LOOKUP, ...codexTail(ctx)],
+      lookup: (ctx) => [...CODEX_LOOKUP, ...codexMcp(ctx.mcp), ...codexTail(ctx)],
       full: null,
     },
     install: 'https://developers.openai.com/codex/cli',
@@ -174,10 +198,11 @@ const ONE_MEGABYTE = 1024 * 1024;
 
 /**
  * Runs a tool on one request at the given reach; resolves with the answer.
- * `chosen` is { path } as Desk found it.
+ * `chosen` is { path } as Desk found it. `lookup`, for any reach but answer
+ * only, is the universe's tools: { command, script, origin, token, env }.
  */
 export async function runTool(name, chosen, prompt, {
-  reach = 'answer', model, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
+  reach = 'answer', model, lookup = null, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
 } = {}) {
   const tool = TOOLS[name];
   if (!tool) throw new BoundaryError(`No agent called "${name}".`, 'unknown');
@@ -201,8 +226,17 @@ export async function runTool(name, chosen, prompt, {
   const answers = await realpath(await mkdtemp(path.join(tmpdir(), 'contesora-answer-')));
   const answerFile = path.join(answers, 'answer.txt');
   try {
+    let mcp = null;
+    if (lookup && reach !== 'answer') {
+      const tokenFile = path.join(answers, 'contesora-lookup.json');
+      await writeFile(tokenFile, JSON.stringify({ origin: lookup.origin, token: lookup.token }), { mode: 0o600 });
+      const args = [lookup.script, '--config', tokenFile];
+      const claudeFile = path.join(answers, 'mcp.json');
+      await writeFile(claudeFile, JSON.stringify({ mcpServers: { [LOOKUP_SERVER]: { type: 'stdio', command: lookup.command, args, env: lookup.env ?? {} } } }), { mode: 0o600 });
+      mcp = { command: lookup.command, script: lookup.script, tokenFile, claudeFile, env: lookup.env ?? {} };
+    }
     const stdout = await new Promise((resolve, reject) => {
-      const child = spawnImpl(chosen.path, argsFor({ scratch, answerFile, model, prompt }), {
+      const child = spawnImpl(chosen.path, argsFor({ scratch, answerFile, model, prompt, mcp }), {
         cwd: scratch, env: lockedEnv(chosen.path, { from, allow: tool.env ?? [] }), shell: false, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let out = '';

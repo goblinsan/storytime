@@ -9,7 +9,7 @@
  */
 import db from './db.js';
 
-const SPECS = {
+export const SPECS = {
   character: {
     table: 'characters', name: 'name', word: 'character',
     fields: [['role', 'Role'], ['background', 'History'], ['description', 'Bearing'], ['appearance', 'Appearance'],

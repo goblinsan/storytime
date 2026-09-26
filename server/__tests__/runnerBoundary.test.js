@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  CLAUDE_LOCKED, CLAUDE_LOOKUP, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, discover, levelsOf, lockedEnv, runTool,
+  CLAUDE_LOCKED, CLAUDE_LOOKUP, CLAUDE_LOOKUP_TOOLS, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, discover, levelsOf, lockedEnv, runTool,
 } from '../../runner/boundary.js';
 
 const STAND_IN = `#!${process.execPath}
@@ -140,6 +140,41 @@ describe('running an agent', () => {
     await expect(check('claude', { path: claude }, { reach: 'lookup' })).resolves.toMatchObject({ ok: true });
     const silent = await makeTool('silent', `#!${process.execPath}\nprocess.stdin.resume().on('end', () => process.stdout.write('hmm'));`);
     await expect(check('claude', { path: silent })).resolves.toMatchObject({ ok: false, reason: expect.stringMatching(/instead of "ready"/) });
+  });
+
+  it('hands the universe\'s tools to an agent that may look things up, and never to one that may only answer', async () => {
+    const reporter = await makeTool('claude-reporter', `#!${process.execPath}
+const fs = require('fs');
+process.stdin.resume().on('end', () => {
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf('--mcp-config');
+  const mcp = at >= 0 ? JSON.parse(fs.readFileSync(argv[at + 1], 'utf8')) : null;
+  const tokenFile = mcp ? mcp.mcpServers.contesora.args[2] : null;
+  process.stdout.write(JSON.stringify({ argv, mcp, tokenFile, tokenMode: tokenFile ? (fs.statSync(tokenFile).mode & 0o777) : null, token: tokenFile ? JSON.parse(fs.readFileSync(tokenFile, 'utf8')) : null }));
+});
+`);
+    const lookup = { command: '/usr/local/bin/node', script: '/app/server/mcpUniverse.js', origin: 'http://127.0.0.1:4000', token: 'launch-token', env: { ELECTRON_RUN_AS_NODE: '1' } };
+    const seen = JSON.parse(await runTool('claude', { path: reporter }, 'q', { reach: 'lookup', lookup }));
+    expect(seen.argv[seen.argv.indexOf('--allowedTools') + 1]).toBe(`${CLAUDE_LOOKUP_TOOLS},mcp__contesora`);
+    expect(seen.argv).toContain('--strict-mcp-config');
+    expect(seen.mcp.mcpServers.contesora).toMatchObject({ type: 'stdio', command: '/usr/local/bin/node', env: { ELECTRON_RUN_AS_NODE: '1' } });
+    expect(seen.mcp.mcpServers.contesora.args.slice(0, 2)).toEqual(['/app/server/mcpUniverse.js', '--config']);
+    expect(seen.token).toEqual({ origin: 'http://127.0.0.1:4000', token: 'launch-token' });
+    expect(seen.tokenMode).toBe(0o600);
+    expect(seen.argv.join(' ')).not.toContain('launch-token');
+    expect(existsSync(seen.tokenFile)).toBe(false);
+    const answering = JSON.parse(await runTool('claude', { path: reporter }, 'q', { reach: 'answer', lookup }));
+    expect(answering.argv).toEqual(CLAUDE_LOCKED);
+    expect(answering.mcp).toBeNull();
+    const codexSeen = await report('q', 'codex', { reach: 'lookup', lookup });
+    const overrides = codexSeen.argv.filter((a) => a.startsWith('mcp_servers.contesora.'));
+    expect(overrides).toEqual([
+      'mcp_servers.contesora.command="/usr/local/bin/node"',
+      expect.stringMatching(/^mcp_servers\.contesora\.args=\["\/app\/server\/mcpUniverse\.js","--config",".+contesora-lookup\.json"\]$/),
+      'mcp_servers.contesora.env={ ELECTRON_RUN_AS_NODE = "1" }',
+    ]);
+    expect(codexSeen.argv.join(' ')).not.toContain('launch-token');
+    expect((await report('q', 'codex', { reach: 'answer', lookup })).argv.some((a) => a.startsWith('mcp_servers'))).toBe(false);
   });
 
   it('finds a tool by its symlink and records the real program', async () => {
