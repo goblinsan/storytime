@@ -20,7 +20,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { env } from './env.js';
-import { isPublic } from './profile.js';
+import { isPublic, localAgentDefault } from './profile.js';
 import { currentRoute } from './agentRoute.js';
 
 export const CANON_REQUEST = 'character_canon_request';
@@ -313,4 +313,4 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
 }
 
 /** On unless it is turned off, so the button works without a second process. */
-export const agentEnabled = () => Boolean(currentRoute()?.remote) || (!isPublic() && (env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off');
+export const agentEnabled = () => Boolean(currentRoute()?.remote) || (!isPublic() && (env('CANON_AGENT') ?? localAgentDefault()).toLowerCase() !== 'off');

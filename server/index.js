@@ -1,5 +1,5 @@
 import app from './app.js';
-import { migrate, pendingMigrations } from './db.js';
+import { databaseKind, migrate, pendingMigrations } from './db.js';
 import { startRelaySweep, startRequestSweep } from './routes/generatedDrafts.js';
 import { currentProfile } from './profile.js';
 import { adoptUnownedUniverses, nameOperator } from './accounts.js';
@@ -32,7 +32,26 @@ process.on('unhandledRejection', (reason) => {
 
 const profile = currentProfile();
 
-if (profile === 'operator') {
+if (profile === 'desk') {
+  // Desk's server answers nothing without its launch token; say so now, not on the first request.
+  if (!env('DESK_TOKEN') || env('DESK_TOKEN').length < 32) {
+    console.error('the desk profile needs CONTESORA_DESK_TOKEN (32 characters or more), which Contesora Desk sets for each launch');
+    process.exit(1);
+  }
+  // A database inside Desk is Desk's own: it is brought up to date on start.
+  // The author's own Postgres may be shared (the operator's is also migrated
+  // by the site's deploys), so Desk does not change it unasked; until it can
+  // ask (docs/desk-first-version-plan.md, 1.3), a database behind this build
+  // is refused, as the public profile refuses one.
+  if (databaseKind() === 'pglite') await migrate();
+  else {
+    const pending = await pendingMigrations();
+    if (pending.length) {
+      console.error(`the database is behind this build by ${pending.length} migration${pending.length === 1 ? '' : 's'} (${pending[0]}${pending.length > 1 ? ', ...' : ''}); Contesora Desk does not change a Postgres it does not own without asking.`);
+      process.exit(1);
+    }
+  }
+} else if (profile === 'operator') {
   await migrate();
   // Whatever was made here without a login is the operator's.
   const adopted = await adoptUnownedUniverses();
@@ -54,11 +73,15 @@ if (profile === 'operator') {
   if (env('OPERATOR_EMAIL')) await nameOperator(env('OPERATOR_EMAIL'));
 }
 
-app.listen(PORT, () => {
-  console.log(`Contesora API server (${profile} profile) running on http://localhost:${PORT}`);
+// Desk's server is for this computer alone.
+const host = profile === 'desk' ? '127.0.0.1' : undefined;
+const server = app.listen(PORT, host, () => {
+  const { port } = server.address();
+  console.log(`Contesora API server (${profile} profile) running on http://${host ?? 'localhost'}:${port}`);
   // Answer requests filed on any server sharing this database, not only here.
-  // The public profile runs no agent, so it has nothing to sweep for.
-  if (profile === 'operator') startRequestSweep();
+  // The public profile runs no agent, so it has nothing to sweep for; Desk's
+  // sweep answers only once the author has chosen an agent.
+  if (profile === 'operator' || profile === 'desk') startRequestSweep();
   // Both copies of every picture, made whole on start and hourly (R2 only).
   if (profile === 'operator') startPictureSync();
   // Runners answer other people's requests on the public site. Jobs a previous

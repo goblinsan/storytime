@@ -19,7 +19,7 @@
  * deliberately small enough to read.
  */
 import { env } from './env.js';
-import { isPublic } from './profile.js';
+import { isPublic, localAgentDefault } from './profile.js';
 import { currentRoute } from './agentRoute.js';
 
 export const SURVEY_REQUEST = 'universe_survey_request';
@@ -113,4 +113,4 @@ export function checkSurvey(answer) {
 }
 
 /** On unless it is turned off, like the other two. */
-export const surveyEnabled = () => Boolean(currentRoute()?.remote) || (!isPublic() && (env('SURVEY_AGENT') ?? env('CANON_AGENT') ?? 'on').toLowerCase() !== 'off');
+export const surveyEnabled = () => Boolean(currentRoute()?.remote) || (!isPublic() && (env('SURVEY_AGENT') ?? env('CANON_AGENT') ?? localAgentDefault()).toLowerCase() !== 'off');

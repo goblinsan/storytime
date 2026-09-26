@@ -5,7 +5,7 @@ import db from '../db.js';
 import { proseParagraphs, readPages } from '../workPages.js';
 import { panelImageContext, resolvePanelImageSettings, validatePanelImageSettings } from '../panelImageAgent.js';
 import { env } from '../env.js';
-import { isPublic } from '../profile.js';
+import { isDesk, isPublic } from '../profile.js';
 import { agentRoute, withRunner } from '../agentRoute.js';
 import { onRunnerArrives, runnerOnline } from '../runner.js';
 import {
@@ -2302,7 +2302,9 @@ export async function releaseDeadClaims() {
 
 export function startRequestSweep() {
   if (!agentEnabled()) {
-    console.log('request sweep: off (CONTESORA_CANON_AGENT=off); another server answers requests');
+    console.log(isDesk()
+      ? 'request sweep: off until an agent is chosen in Contesora Desk'
+      : 'request sweep: off (CONTESORA_CANON_AGENT=off); another server answers requests');
     return null;
   }
   // What the last server here left half-answered is answered now, not in

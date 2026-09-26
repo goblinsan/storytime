@@ -1,0 +1,141 @@
+/**
+ * The desk profile: the author's own instance inside Contesora Desk, which
+ * answers Desk and nothing else (server/deskGuard.js), and runs no agent until
+ * the author has chosen one.
+ */
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import request from 'supertest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+
+process.env.CONTESORA_DATABASE_URL ||= process.env.CONTESORA_TEST_DATABASE_URL
+  || process.env.STORYTIME_TEST_DATABASE_URL || 'postgres://unused/desk-profile-test';
+
+const { createApp } = await import('../app.js');
+const db = await import('../db.js');
+afterAll(() => db.close());
+
+const TOKEN = 'desk-launch-token-'.padEnd(48, 'x');
+const desk = () => createApp({ profile: 'desk', desk: { token: TOKEN } });
+const local = (req) => req.set('Host', '127.0.0.1:43210');
+
+describe('the desk profile’s front door', () => {
+  it('answers nothing without a launch token configured', async () => {
+    const res = await local(request(createApp({ profile: 'desk', desk: { token: '' } })).get('/api/stories')).set('Authorization', 'Bearer anything');
+    expect(res.status).toBe(503);
+  });
+
+  it('answers only this computer’s own names', async () => {
+    const res = await request(desk()).get('/api/stories').set('Host', 'evil.example:43210').set('Authorization', `Bearer ${TOKEN}`);
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses a request with no token, or the wrong one', async () => {
+    expect((await local(request(desk()).get('/api/stories'))).status).toBe(401);
+    expect((await local(request(desk()).get('/api/stories')).set('Authorization', 'Bearer wrong')).status).toBe(401);
+    expect((await local(request(desk()).get('/desk/enter?token=wrong'))).status).toBe(401);
+  });
+
+  it('lets Desk’s own tools in with the token, and sends no CORS headers to anyone', async () => {
+    const res = await local(request(desk()).get('/api/stories')).set('Authorization', `Bearer ${TOKEN}`).set('Origin', 'http://evil.example');
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('opens the window with a cookie only its own pages send', async () => {
+    const app = desk();
+    const entered = await local(request(app).get(`/desk/enter?token=${TOKEN}`));
+    expect(entered.status).toBe(302);
+    expect(entered.headers.location).toBe('/');
+    const cookie = entered.headers['set-cookie'][0];
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Strict/);
+    const jar = cookie.split(';')[0];
+    expect((await local(request(app).get('/api/stories')).set('Cookie', jar).set('Sec-Fetch-Site', 'same-origin')).status).toBe(200);
+    expect((await local(request(app).get('/api/stories')).set('Cookie', jar)).status).toBe(200);
+  });
+
+  it('refuses the cookie from another page on this computer', async () => {
+    const jar = `contesora_desk=${encodeURIComponent(TOKEN)}`;
+    // Another port on 127.0.0.1 is the same *site* to a browser, which would send a SameSite cookie.
+    expect((await local(request(desk()).post('/api/stories')).set('Cookie', jar).set('Sec-Fetch-Site', 'same-site').send({ title: 'x' })).status).toBe(401);
+    expect((await local(request(desk()).post('/api/stories')).set('Cookie', jar).set('Origin', 'http://127.0.0.1:5173').send({ title: 'x' })).status).toBe(401);
+    expect((await local(request(desk()).get('/api/stories')).set('Cookie', jar).set('Sec-Fetch-Site', 'cross-site')).status).toBe(401);
+  });
+
+  it('leaves the operator’s instance as it was: open CORS, no door', async () => {
+    const res = await request(createApp({ profile: 'operator' })).get('/api/stories').set('Origin', 'http://elsewhere.example');
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBe('*');
+  });
+});
+
+describe('the agent in Desk', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    for (const key of ['CONTESORA_PROFILE', 'CONTESORA_CANON_AGENT', 'CONTESORA_CANON_AGENT_COMMAND']) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+  });
+
+  it('is off until the author has chosen one, and on in the operator’s instance as always', async () => {
+    const { agentEnabled } = await import('../canonAgent.js');
+    const { surveyEnabled } = await import('../surveyAgent.js');
+    delete process.env.CONTESORA_CANON_AGENT;
+    delete process.env.CONTESORA_CANON_AGENT_COMMAND;
+    process.env.CONTESORA_PROFILE = 'desk';
+    expect([agentEnabled(), surveyEnabled()]).toEqual([false, false]);
+    process.env.CONTESORA_CANON_AGENT_COMMAND = 'claude';
+    expect([agentEnabled(), surveyEnabled()]).toEqual([true, true]);
+    process.env.CONTESORA_PROFILE = 'operator';
+    delete process.env.CONTESORA_CANON_AGENT_COMMAND;
+    expect(agentEnabled()).toBe(true);
+  });
+});
+
+describe('the desk server, started', () => {
+  const start = (env) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../index.js')], {
+      env: {
+        PATH: process.env.PATH, HOME: process.env.HOME, CONTESORA_PROFILE: 'desk', PORT: '0',
+        CONTESORA_DATABASE_URL: 'pglite:memory', ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    const done = (result) => { clearTimeout(timer); resolve({ ...result, out, output: () => out, child }); };
+    const timer = setTimeout(() => done({ timedOut: true }), 30_000);
+    child.stdout.on('data', (c) => {
+      out += c;
+      const m = out.match(/running on http:\/\/127\.0\.0\.1:(\d+)/);
+      if (m) done({ port: Number(m[1]) });
+    });
+    child.stderr.on('data', (c) => { out += c; });
+    child.on('exit', (code) => done({ code }));
+  });
+
+  it('refuses to start without a launch token', async () => {
+    const { code, out } = await start({});
+    expect(code).toBe(1);
+    expect(out).toMatch(/needs CONTESORA_DESK_TOKEN/);
+  }, 40_000);
+
+  it('runs on a database inside itself, on this computer only, and answers Desk', async () => {
+    const { port, child, out, output } = await start({ CONTESORA_DESK_TOKEN: TOKEN });
+    try {
+      expect(port, out).toBeGreaterThan(0);
+      const base = `http://127.0.0.1:${port}`;
+      expect((await fetch(`${base}/api/stories`)).status).toBe(401);
+      const made = await fetch(`${base}/api/stories`, {
+        method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'A universe in Desk', type: 'universe' }),
+      });
+      expect(made.status).toBe(201);
+      const list = await (await fetch(`${base}/api/stories`, { headers: { authorization: `Bearer ${TOKEN}` } })).json();
+      expect(list.map((s) => s.title)).toContain('A universe in Desk');
+      expect(output()).toMatch(/request sweep: off until an agent is chosen in Contesora Desk/);
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
+});

@@ -1,13 +1,14 @@
 # Deployment profiles
 
-Contesora runs in two places that share one codebase, one database and one
-deploy branch: the operator's own instance, and the site other people use. A
-change meant for other people could reach the operator by accident, so the
-process says which one it is:
+Contesora runs in three places that share one codebase: the operator's own
+instance and the site other people use (which also share one database and one
+deploy branch), and Contesora Desk on an author's computer. A change meant for
+one could reach another by accident, so the process says which one it is:
 
 ```
 CONTESORA_PROFILE=operator   # the default when nothing is set
 CONTESORA_PROFILE=public
+CONTESORA_PROFILE=desk
 ```
 
 ## operator
@@ -30,6 +31,27 @@ What other people use, at the root of its own hostname:
   applied and refuses to start otherwise. Migrating the shared database is the
   operator deployment's job;
 - the print view is rendered from the root, not from `/storytime`.
+
+## desk
+
+The author's own instance inside Contesora Desk (`docs/desk-first-version-plan.md`):
+
+- the operator's routes at the root, with no `/storytime` alias; reference art
+  only when `CONTESORA_REFERENCE_ORIGIN` or `CONTESORA_REFERENCE_DIR` is set;
+- it answers Desk and nothing else (`server/deskGuard.js`). Desk sets
+  `CONTESORA_DESK_TOKEN` for each launch; its window proves it once at
+  `/desk/enter?token=` for an HttpOnly, SameSite=Strict cookie, and Desk's own
+  tools send it as a bearer token. Only `127.0.0.1`, `localhost` and `[::1]`
+  are answered, a cookie counts only from this server's own origin
+  (`Sec-Fetch-Site`, `Origin`), and there is no CORS. It listens on
+  127.0.0.1 only, and will not start without a token;
+- no agent until the author chooses one: Desk sets
+  `CONTESORA_CANON_AGENT_COMMAND`, and until it does the agents are off and the
+  request sweep does not run;
+- its database is either PGlite in a folder (`CONTESORA_DATABASE_DIR`), which is
+  migrated on start, or the author's own Postgres, which it never changes
+  unasked: with migrations pending it refuses to start, as the public profile
+  does, until Desk can ask (plan step 1.3).
 
 ## Who is asking, on the public site
 

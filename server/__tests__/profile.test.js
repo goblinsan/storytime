@@ -43,13 +43,21 @@ describe('the deployment profile', () => {
 
   it('refuses a profile it does not know', () => {
     process.env.CONTESORA_PROFILE = 'staging';
-    expect(() => currentProfile()).toThrow(/CONTESORA_PROFILE must be one of operator, public/);
+    expect(() => currentProfile()).toThrow(/CONTESORA_PROFILE must be one of operator, public, desk/);
   });
 
   it.each(PROFILES)('%s answers exactly the checked-in inventory', (profile) => {
     const live = routeInventory(createApp({ profile }));
     expect(live, `docs/route-inventory/${profile}.json is stale; run npm run routes:inventory and commit it`)
       .toEqual(committed(profile).routes);
+  });
+
+  it('desk answers what the operator does at the root, without the /storytime alias or the storage node\'s reference art', () => {
+    const operator = routeInventory(createApp({ profile: 'operator' })).filter((line) => !fallback(line));
+    const desk = routeInventory(createApp({ profile: 'desk', desk: { token: 't'.repeat(40) } })).filter((line) => !fallback(line));
+    const atRoot = operator.filter((line) => !line.includes('/storytime') && line !== 'STATIC /reference');
+    expect(desk).toEqual(atRoot);
+    expect(desk.filter((line) => line.includes('/storytime'))).toEqual([]);
   });
 
   it('operator has every route the code mounts, under both bases, plus the print alias', () => {

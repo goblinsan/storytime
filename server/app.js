@@ -39,7 +39,9 @@ import { editionPictures, editionsApi } from './editions.js';
 import { accountRunnersRouter, runnerRouter } from './runner.js';
 import { conversationPendingRouter } from './conversationRelay.js';
 import { deskDownloadRouter } from './deskRelease.js';
+import { deskGuard } from './deskGuard.js';
 import db from './db.js';
+import { env } from './env.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,12 +63,17 @@ const OPERATOR_ONLY = new Set(['import', 'composer', 'image-sources']);
  */
 /**
  * `access` (public profile only) is the identity check's options, so a test can
- * hand it a verifier with its own keys; see server/access.js.
+ * hand it a verifier with its own keys; see server/access.js. `desk` (desk
+ * profile only) is { token }, the launch token; see server/deskGuard.js.
  */
-export function createApp({ profile = currentProfile(), access, auth } = {}) {
+export function createApp({ profile = currentProfile(), access, auth, desk } = {}) {
   const app = express();
   app.locals.profile = profile;
   const isPublic = profile === 'public';
+  const isDesk = profile === 'desk';
+  // The /storytime alias exists for the operator's deployment behind its proxy;
+  // the public site and Desk serve from the root only.
+  const bases = profile === 'operator' ? ['', '/storytime'] : [''];
   // How the public site knows who is asking: Cloudflare Access in front of it
   // (the default), or its own sign-in (CONTESORA_AUTH=site). See server/siteAuth.js.
   const signIn = auth?.mode ?? authMode();
@@ -85,9 +92,11 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
     else app.use(`${prefix}/${name}`, router);
   };
 
-  // The public site is only ever called by its own pages, so it answers no
-  // other origin; the operator's instance keeps its open CORS for local tools.
-  if (!isPublic) app.use(cors());
+  // Desk's server answers Desk alone, before anything else (server/deskGuard.js).
+  if (isDesk) app.use(deskGuard(desk ?? {}));
+  // The public site and Desk are only ever called by their own pages, so they
+  // answer no other origin; the operator's instance keeps its open CORS for local tools.
+  if (profile === 'operator') app.use(cors());
   app.use(express.json({ limit: '50mb' }));
   // On the public site every request says who is asking, or is refused.
   if (isPublic) app.use(signIn === 'site' ? siteIdentity(siteConfig) : accessIdentity(access));
@@ -144,7 +153,6 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
   // API routes. The /storytime prefix supports the built public-preview bundle
   // when the app is opened directly through its private container port. The
   // public site is served at the root of its own hostname and has no alias.
-  const bases = isPublic ? [''] : ['', '/storytime'];
   for (const base of bases) mountApi(`${base}/api`);
 
   // Reference art. See server/reference.js: in deployment this streams from a
@@ -152,7 +160,9 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
   // written to the disk of the machine hosting the app.
   // Reference art is the operator's own files on the storage node; nothing
   // another person owns points at it, so the public site does not serve it.
-  if (!isPublic) for (const base of bases) app.use(`${base}/reference`, referenceRouter());
+  // In Desk it is served only when the author has pointed it somewhere.
+  const referenceSet = Boolean(env('REFERENCE_ORIGIN') || env('REFERENCE_DIR'));
+  if (profile === 'operator' || (isDesk && referenceSet)) for (const base of bases) app.use(`${base}/reference`, referenceRouter());
 
   // Pictures that were kept. Written by POST /api/media when a preview is
   // accepted, and read back from the storage volume -- never from this machine's
@@ -177,17 +187,17 @@ export function createApp({ profile = currentProfile(), access, auth } = {}) {
     });
   }
   // A published work's pictures, and only those (server/editions.js).
-  for (const base of isPublic ? [''] : ['', '/storytime']) app.use(`${base}/editions`, editionPictures());
+  for (const base of bases) app.use(`${base}/editions`, editionPictures());
 
   const distDir = path.join(__dirname, '..', 'dist');
   app.use(express.static(distDir));
-  if (!isPublic) {
+  if (profile === 'operator') {
     // The built client is served under its own base too, so the server can
     // render the print view from itself (server/pdf.js) the way the public
     // proxy presents it, with the prefix the bundle's asset paths carry.
     app.use('/storytime', express.static(distDir));
   }
-  const served = isPublic
+  const served = profile !== 'operator'
     ? /^(?!\/(api|reference|media-files)).*/
     : /^(?!\/(api|reference|media-files|storytime\/(api|reference|media-files))).*/;
   app.get(served, (_req, res) => {

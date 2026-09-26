@@ -14,10 +14,14 @@ import { env } from './env.js';
  * - `public` is what other people use. It mounts only the routes that are
  *   theirs to have, starts no agent, never migrates the shared database, and
  *   is where logins and membership checks apply.
+ * - `desk` is the author's own instance inside Contesora Desk
+ *   (docs/desk-first-version-plan.md): the operator's routes, answering only
+ *   Desk itself (server/deskGuard.js), on this computer only, with no agent
+ *   until Desk names one.
  *
  * See docs/deployment-profiles.md.
  */
-export const PROFILES = ['operator', 'public'];
+export const PROFILES = ['operator', 'public', 'desk'];
 
 export function currentProfile() {
   const named = (env('PROFILE') ?? 'operator').toLowerCase();
@@ -28,3 +32,11 @@ export function currentProfile() {
 }
 
 export const isPublic = () => currentProfile() === 'public';
+export const isDesk = () => currentProfile() === 'desk';
+
+/**
+ * Whether the local agent answers when nothing turns it on or off. The
+ * operator's instance has always run its agent; Desk runs one only once the
+ * author has chosen it, which is when Desk sets CONTESORA_CANON_AGENT_COMMAND.
+ */
+export const localAgentDefault = () => (isDesk() && !env('CANON_AGENT_COMMAND') ? 'off' : 'on');
