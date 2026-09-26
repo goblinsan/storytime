@@ -8,6 +8,7 @@ let origin = null;
 
 /** The server's own address, known once it listens (server/index.js), for the lookup tools to ask. */
 export function setDeskOrigin(value) { origin = value; }
+export const deskOrigin = () => origin;
 
 /**
  * The agent the author chose in Contesora Desk, at the reach they chose for it

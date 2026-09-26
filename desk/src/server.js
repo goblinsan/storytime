@@ -33,7 +33,7 @@ export function localStorage(userData) {
  * listens, or rejects with what it said when it would not start.
  */
 export function startServer({
-  root, databaseDir, databaseUrl, picturesDir, logFile, extraEnv = {}, startTimeoutMs = 60_000,
+  root, databaseDir, databaseUrl, picturesDir, logFile, extraEnv = {}, startTimeoutMs = 60_000, onMessage = null,
 }) {
   const token = randomBytes(32).toString('base64url');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.test(key)));
@@ -54,9 +54,15 @@ export function startServer({
   const log = { write: (text) => { if (!logStream.writableEnded) logStream.write(text); }, end: () => logStream.end() };
   log.write(`\n--- ${new Date().toISOString()} starting the server\n`);
 
+  // With a channel back to Desk, for what only Desk can do (a PDF from its own Chromium: server/pdf.js).
   const child = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
-    cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
+  if (onMessage) {
+    child.on('message', (message) => {
+      onMessage(message, (reply) => { if (child.connected) child.send(reply); });
+    });
+  }
   let said = '';
   let stopping = false;
   const listeners = new Set();

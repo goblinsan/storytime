@@ -442,6 +442,7 @@ async function startLocal() {
       ...settings,
       extraEnv: { ...settings.extraEnv, ...(await agentEnv()) },
       logFile: path.join(app.getPath('logs'), 'server.log'),
+      onMessage: serverAsks,
     });
     localError = null;
     local.onExit(({ why }) => {
@@ -456,6 +457,55 @@ async function startLocal() {
   }
   refreshTray();
   return local;
+}
+
+/** What the server asks Desk for over its channel: today, a PDF of a print view. */
+function serverAsks(message, reply) {
+  if (message?.type !== 'pdf:render') return;
+  renderPdfInDesk(message.url, { timeoutMs: message.timeoutMs })
+    .then((file) => reply({ type: 'pdf:done', id: message.id, file }))
+    .catch((error) => reply({ type: 'pdf:done', id: message.id, error: error.message }));
+}
+
+/**
+ * A print view as a PDF, from Desk's own Chromium: a hidden window in a
+ * session of its own, holding this launch's token, that loads only this
+ * server's pages; it waits for the sheets, the type and every picture, then
+ * prints to the sheets' own page size with nothing in the margins. The file
+ * is written where only the author can read it; the server reads and removes it.
+ */
+async function renderPdfInDesk(url, { timeoutMs = 120_000 } = {}) {
+  if (!local || !ownPage(url)) throw new Error('Desk prints only its own server\'s pages.');
+  const printer = new BrowserWindow({
+    show: false,
+    width: 1400,
+    height: 1000,
+    webPreferences: { partition: 'desk-print', contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  printer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  printer.webContents.on('will-navigate', (event, target) => { if (!ownPage(target)) event.preventDefault(); });
+  try {
+    await printer.webContents.session.cookies.set({
+      url: local.origin, name: 'contesora_desk', value: local.token, httpOnly: true, sameSite: 'strict',
+    });
+    await printer.loadURL(url);
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const ready = await printer.webContents.executeJavaScript(`Boolean(document.querySelector('.editorial-print__sheets .editorial-print__sheet'))
+        && document.fonts.status === 'loaded' && [...document.images].every((i) => i.complete)`);
+      if (ready) break;
+      if (Date.now() > until) throw new Error('the print view did not finish setting its sheets');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const bytes = await printer.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true });
+    const { mkdtemp, writeFile } = await import('node:fs/promises');
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'contesora-pdf-'));
+    const file = path.join(dir, 'print.pdf');
+    await writeFile(file, bytes, { mode: 0o600 });
+    return file;
+  } finally {
+    printer.destroy();
+  }
 }
 
 async function restartLocal() {
@@ -949,7 +999,32 @@ async function smoke() {
   stranger.destroy();
   if (stolen !== 'blocked') failures.push(`a page from elsewhere could read: ${stolen}`);
 
-  finish({ page, server: { refused, made: made.status, shows, appPage, stranger: stolen }, oneWindow });
+  // Printing: a story with prose, as a PDF from Desk's own Chromium (plan step 2.4).
+  const universeId = (await (await api('/api/stories', { headers: withToken })).json()).find((u) => u.title === title)?.id;
+  const story = await (await api('/api/derivatives', { method: 'POST', headers: withToken, body: JSON.stringify({ projectId: universeId, type: 'story', title: 'The Survey' }) })).json();
+  const chapter = await (await api(`/api/derivatives/surface/${story.id}/parts`, { method: 'POST', headers: withToken, body: JSON.stringify({ title: 'Low Tide' }) })).json();
+  await api(`/api/derivatives/surface/${chapter.id}`, { method: 'PATCH', headers: withToken, body: JSON.stringify({ content: 'Wren counted her steps across the flats until the tide came back.\n\nThe lighthouse at Gull\'s Reach turned all night.' }) });
+  const offered = await (await api('/api/derivatives/pdf', { headers: withToken })).json();
+  const started = Date.now();
+  const pdf = await api(`/api/derivatives/surface/${chapter.id}/pdf?scope=story`, { headers: withToken });
+  const bytes = Buffer.from(await pdf.arrayBuffer());
+  const printing = {
+    offered: offered.available,
+    status: pdf.status,
+    type: pdf.headers.get('content-type'),
+    isPdf: bytes.subarray(0, 5).toString() === '%PDF-',
+    pages: (bytes.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length,
+    kb: Math.round(bytes.length / 1024),
+    ms: Date.now() - started,
+  };
+  if (process.env.CONTESORA_DESK_SMOKE_SHOT && printing.isPdf) {
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(process.env.CONTESORA_DESK_SMOKE_SHOT.replace(/\.png$/, '-print.pdf'), bytes);
+  }
+  if (!printing.offered) failures.push('the app is told PDFs are not available');
+  if (printing.status !== 200 || !printing.isPdf || printing.pages < 1) failures.push(`the story did not print to a PDF (${printing.status} ${printing.type})`);
+
+  finish({ page, server: { refused, made: made.status, shows, appPage, stranger: stolen }, oneWindow, printing });
 }
 
 app.on('before-quit', () => { quitting = true; stop(); local?.stop(); });

@@ -46,6 +46,17 @@ start, the window shows settings. The menu bar keeps status, Open Contesora,
 Desk settings, Pause answering (the server runs without the agent until
 resumed) and Quit.
 
+## Printing
+
+The server has no browser of its own inside Desk; Desk is one. The server is
+started with a channel back to Desk, and in the desk profile `server/pdf.js`
+asks Desk to render the print view: Desk opens it in a hidden window of its
+own Chromium (its own session, holding this launch's token, loading only this
+server's pages), waits for the sheets, the type and every picture, prints to
+the sheets' own size with nothing in the margins, and hands back the file,
+which the server reads and removes. No separate Chromium is installed. The
+smoke run prints a two-chapter story and checks the PDF.
+
 ## Where the universe lives
 
 The first run asks, in the settings window, before starting anything:

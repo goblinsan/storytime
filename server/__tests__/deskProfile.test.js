@@ -209,3 +209,47 @@ let p = ''; process.stdin.on('data', (c) => { p += c; }).on('end', () => {
     }
   }, 120_000);
 });
+
+describe('printing in Desk', () => {
+  it('asks Desk for the PDF over its channel, and removes Desk’s file once read', async () => {
+    const { mkdtemp, writeFile } = await import('node:fs/promises');
+    const { existsSync } = await import('node:fs');
+    const os = await import('node:os');
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../index.js')], {
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, CONTESORA_PROFILE: 'desk', PORT: '0', CONTESORA_DATABASE_URL: 'pglite:memory', CONTESORA_DESK_TOKEN: TOKEN },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+    const asked = [];
+    let written = null;
+    // The test plays Desk: it "renders" by writing a PDF of its own into a folder of its own.
+    child.on('message', async (message) => {
+      if (message.type !== 'pdf:render') return;
+      asked.push(message.url);
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'contesora-pdf-'));
+      written = path.join(dir, 'print.pdf');
+      await writeFile(written, '%PDF-1.7 stand-in');
+      child.send({ type: 'pdf:done', id: message.id, file: written });
+    });
+    try {
+      const port = await new Promise((resolve) => {
+        let out = '';
+        child.stdout.on('data', (c) => { out += c; const m = out.match(/running on http:\/\/127\.0\.0\.1:(\d+)/); if (m) resolve(Number(m[1])); });
+      });
+      const base = `http://127.0.0.1:${port}`;
+      const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+      const post = async (p, body) => (await fetch(`${base}${p}`, { method: 'POST', headers, body: JSON.stringify(body) })).json();
+      expect(await (await fetch(`${base}/api/derivatives/pdf`, { headers })).json()).toEqual({ available: true });
+      const universe = (await post('/api/stories', { title: 'Salt Road', type: 'universe' })).id;
+      const work = (await post('/api/derivatives', { projectId: universe, type: 'story', title: 'The Survey' })).id;
+      const pdf = await fetch(`${base}/api/derivatives/surface/${work}/pdf?scope=story`, { headers });
+      expect(pdf.status).toBe(200);
+      expect(pdf.headers.get('content-type')).toBe('application/pdf');
+      expect(await pdf.text()).toBe('%PDF-1.7 stand-in');
+      // The print view is Desk's own server, at the root, not the operator's /storytime.
+      expect(asked).toEqual([`${base}/universes/${universe}/read/${work}/print?scope=story`]);
+      expect(existsSync(path.dirname(written))).toBe(false);
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
+});
