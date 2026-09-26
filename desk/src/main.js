@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './store.js';
-import { localStorage, startServer } from './server.js';
+import { localStorage, runServerCommand, startServer } from './server.js';
 import { createRunner, pair } from './shared/core.js';
 import {
   TOOLS, UNAVAILABLE, canary, discover, fingerprint, runTool,
@@ -31,6 +31,8 @@ let local = null;
 let localError = null;
 let appWin = null;
 let appLoadedFor = null;
+// A Postgres of the author's that needs setting up or updating, waiting for their word.
+let databaseAsk = null;
 const live = { connection: 'none', offline: null, current: null, attention: null, checking: null, error: null };
 const lastNotice = new Map();
 
@@ -44,7 +46,7 @@ const SMOKE = process.env.CONTESORA_DESK_SMOKE === '1';
 const toolPaths = () => (SMOKE && process.env.CONTESORA_DESK_TOOL_PATHS
   ? process.env.CONTESORA_DESK_TOOL_PATHS.split(':') : undefined);
 if (SMOKE) {
-  app.setPath('userData', path.join(os.tmpdir(), `contesora-desk-smoke-${process.pid}`));
+  app.setPath('userData', process.env.CONTESORA_DESK_SMOKE_HOME || path.join(os.tmpdir(), `contesora-desk-smoke-${process.pid}`));
   // Chromium keeps its own key in the same Keychain item; a smoke run must not touch the real Keychain at all.
   app.commandLine.appendSwitch('use-mock-keychain');
 }
@@ -269,6 +271,20 @@ async function view() {
     universes: Object.entries(s.universes).map(([id, u]) => ({ id, ...u })).sort((a, b) => a.title.localeCompare(b.title)),
     activity: s.activity.slice(0, 12),
     openAtLogin: app.getLoginItemSettings().openAtLogin,
+    storage: (() => {
+      const kept = s.storage ?? null;
+      const folders = localStorage(app.getPath('userData'));
+      return {
+        chosen: Boolean(kept),
+        database: kept?.database ?? 'local',
+        postgres: kept?.postgres ?? null,
+        pictures: kept?.pictures ?? 'folder',
+        s3: kept?.s3 ?? null,
+        folders,
+        running: Boolean(local),
+        ask: databaseAsk,
+      };
+    })(),
   };
 }
 
@@ -279,6 +295,8 @@ async function push() {
 
 function statusLine() {
   const s = store.get();
+  if (!s.storage && !local) return 'Choose where your universe lives';
+  if (databaseAsk) return 'Your Postgres is waiting for your word';
   if (localError) return 'Contesora could not start: see Desk settings';
   if (!local) return 'Starting Contesora…';
   if (pairing) return 'Waiting for you to approve the code';
@@ -355,17 +373,80 @@ const serverRoot = () => (app.isPackaged
   ? path.join(process.resourcesPath, 'server')
   : path.join(here, '..', 'build', 'server'));
 
+// ── Where the universe lives (plan step 2.2) ──
+//
+// store.storage: { database: 'local' | 'postgres', postgres: { host, database, user },
+//                  pictures: 'folder' | 's3', s3: { endpoint, region, bucket, accessKeyId } }
+// The Postgres connection string and the object store's secret key are kept
+// encrypted with the Keychain (store.saveSecret), never in the settings file.
+
+/** A Postgres connection string, described without its password. */
+function describePostgres(url) {
+  try {
+    const u = new URL(url);
+    if (!/^postgres(ql)?:$/.test(u.protocol)) return null;
+    return { host: u.hostname + (u.port ? `:${u.port}` : ''), database: decodeURIComponent(u.pathname.replace(/^\//, '')) || 'postgres', user: decodeURIComponent(u.username) };
+  } catch {
+    return null;
+  }
+}
+
+const s3Env = (s3, secret) => ({
+  CONTESORA_R2_ENDPOINT: s3.endpoint,
+  CONTESORA_R2_REGION: s3.region || 'auto',
+  CONTESORA_R2_BUCKET: s3.bucket,
+  CONTESORA_R2_ACCESS_KEY_ID: s3.accessKeyId,
+  CONTESORA_R2_SECRET_ACCESS_KEY: secret ?? '',
+});
+
+/** What the server is started with, from the author's choice. */
+function serverSettings() {
+  const { storage } = store.get();
+  const folders = localStorage(app.getPath('userData'));
+  const smokeUrl = SMOKE ? process.env.CONTESORA_DESK_DATABASE_URL : null;
+  const database = smokeUrl ? { databaseUrl: smokeUrl }
+    : storage?.database === 'postgres' ? { databaseUrl: store.readSecret('postgres-url') }
+      : { databaseDir: folders.database };
+  const pictures = storage?.pictures === 's3'
+    ? { picturesDir: null, extraEnv: s3Env(storage.s3, store.readSecret('s3-secret')) }
+    : { picturesDir: folders.pictures, extraEnv: {} };
+  return { ...database, ...pictures };
+}
+
+const databaseCommand = (command, databaseUrl) => runServerCommand({
+  root: serverRoot(), script: 'server/database.js', args: [command], env: { CONTESORA_DATABASE_URL: databaseUrl },
+});
+
 async function startLocal() {
-  const storage = localStorage(app.getPath('userData'));
-  // A Postgres of the author's own is a setting from step 2.2; until then only
-  // the smoke runs can name one, for testing.
-  const databaseUrl = SMOKE ? process.env.CONTESORA_DESK_DATABASE_URL || null : null;
+  databaseAsk = null;
+  // Smoke runs skip setup unless they are testing it.
+  if (!store.get().storage && !(SMOKE && !process.env.CONTESORA_DESK_SMOKE_SETUP)) {
+    localError = null;
+    refreshTray();
+    return null;
+  }
+  const settings = serverSettings();
+  // The author's own Postgres is looked at first, and changed only with their word.
+  if (settings.databaseUrl) {
+    const { result } = await databaseCommand('status', settings.databaseUrl);
+    if (result.state === 'empty' || result.state === 'behind') {
+      databaseAsk = { state: result.state, pending: result.pending?.length ?? 0 };
+      localError = null;
+      refreshTray();
+      return null;
+    }
+    if (result.state !== 'current') {
+      localError = result.state === 'ahead'
+        ? 'Your Postgres was set up by a newer Contesora. Update Contesora Desk to open it.'
+        : `Your Postgres cannot be reached: ${result.error ?? result.state}`;
+      refreshTray();
+      return null;
+    }
+  }
   try {
     local = await startServer({
       root: serverRoot(),
-      databaseDir: storage.database,
-      databaseUrl,
-      picturesDir: storage.pictures,
+      ...settings,
       logFile: path.join(app.getPath('logs'), 'server.log'),
     });
     localError = null;
@@ -381,6 +462,72 @@ async function startLocal() {
   }
   refreshTray();
   return local;
+}
+
+async function restartLocal() {
+  local?.stop();
+  local = null;
+  appLoadedFor = null;
+  const started = await startLocal();
+  await push();
+  // A window already open follows the server to its new database.
+  if (started && appWin && !appWin.isDestroyed() && appWin.isVisible()) openApp();
+  return started;
+}
+
+/** Tests a Postgres connection string, unsaved: where its schema stands. */
+async function testDatabase(url) {
+  if (!describePostgres(url)) return { ok: false, error: 'That is not a Postgres connection string (it starts postgres:// or postgresql://).' };
+  const { result } = await databaseCommand('status', url);
+  if (result.state === 'unreachable' || result.state === 'failed') return { ok: false, error: `Could not open it: ${result.error}` };
+  if (result.state === 'ahead') return { ok: false, error: 'It was set up by a newer Contesora. Update Contesora Desk to use it.' };
+  return { ok: true, state: result.state, pending: result.pending?.length ?? 0 };
+}
+
+/** Tests object storage settings, unsaved, by writing and reading back a small file. */
+async function testPictures(s3, secret) {
+  const { result } = await runServerCommand({ root: serverRoot(), script: 'server/pictures.js', args: ['check'], env: s3Env(s3, secret) });
+  return result.ok ? { ok: true } : { ok: false, error: result.error };
+}
+
+/** Saves where the universe lives, after testing it, and starts the server on it. */
+async function saveStorage(choice) {
+  const { storage: before } = store.get();
+  const next = { database: choice.database === 'postgres' ? 'postgres' : 'local', pictures: choice.pictures === 's3' ? 's3' : 'folder' };
+  let url = null;
+  if (next.database === 'postgres') {
+    url = choice.url?.trim() || (before?.database === 'postgres' ? store.readSecret('postgres-url') : null);
+    const tested = await testDatabase(url ?? '');
+    if (!tested.ok) throw new Error(tested.error);
+    next.postgres = describePostgres(url);
+  }
+  let secret = null;
+  if (next.pictures === 's3') {
+    const s3 = choice.s3 ?? {};
+    for (const field of ['endpoint', 'bucket', 'accessKeyId']) {
+      if (!String(s3[field] ?? '').trim()) throw new Error('Pictures in object storage need an endpoint, a bucket and an access key.');
+    }
+    next.s3 = { endpoint: s3.endpoint.trim().replace(/\/+$/, ''), region: String(s3.region ?? '').trim() || 'auto', bucket: s3.bucket.trim(), accessKeyId: s3.accessKeyId.trim() };
+    secret = String(s3.secret ?? '').trim() || (before?.pictures === 's3' ? store.readSecret('s3-secret') : null);
+    if (!secret) throw new Error('Pictures in object storage need the secret key too.');
+    const tested = await testPictures(next.s3, secret);
+    if (!tested.ok) throw new Error(tested.error);
+  }
+  await store.saveSecret('postgres-url', url);
+  await store.saveSecret('s3-secret', secret);
+  await store.update({ storage: next });
+  await restartLocal();
+  return { started: Boolean(local), ask: databaseAsk };
+}
+
+/** The author said yes: set up or update their Postgres, then start on it. */
+async function updateDatabase() {
+  const url = store.readSecret('postgres-url');
+  if (!url) throw new Error('No Postgres is chosen.');
+  const { result } = await databaseCommand('migrate', url);
+  if (result.state !== 'current') throw new Error(result.error ?? `The update did not finish (${result.state}).`);
+  await restartLocal();
+  return { started: Boolean(local) };
 }
 
 const ownPage = (url) => {
@@ -504,6 +651,11 @@ function registerIpc() {
     await push();
   });
   handle('desk:dismiss', async () => { live.attention = null; live.error = null; await push(); });
+  handle('desk:test-database', (url) => testDatabase(String(url ?? '')));
+  handle('desk:test-pictures', (s3) => testPictures(s3 ?? {}, String(s3?.secret ?? '') || (store.get().storage?.pictures === 's3' ? store.readSecret('s3-secret') : '')));
+  handle('desk:save-storage', (choice) => saveStorage(choice ?? {}));
+  handle('desk:update-database', () => updateDatabase());
+  handle('desk:open-app', () => { openApp(); });
 }
 
 app.whenReady().then(async () => {
@@ -524,6 +676,8 @@ app.whenReady().then(async () => {
   await startLocal();
   await start();
   refreshTray();
+  // First run, a database waiting for the author's word, or one that would not
+  // start: the settings window says what is needed. Otherwise, the app.
   if (local) openApp();
   else showWindow();
 });
@@ -558,8 +712,60 @@ async function smokeEndToEnd() {
   app.exit(answered < want ? 1 : 0);
 }
 
+/**
+ * CONTESORA_DESK_SMOKE_SETUP: setup, as the settings window drives it (plan
+ * step 2.2). `local` and `postgres` start from nothing and save that choice
+ * (with CONTESORA_DESK_SMOKE_SETUP_URL for the Postgres, and the
+ * CONTESORA_DESK_SMOKE_S3_* settings for pictures in object storage); `keep`
+ * starts on whatever an earlier run chose in the same CONTESORA_DESK_SMOKE_HOME.
+ * Makes or finds CONTESORA_DESK_SMOKE_TITLE, prints what happened, quits.
+ */
+async function smokeSetup(mode) {
+  const report = { mode };
+  const failures = [];
+  const api = (p, init = {}) => fetch(`${local.origin}${p}`, { ...init, headers: { authorization: `Bearer ${local.token}`, 'content-type': 'application/json' } });
+  try {
+    const first = await startLocal();
+    report.before = { started: Boolean(first), status: statusLine(), ask: databaseAsk };
+    if (mode !== 'keep') {
+      if (first) failures.push('the server started before anything was chosen');
+      const s3 = process.env.CONTESORA_DESK_SMOKE_S3_ENDPOINT ? {
+        endpoint: process.env.CONTESORA_DESK_SMOKE_S3_ENDPOINT, region: process.env.CONTESORA_DESK_SMOKE_S3_REGION,
+        bucket: process.env.CONTESORA_DESK_SMOKE_S3_BUCKET, accessKeyId: process.env.CONTESORA_DESK_SMOKE_S3_KEY,
+        secret: process.env.CONTESORA_DESK_SMOKE_S3_SECRET,
+      } : null;
+      if (mode === 'postgres') report.tested = await testDatabase(process.env.CONTESORA_DESK_SMOKE_SETUP_URL ?? '');
+      report.saved = await saveStorage({
+        database: mode, url: process.env.CONTESORA_DESK_SMOKE_SETUP_URL, pictures: s3 ? 's3' : 'folder', s3,
+      });
+      if (report.saved.ask) report.updated = await updateDatabase();
+    }
+    if (!local) {
+      failures.push(`the server is not running: ${localError ?? JSON.stringify(databaseAsk)}`);
+    } else {
+      const title = process.env.CONTESORA_DESK_SMOKE_TITLE;
+      let stories = await (await api('/api/stories')).json();
+      if (mode !== 'keep' && !stories.some((u) => u.title === title)) {
+        const made = await api('/api/stories', { method: 'POST', body: JSON.stringify({ title, type: 'universe' }) });
+        report.made = made.status;
+        stories = await (await api('/api/stories')).json();
+      }
+      report.found = stories.some((u) => u.title === title);
+      report.storage = (await view()).storage;
+      report.env = { database: serverSettings().databaseUrl ? 'postgres' : 'folder', pictures: serverSettings().picturesDir ? 'folder' : 's3' };
+    }
+  } catch (error) {
+    failures.push(error.message);
+  }
+  console.log(JSON.stringify({ ...report, failures }, null, 2));
+  quitting = true;
+  local?.stop();
+  app.exit(failures.length ? 1 : 0);
+}
+
 async function smoke() {
   if (process.env.CONTESORA_DESK_SMOKE_TOKEN) return smokeEndToEnd();
+  if (process.env.CONTESORA_DESK_SMOKE_SETUP) return smokeSetup(process.env.CONTESORA_DESK_SMOKE_SETUP);
   const failures = [];
   const finish = (report) => {
     console.log(JSON.stringify({ ...report, failures }, null, 2));

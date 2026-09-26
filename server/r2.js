@@ -15,7 +15,9 @@ import { env } from './env.js';
  *
  * All four or none: with none, nothing here runs and pictures live on the
  * storage node alone, as before. CONTESORA_R2_ENDPOINT overrides the account's
- * S3 endpoint, for tests against a local stand-in.
+ * S3 endpoint: any S3-compatible storage (Amazon S3, Supabase Storage, a local
+ * stand-in in tests), for which the account id is not needed, and
+ * CONTESORA_R2_REGION names its region (R2 itself takes `auto`, the default).
  */
 
 export function r2Config() {
@@ -23,22 +25,24 @@ export function r2Config() {
   const bucket = env('R2_BUCKET');
   const accessKeyId = env('R2_ACCESS_KEY_ID');
   const secretAccessKey = env('R2_SECRET_ACCESS_KEY');
-  if (!accountId || !bucket || !accessKeyId || !secretAccessKey) return null;
-  const endpoint = (env('R2_ENDPOINT') ?? `https://${accountId}.r2.cloudflarestorage.com`).replace(/\/+$/, '');
-  return { accountId, bucket, accessKeyId, secretAccessKey, endpoint };
+  const given = env('R2_ENDPOINT');
+  if ((!accountId && !given) || !bucket || !accessKeyId || !secretAccessKey) return null;
+  const endpoint = (given ?? `https://${accountId}.r2.cloudflarestorage.com`).replace(/\/+$/, '');
+  const region = env('R2_REGION') || 'auto';
+  return { accountId: accountId ?? null, bucket, accessKeyId, secretAccessKey, endpoint, region };
 }
 
 export const r2Enabled = () => r2Config() !== null;
 
 const clients = new Map();
 function client(config) {
-  const key = `${config.accessKeyId}:${config.accountId}`;
+  const key = `${config.accessKeyId}:${config.endpoint}:${config.region ?? 'auto'}`;
   if (!clients.has(key)) {
     clients.set(key, new AwsClient({
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
       service: 's3',
-      region: 'auto',
+      region: config.region ?? 'auto',
     }));
   }
   return clients.get(key);

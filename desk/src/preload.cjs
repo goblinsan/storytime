@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('desk', {
   rename: (name) => ask('desk:rename', name),
   disconnect: () => ask('desk:disconnect'),
   dismiss: () => ask('desk:dismiss'),
+  testDatabase: (url) => ask('desk:test-database', url),
+  testPictures: (s3) => ask('desk:test-pictures', s3),
+  saveStorage: (choice) => ask('desk:save-storage', choice),
+  updateDatabase: () => ask('desk:update-database'),
+  openApp: () => ask('desk:open-app'),
   onState: (fn) => {
     const listener = (_event, state) => fn(state);
     ipcRenderer.on('desk:state', listener);

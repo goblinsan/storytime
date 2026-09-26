@@ -72,6 +72,39 @@ export function readToken() {
   }
 }
 
+const smokeSecrets = new Map();
+
+/**
+ * Other secrets Desk keeps for the author -- a Postgres connection string, an
+ * object store's secret key -- encrypted with the Keychain like the token.
+ * `null` forgets one.
+ */
+export async function saveSecret(name, value) {
+  const secrets = { ...(state.secrets ?? {}) };
+  if (value === null || value === undefined) {
+    delete secrets[name];
+    smokeSecrets.delete(name);
+  } else if (SMOKE) {
+    smokeSecrets.set(name, value);
+    secrets[name] = 'in-memory';
+  } else {
+    if (!canKeepSecrets()) throw new Error('This Mac cannot encrypt secrets for Contesora Desk to keep, so it will not store them.');
+    secrets[name] = safeStorage.encryptString(String(value)).toString('base64');
+  }
+  return update({ secrets });
+}
+
+export function readSecret(name) {
+  const kept = state.secrets?.[name];
+  if (!kept) return null;
+  if (SMOKE) return smokeSecrets.get(name) ?? null;
+  try {
+    return safeStorage.decryptString(Buffer.from(kept, 'base64'));
+  } catch {
+    return null;
+  }
+}
+
 export async function remember(entry) {
   const activity = [{ at: new Date().toISOString(), ...entry }, ...state.activity].slice(0, 40);
   return update({ activity });

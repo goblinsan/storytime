@@ -20,6 +20,71 @@
       <button type="button" class="link" id="notice-dismiss">Dismiss</button>
     </p>
 
+    <section class="band" id="storage">
+      <h2 id="storage-title">Where your universe lives</h2>
+      <div id="storage-summary" hidden>
+        <p class="summary-line"><span class="meta">Universe</span> <span id="summary-database"></span></p>
+        <p class="summary-line"><span class="meta">Pictures</span> <span id="summary-pictures"></span></p>
+        <p class="actions">
+          <button type="button" class="primary" id="open-app">Open Contesora</button>
+          <button type="button" class="link" id="change-storage">Change</button>
+        </p>
+      </div>
+
+      <div class="ask" id="database-ask" hidden>
+        <p class="ask-text" id="ask-text"></p>
+        <p class="summary-line"><span class="meta">Universe</span> <span id="ask-database"></span></p>
+        <p class="hint">Anything else that uses this database, another Desk or a Contesora server, should be on the same version of Contesora before you do.</p>
+        <p class="actions"><button type="button" class="primary" id="ask-yes"></button><button type="button" class="link" id="ask-other">Choose something else</button><span class="check-result" id="ask-result"></span></p>
+      </div>
+
+      <form id="storage-form" hidden>
+        <fieldset class="choice">
+          <legend>Your universe</legend>
+          <label class="option"><input type="radio" name="database" value="local" checked>
+            <span><span class="option-name">On this Mac</span><span class="option-note">Kept in Desk's own folder. Nothing to set up.</span></span></label>
+          <label class="option"><input type="radio" name="database" value="postgres">
+            <span><span class="option-name">My Postgres</span><span class="option-note">Your own server, Supabase or Neon. Several computers can share it.</span></span></label>
+          <div class="detail" id="postgres-detail" hidden>
+            <label class="field-label" for="postgres-url">Connection string</label>
+            <input class="field" id="postgres-url" type="password" autocomplete="off" spellcheck="false" placeholder="postgresql://user:password@host:5432/database">
+            <p class="hint">Supabase and Neon give you one ending in <code>sslmode=require</code>: paste it as it is. It is kept in your Keychain.</p>
+            <p class="actions"><button type="button" class="secondary" id="test-postgres">Test</button><span class="check-result" id="postgres-result" role="status"></span></p>
+          </div>
+        </fieldset>
+
+        <fieldset class="choice">
+          <legend>Pictures</legend>
+          <label class="option"><input type="radio" name="pictures" value="folder" checked>
+            <span><span class="option-name">In a folder on this Mac</span><span class="option-note" id="pictures-folder"></span></span></label>
+          <label class="option"><input type="radio" name="pictures" value="s3">
+            <span><span class="option-name">Object storage</span><span class="option-note">Cloudflare R2, Amazon S3, Supabase Storage, or anything that speaks S3.</span></span></label>
+          <div class="detail" id="s3-detail" hidden>
+            <div class="fields">
+              <label class="field-label" for="s3-endpoint">Endpoint</label>
+              <input class="field" id="s3-endpoint" autocomplete="off" spellcheck="false" placeholder="https://<account>.r2.cloudflarestorage.com">
+              <label class="field-label" for="s3-region">Region</label>
+              <input class="field" id="s3-region" autocomplete="off" spellcheck="false" placeholder="auto (R2), or us-east-1">
+              <label class="field-label" for="s3-bucket">Bucket</label>
+              <input class="field" id="s3-bucket" autocomplete="off" spellcheck="false">
+              <label class="field-label" for="s3-key">Access key</label>
+              <input class="field" id="s3-key" autocomplete="off" spellcheck="false">
+              <label class="field-label" for="s3-secret">Secret key</label>
+              <input class="field" id="s3-secret" type="password" autocomplete="off" spellcheck="false">
+            </div>
+            <p class="hint">Desk tests it by writing a small file named <code>.contesora-desk-check</code>. The secret key is kept in your Keychain.</p>
+            <p class="actions"><button type="button" class="secondary" id="test-s3">Test</button><span class="check-result" id="s3-result" role="status"></span></p>
+          </div>
+        </fieldset>
+
+        <p class="actions">
+          <button type="submit" class="primary" id="save-storage">Use these</button>
+          <button type="button" class="link" id="cancel-storage" hidden>Cancel</button>
+          <span class="check-result" id="save-result" role="status"></span>
+        </p>
+      </form>
+    </section>
+
     <section class="band" id="connect" hidden>
       <h2><span class="step">1</span>Connect to Contesora</h2>
       <p class="lede">Desk answers the requests you make on Contesora with an agent on this Mac. Connecting shows a code; you approve it on the site, signed in.</p>

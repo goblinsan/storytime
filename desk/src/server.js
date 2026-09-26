@@ -107,3 +107,34 @@ export function startServer({
 
   return started;
 }
+
+/**
+ * Runs one of the staged server's own commands (server/database.js,
+ * server/pictures.js) with Desk's Node, in the same clean environment the
+ * server gets plus `env`; resolves with { code, result } from its one line of
+ * JSON. The settings passed in are the author's; the command never prints them.
+ */
+export function runServerCommand({ root, script, args = [], env = {}, timeoutMs = 120_000 }) {
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.test(key)));
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(root, script), ...args], {
+      cwd: root, env: { ...clean, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production', ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const line = out.trim().split('\n').at(-1);
+      let result;
+      try {
+        result = JSON.parse(line);
+      } catch {
+        result = { error: (err.trim().split('\n').at(-1) || `the check stopped with code ${code}`) };
+      }
+      resolve({ code, result });
+    });
+  });
+}

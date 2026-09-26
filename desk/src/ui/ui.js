@@ -49,19 +49,77 @@ const when = (iso) => {
 };
 
 function status(s) {
-  if (s.pairing) return ['busy', 'Waiting for you to approve the code on Contesora.'];
-  if (!s.connected) return s.connection === 'revoked'
-    ? ['bad', 'This Mac was disconnected on the site. Connect it again.']
-    : ['idle', 'Not connected yet.'];
-  const agent = s.agents.find((a) => a.name === s.agent);
-  if (!agent || agent.state !== 'ready') return ['bad', agent?.state === 'changed'
-    ? `${agent.label} changed since you approved it. Approve it again below.`
-    : 'Choose and approve an agent below, and Desk starts answering.'];
-  if (s.paused) return ['idle', 'Paused. Requests wait until you resume.'];
-  if (s.checking) return ['busy', 'Checking the agent cannot reach your files…'];
+  const st = s.storage;
+  if (!st.chosen && !st.running) return ['idle', 'Choose where your universe lives, below.'];
+  if (st.ask) return ['busy', 'Your Postgres is waiting for your word, below.'];
+  if (s.error && !st.running) return ['bad', s.error];
+  if (!st.running) return ['busy', 'Starting Contesora…'];
   if (s.current) return ['busy', `Answering ${s.current.label}${s.current.universe ? ` in ${s.current.universe}` : ''}.`];
-  if (s.offline) return ['bad', 'Cannot reach Contesora. Trying again.'];
-  return ['good', `Ready. ${agent.label} answers your requests.`];
+  return ['good', st.database === 'postgres' ? 'Contesora is running on your Postgres.' : 'Contesora is running on this Mac.'];
+}
+
+// ── Where the universe lives ──
+
+let editing = false;
+let formFilled = false;
+const choice = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+const s3Fields = () => ({
+  endpoint: $('s3-endpoint').value, region: $('s3-region').value, bucket: $('s3-bucket').value,
+  accessKeyId: $('s3-key').value, secret: $('s3-secret').value,
+});
+const said = (id, answer, ok) => {
+  const node = $(id);
+  node.textContent = answer;
+  node.dataset.tone = ok === undefined ? '' : ok ? 'good' : 'bad';
+};
+
+/** Fills the form from what is saved, once each time it is opened; after that it keeps what the author types. */
+function fillForm(st) {
+  if (formFilled) return;
+  formFilled = true;
+  document.querySelector(`input[name="database"][value="${st.database}"]`).checked = true;
+  document.querySelector(`input[name="pictures"][value="${st.pictures}"]`).checked = true;
+  $('postgres-url').value = '';
+  $('postgres-url').placeholder = st.postgres
+    ? `Kept: ${st.postgres.user}@${st.postgres.host}/${st.postgres.database} (leave empty to keep it)`
+    : 'postgresql://user:password@host:5432/database';
+  $('s3-endpoint').value = st.s3?.endpoint ?? '';
+  $('s3-region').value = st.s3?.region && st.s3.region !== 'auto' ? st.s3.region : '';
+  $('s3-bucket').value = st.s3?.bucket ?? '';
+  $('s3-key').value = st.s3?.accessKeyId ?? '';
+  $('s3-secret').value = '';
+  $('s3-secret').placeholder = st.s3 ? 'Kept (leave empty to keep it)' : '';
+  for (const id of ['postgres-result', 's3-result', 'save-result']) said(id, '');
+}
+
+function renderStorage(s) {
+  const st = s.storage;
+  const showForm = !st.chosen || editing;
+  // Choosing something else while Desk is asking puts the form in front of the question.
+  $('storage-form').hidden = !showForm;
+  $('storage-summary').hidden = showForm || Boolean(st.ask);
+  $('cancel-storage').hidden = !st.chosen;
+  $('storage-title').replaceChildren(...(st.chosen ? [] : [el('span', { class: 'step' }, '1')]), 'Where your universe lives');
+  if (showForm) fillForm(st); else formFilled = false;
+  $('postgres-detail').hidden = choice('database') !== 'postgres';
+  $('s3-detail').hidden = choice('pictures') !== 's3';
+  $('pictures-folder').textContent = st.folders.pictures;
+  $('summary-database').textContent = st.database === 'postgres' && st.postgres
+    ? `In your Postgres: ${st.postgres.user}@${st.postgres.host}/${st.postgres.database}`
+    : `On this Mac, in ${st.folders.database}`;
+  $('summary-pictures').textContent = st.pictures === 's3' && st.s3
+    ? `In object storage: ${st.s3.bucket} at ${st.s3.endpoint}`
+    : `On this Mac, in ${st.folders.pictures}`;
+  $('open-app').disabled = !st.running;
+  $('database-ask').hidden = !st.ask || editing;
+  $('ask-database').textContent = $('summary-database').textContent;
+  if (st.ask) {
+    $('ask-text').textContent = st.ask.state === 'empty'
+      ? 'This Postgres has no Contesora database yet. Set one up in it?'
+      : `This Postgres is behind this version of Contesora by ${st.ask.pending} update${st.ask.pending === 1 ? '' : 's'}. Update it?`;
+    $('ask-yes').textContent = st.ask.state === 'empty' ? 'Set it up' : 'Update it';
+  }
+  for (const id of ['save-storage', 'test-postgres', 'test-s3', 'ask-yes']) $(id).disabled = busy;
 }
 
 const AGENT_CHIP = {
@@ -130,8 +188,12 @@ function render() {
   $('notice').hidden = !notice;
   $('notice-text').textContent = notice ?? '';
 
+  renderStorage(s);
+
   const ready = s.agents.some((a) => a.state === 'ready');
-  $('connect').hidden = s.connected;
+  // Pairing with contesora.com is for universes kept in Contesora cloud, which
+  // come after the first version (docs/desk-first-version-plan.md).
+  $('connect').hidden = true;
   $('connect-idle').hidden = Boolean(s.pairing);
   $('connect-pairing').hidden = !s.pairing;
   $('pair').disabled = busy;
@@ -139,7 +201,7 @@ function render() {
 
   $('agents').hidden = false;
   // Numbered only while setting up, where the order is real: connect, then approve.
-  $('agents-title').replaceChildren(...(ready || s.connected ? [] : [el('span', { class: 'step' }, '2')]), 'Your agent');
+  $('agents-title').replaceChildren(...(ready || s.storage.chosen ? [] : [el('span', { class: 'step' }, '2')]), 'Your agent');
   $('agent-list').replaceChildren(...s.agents.map((a) => agentRow(a, s)));
 
   $('universes').hidden = !s.connected;
@@ -156,6 +218,45 @@ function render() {
   $('email').textContent = s.email ?? '';
   $('device').textContent = s.deviceName;
 }
+
+for (const input of document.querySelectorAll('input[name="database"], input[name="pictures"]')) {
+  input.addEventListener('change', () => render());
+}
+$('test-postgres').addEventListener('click', () => act(async () => {
+  said('postgres-result', 'Testing…');
+  const answer = await window.desk.testDatabase($('postgres-url').value);
+  const v = answer.ok ? answer.value : { ok: false, error: answer.error };
+  said('postgres-result', v.ok
+    ? ({ current: 'It works, and holds a Contesora database.', empty: 'It works. It has no Contesora database yet; Desk will ask before setting one up.', behind: `It works. Its Contesora database is ${v.pending} update${v.pending === 1 ? '' : 's'} behind; Desk will ask before updating it.` }[v.state] ?? 'It works.')
+    : v.error, v.ok);
+}));
+$('test-s3').addEventListener('click', () => act(async () => {
+  said('s3-result', 'Testing…');
+  const answer = await window.desk.testPictures(s3Fields());
+  const v = answer.ok ? answer.value : { ok: false, error: answer.error };
+  said('s3-result', v.ok ? 'It works: Desk wrote a file there and read it back.' : v.error, v.ok);
+}));
+$('storage-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  act(async () => {
+    said('save-result', 'Checking and starting…');
+    const answer = await window.desk.saveStorage({
+      database: choice('database'), url: $('postgres-url').value, pictures: choice('pictures'), s3: s3Fields(),
+    });
+    if (!answer.ok) { said('save-result', answer.error, false); return; }
+    said('save-result', '');
+    editing = false;
+  });
+});
+$('cancel-storage').addEventListener('click', () => { editing = false; render(); });
+$('ask-other').addEventListener('click', () => { editing = true; render(); });
+$('change-storage').addEventListener('click', () => { editing = true; render(); });
+$('open-app').addEventListener('click', () => act(() => window.desk.openApp()));
+$('ask-yes').addEventListener('click', () => act(async () => {
+  said('ask-result', 'Working…');
+  const answer = await window.desk.updateDatabase();
+  said('ask-result', answer.ok ? '' : answer.error, answer.ok ? undefined : false);
+}));
 
 $('pair').addEventListener('click', () => act(() => window.desk.pair()));
 $('open-approval').addEventListener('click', () => act(() => window.desk.openApproval()));
