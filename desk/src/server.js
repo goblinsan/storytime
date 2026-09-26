@@ -1,0 +1,109 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+/**
+ * The Contesora server, run by Desk (docs/desk-first-version-plan.md, 2.1):
+ * the staged server (desk/scripts/stage-server.mjs) in a child process on
+ * 127.0.0.1 and a port the system picks, in the desk profile, with a token
+ * made for this launch. Desk's window proves the token once; the server
+ * answers nothing and nobody else (server/deskGuard.js).
+ *
+ * The child gets a clean environment: nothing Contesora-shaped is inherited
+ * from wherever Desk was started, so a developer's shell pointing at another
+ * database can never leak into it.
+ */
+const INHERITED = /^(CONTESORA_|STORYTIME_|DATABASE_URL$|PG[A-Z]*$)/;
+
+/** Where Desk keeps a universe on this computer, and its pictures. */
+export function localStorage(userData) {
+  const database = path.join(userData, 'universe');
+  const pictures = path.join(userData, 'pictures');
+  mkdirSync(pictures, { recursive: true });
+  // The media store writes only to a folder that says it is the store
+  // (server/mediaStore.js); this one is, because Desk made it for that.
+  const marker = path.join(pictures, '.contesora-volume');
+  if (!existsSync(marker)) writeFileSync(marker, 'Contesora Desk keeps pictures here.\n');
+  return { database, pictures };
+}
+
+/**
+ * Starts the server; resolves with { origin, token, enterUrl, stop } once it
+ * listens, or rejects with what it said when it would not start.
+ */
+export function startServer({
+  root, databaseDir, databaseUrl, picturesDir, logFile, extraEnv = {}, startTimeoutMs = 60_000,
+}) {
+  const token = randomBytes(32).toString('base64url');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.test(key)));
+  Object.assign(env, {
+    ELECTRON_RUN_AS_NODE: '1',
+    NODE_ENV: 'production',
+    CONTESORA_PROFILE: 'desk',
+    PORT: '0',
+    CONTESORA_DESK_TOKEN: token,
+    ...(databaseUrl ? { CONTESORA_DATABASE_URL: databaseUrl } : { CONTESORA_DATABASE_DIR: databaseDir }),
+    ...(picturesDir ? { CONTESORA_MEDIA_DIR: picturesDir } : {}),
+    ...extraEnv,
+  });
+  mkdirSync(path.dirname(logFile), { recursive: true });
+  const logStream = createWriteStream(logFile, { flags: 'a' });
+  logStream.on('error', () => {});
+  // The server can still be talking after Desk has closed the log on quit.
+  const log = { write: (text) => { if (!logStream.writableEnded) logStream.write(text); }, end: () => logStream.end() };
+  log.write(`\n--- ${new Date().toISOString()} starting the server\n`);
+
+  const child = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
+    cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let said = '';
+  let stopping = false;
+  const listeners = new Set();
+
+  const started = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`The Contesora server did not start within ${Math.round(startTimeoutMs / 1000)} seconds.`));
+    }, startTimeoutMs);
+    const hear = (chunk) => {
+      const text = String(chunk);
+      log.write(text);
+      said = (said + text).slice(-8_000);
+      const listening = said.match(/running on http:\/\/127\.0\.0\.1:(\d+)/);
+      if (listening) {
+        clearTimeout(timer);
+        const origin = `http://127.0.0.1:${listening[1]}`;
+        resolve({
+          origin,
+          token,
+          enterUrl: `${origin}/desk/enter?token=${encodeURIComponent(token)}`,
+          onExit: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+          stop,
+        });
+      }
+    };
+    child.stdout.on('data', hear);
+    child.stderr.on('data', hear);
+    child.on('error', (error) => { clearTimeout(timer); reject(error); });
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer);
+      log.write(`--- the server stopped (${signal ?? `code ${code}`})\n`);
+      // What it said last is why, when it refused to start (a newer database, say).
+      const why = said.trim().split('\n').filter((line) => !/^\s*at /.test(line)).slice(-3).join(' ');
+      reject(new Error(why || `The Contesora server stopped (${signal ?? `code ${code}`}).`));
+      if (!stopping) for (const fn of listeners) fn({ code, signal, why });
+    });
+  });
+
+  function stop() {
+    stopping = true;
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+      setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 5_000).unref();
+    }
+    log.end();
+  }
+
+  return started;
+}

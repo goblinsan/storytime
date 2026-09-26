@@ -41,3 +41,4 @@ import/*
 # Contesora Desk: the runner copied in at build time (desk/scripts/sync-runner.mjs), and the icon source set
 desk/src/shared/
 desk/assets/icon.iconset/
+desk/build/

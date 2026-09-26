@@ -9,11 +9,12 @@
   "author": "47 Sunset Studios LLC",
   "scripts": {
     "sync": "node scripts/sync-runner.mjs",
-    "start": "npm run sync && electron .",
-    "dist": "npm run sync && electron-builder --mac dmg --arm64 --publish never",
+    "start": "npm run sync && npm run stage && electron .",
+    "dist": "npm run sync && npm run stage && electron-builder --mac dmg --arm64 --publish never",
     "smoke": "npm run sync && CONTESORA_DESK_SMOKE=1 electron .",
     "e2e": "npm run sync && node --env-file=../.env.test test/e2e.mjs",
-    "publish": "node scripts/publish.mjs"
+    "publish": "node scripts/publish.mjs",
+    "stage": "node scripts/stage-server.mjs"
   },
   "devDependencies": {
     "electron": "^44.4.5",
@@ -52,6 +53,13 @@
     "dmg": {
       "title": "Contesora Desk"
     },
-    "artifactName": "Contesora-Desk-${version}-${arch}.${ext}"
+    "artifactName": "Contesora-Desk-${version}-${arch}.${ext}",
+    "extraResources": [
+      {
+        "from": "build/server",
+        "to": "server"
+      }
+    ],
+    "afterPack": "scripts/after-pack.cjs"
   }
 }

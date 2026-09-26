@@ -1,10 +1,11 @@
 import {
-  BrowserWindow, Menu, Notification, Tray, app, ipcMain, nativeImage, shell,
+  BrowserWindow, Menu, Notification, Tray, app, ipcMain, nativeImage, session, shell,
 } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './store.js';
+import { localStorage, startServer } from './server.js';
 import { createRunner, pair } from './shared/core.js';
 import {
   TOOLS, UNAVAILABLE, canary, discover, fingerprint, runTool,
@@ -25,6 +26,11 @@ let win = null;
 let runner = null;
 let pairing = null;
 let quitting = false;
+// The Contesora server Desk runs (src/server.js), and the window showing the app from it.
+let local = null;
+let localError = null;
+let appWin = null;
+let appLoadedFor = null;
 const live = { connection: 'none', offline: null, current: null, attention: null, checking: null, error: null };
 const lastNotice = new Map();
 
@@ -257,7 +263,7 @@ async function view() {
     current: live.current,
     attention: live.attention,
     checking: live.checking,
-    error: live.error,
+    error: live.error || (localError ? `Contesora could not start: ${localError}` : null),
     agent: s.agent,
     agents,
     universes: Object.entries(s.universes).map(([id, u]) => ({ id, ...u })).sort((a, b) => a.title.localeCompare(b.title)),
@@ -273,6 +279,8 @@ async function push() {
 
 function statusLine() {
   const s = store.get();
+  if (localError) return 'Contesora could not start: see Desk settings';
+  if (!local) return 'Starting Contesora…';
   if (pairing) return 'Waiting for you to approve the code';
   if (!s.token) return live.connection === 'revoked' ? 'Disconnected on the site' : 'Not connected';
   if (s.paused) return 'Paused';
@@ -289,9 +297,10 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: statusLine(), enabled: false },
     { type: 'separator' },
-    { label: 'Open Contesora Desk…', click: () => showWindow() },
+    { label: 'Open Contesora', enabled: Boolean(local), click: () => openApp() },
+    { label: 'Desk settings…', click: () => showWindow() },
     ...(s.token ? [{ label: s.paused ? 'Resume answering' : 'Pause answering', click: () => setPaused(!s.paused) }] : []),
-    { label: 'Open Contesora', click: () => shell.openExternal(s.site) },
+    { label: 'Open contesora.com', click: () => shell.openExternal(s.site) },
     { type: 'separator' },
     { label: 'Quit Contesora Desk', click: () => { quitting = true; stop(); app.quit(); } },
   ]));
@@ -338,6 +347,99 @@ function createWindow() {
   });
   win.webContents.on('did-finish-load', () => { void push(); });
   void win.loadFile(path.join(here, 'ui', 'index.html'));
+}
+
+// ── The Contesora server, and the app window ──
+
+const serverRoot = () => (app.isPackaged
+  ? path.join(process.resourcesPath, 'server')
+  : path.join(here, '..', 'build', 'server'));
+
+async function startLocal() {
+  const storage = localStorage(app.getPath('userData'));
+  // A Postgres of the author's own is a setting from step 2.2; until then only
+  // the smoke runs can name one, for testing.
+  const databaseUrl = SMOKE ? process.env.CONTESORA_DESK_DATABASE_URL || null : null;
+  try {
+    local = await startServer({
+      root: serverRoot(),
+      databaseDir: storage.database,
+      databaseUrl,
+      picturesDir: storage.pictures,
+      logFile: path.join(app.getPath('logs'), 'server.log'),
+    });
+    localError = null;
+    local.onExit(({ why }) => {
+      local = null;
+      localError = why || 'The Contesora server stopped.';
+      notify('server', `Contesora stopped: ${localError}`);
+      refreshTray();
+    });
+  } catch (error) {
+    local = null;
+    localError = error.message;
+  }
+  refreshTray();
+  return local;
+}
+
+const ownPage = (url) => {
+  try {
+    return Boolean(local) && new URL(url).origin === local.origin;
+  } catch {
+    return false;
+  }
+};
+
+function createAppWindow() {
+  appWin = new BrowserWindow({
+    width: 1320,
+    height: 880,
+    minWidth: 900,
+    minHeight: 600,
+    show: false,
+    title: 'Contesora',
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  // The window shows the local server's pages and nothing else; anything
+  // else a page links to opens in the author's browser.
+  const outside = (url) => { if (/^https?:\/\//.test(url) && !ownPage(url)) void shell.openExternal(url); };
+  appWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (ownPage(url)) return { action: 'allow' };
+    outside(url);
+    return { action: 'deny' };
+  });
+  appWin.webContents.on('will-navigate', (event, url) => {
+    if (ownPage(url)) return;
+    event.preventDefault();
+    outside(url);
+  });
+  appWin.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    appWin.hide();
+    app.dock?.hide();
+  });
+}
+
+/** Shows the app, logged in to this launch of the server. */
+function openApp({ show = true } = {}) {
+  if (!local) {
+    showWindow();
+    return null;
+  }
+  if (!appWin || appWin.isDestroyed()) createAppWindow();
+  // A new launch of the server has a new token: the window proves it again.
+  if (appLoadedFor !== local.token) {
+    appLoadedFor = local.token;
+    void appWin.loadURL(local.enterUrl);
+  }
+  if (show) {
+    app.dock?.show();
+    appWin.show();
+    appWin.focus();
+  }
+  return appWin;
 }
 
 function showWindow() {
@@ -406,6 +508,8 @@ function registerIpc() {
 
 app.whenReady().then(async () => {
   app.dock?.hide();
+  // Nothing the app shows needs the camera, microphone, location or the like.
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   await store.load();
   if (!store.get().deviceName) {
     await store.update({ deviceName: `Contesora Desk on ${os.hostname().replace(/\.local$/, '')}` });
@@ -416,9 +520,12 @@ app.whenReady().then(async () => {
   const icon = nativeImage.createFromPath(path.join(here, '..', 'assets', 'trayTemplate.png'));
   icon.setTemplateImage(true);
   tray = new Tray(icon);
+  refreshTray();
+  await startLocal();
   await start();
   refreshTray();
-  if (!store.get().token) showWindow();
+  if (local) openApp();
+  else showWindow();
 });
 
 /**
@@ -454,23 +561,71 @@ async function smokeEndToEnd() {
 async function smoke() {
   if (process.env.CONTESORA_DESK_SMOKE_TOKEN) return smokeEndToEnd();
   const failures = [];
+  const finish = (report) => {
+    console.log(JSON.stringify({ ...report, failures }, null, 2));
+    quitting = true;
+    local?.stop();
+    app.exit(failures.length ? 1 : 0);
+  };
+
+  // The settings window, as before.
   await new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
-  await new Promise((resolve) => setTimeout(resolve, 800));
+  await new Promise((resolve) => setTimeout(resolve, 500));
   const page = await win.webContents.executeJavaScript(`({
     bridge: typeof window.desk?.view === 'function',
     node: typeof require !== 'undefined' || typeof process !== 'undefined',
-    status: document.getElementById('status-text').textContent,
-    connectShown: !document.getElementById('connect').hidden,
     agents: [...document.querySelectorAll('#agent-list .row-name')].map((n) => n.textContent),
   })`);
   if (!page.bridge) failures.push('the preload bridge is missing');
   if (page.node) failures.push('the page can reach Node');
-  if (!page.connectShown) failures.push('the connect step is not shown on first run');
-  const agents = await agentStates();
-  console.log(JSON.stringify({ page, agents: agents.map((a) => `${a.label}: ${a.state}`), failures }, null, 2));
-  quitting = true;
-  app.exit(failures.length ? 1 : 0);
+
+  // The server, on a database inside Desk (a throwaway folder in smoke runs).
+  if (!(await startLocal())) {
+    failures.push(`the server did not start: ${localError}`);
+    return finish({ page });
+  }
+  const api = (p, init = {}) => fetch(`${local.origin}${p}`, init);
+  const withToken = { authorization: `Bearer ${local.token}`, 'content-type': 'application/json' };
+  const refused = (await api('/api/stories')).status;
+  if (refused !== 401) failures.push(`a request without the token got ${refused}`);
+  const title = `Smoke Universe ${process.pid}`;
+  const made = await api('/api/stories', { method: 'POST', headers: withToken, body: JSON.stringify({ title, type: 'universe' }) });
+  if (made.status !== 201) failures.push(`making a universe got ${made.status}`);
+
+  // The app window, shown from the server, listing it.
+  const view = openApp({ show: false });
+  await new Promise((resolve) => view.webContents.once('did-finish-load', resolve));
+  let shows = false;
+  for (let i = 0; i < 40 && !shows; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    shows = await view.webContents.executeJavaScript(`document.body.innerText.includes(${JSON.stringify(title)})`);
+  }
+  if (!shows) failures.push('the app window does not show the universe');
+  const appPage = await view.webContents.executeJavaScript(`({
+    url: location.pathname,
+    node: typeof require !== 'undefined' || typeof process !== 'undefined',
+    signIn: /Sign in to Contesora|Before you start/.test(document.body.innerText),
+  })`);
+  if (process.env.CONTESORA_DESK_SMOKE_SHOT) {
+    // A picture of the window as it rendered, for a person to look at (it is never shown on screen).
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(process.env.CONTESORA_DESK_SMOKE_SHOT, (await view.webContents.capturePage()).toPNG());
+  }
+  if (appPage.node) failures.push('the app window can reach Node');
+  if (appPage.signIn) failures.push('the app shows the public site\'s sign-in or notice');
+
+  // A page from anywhere else, in the same browser (so holding Desk's cookie), cannot read from the server.
+  const stranger = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true } });
+  await stranger.loadURL('data:text/html,<p>elsewhere</p>');
+  const stolen = await stranger.webContents.executeJavaScript(`
+    fetch(${JSON.stringify(`${local.origin}/api/stories`)}, { credentials: 'include' })
+      .then((r) => r.text().then((t) => 'read ' + r.status + ' ' + t.slice(0, 40)))
+      .catch(() => 'blocked')`);
+  stranger.destroy();
+  if (stolen !== 'blocked') failures.push(`a page from elsewhere could read: ${stolen}`);
+
+  finish({ page, server: { refused, made: made.status, shows, appPage, stranger: stolen } });
 }
 
-app.on('before-quit', () => { quitting = true; stop(); });
+app.on('before-quit', () => { quitting = true; stop(); local?.stop(); });
 app.on('window-all-closed', () => { /* stays in the menu bar */ });

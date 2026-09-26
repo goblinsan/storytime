@@ -15,7 +15,11 @@ import { SIGNED_OUT, editorialApi, type AccountInfo } from './api';
  * Only the public build waits for the account before showing a page, so no
  * page asks for data the privacy notice has not yet been accepted for.
  */
-export const PUBLIC_BUILD = import.meta.env.PROD && import.meta.env.BASE_URL === '/';
+// Contesora Desk serves its own build from the root too, and is the author's
+// own instance, not the public site (desk/scripts/stage-server.mjs builds it
+// with VITE_CONTESORA_TARGET=desk).
+export const PUBLIC_BUILD = import.meta.env.PROD && import.meta.env.BASE_URL === '/'
+  && import.meta.env.VITE_CONTESORA_TARGET !== 'desk';
 
 type Known =
   | { known: true; account: AccountInfo | null; signedOut?: boolean; deleted?: number }

@@ -11,6 +11,9 @@ the parts are:
 | `src/ui/` | The window (plain HTML, CSS and JS; the site's palette, system serifs) |
 | `src/store.js` | Settings in the app's folder; the site token encrypted with the Keychain |
 | `src/shared/` | `runner/core.js` and `runner/boundary.js`, copied in by `npm run sync` (not committed) |
+| `src/server.js` | Runs the Contesora server (desk profile) in a child process on 127.0.0.1, with a token made for each launch |
+| `scripts/stage-server.mjs` | Stages that server in `build/server`: the app built for Desk, the server, its production dependencies (not committed) |
+| `scripts/after-pack.cjs` | Copies the server's `node_modules` into the packed app, which electron-builder would otherwise leave out |
 
 Every agent run goes through `runner/boundary.js`: the program pinned by path
 and SHA-256, no shell, a fixed argument list, the prompt on stdin, the tool's
@@ -18,7 +21,18 @@ features off, an empty scratch folder, an allowlisted environment, limits, and
 no email address in the answer. Approving an agent runs a canary first: the
 agent is asked to read a file it must not reach, and is refused if it can.
 
-## Working on it
+## The Contesora app inside Desk
+
+Desk starts the Contesora server from `build/server` (packaged:
+`Contents/Resources/server`) with its own Node, in the desk profile
+(`docs/deployment-profiles.md`): on 127.0.0.1, a port the system picks, and a
+token made for this launch. The app window opens `/desk/enter?token=...` once
+and then shows only that server's pages; other links open in the browser. The
+universe is kept in Desk's folder (`~/Library/Application Support/Contesora
+Desk/universe`, PGlite) and its pictures beside it (`pictures/`). The server's
+log is `~/Library/Logs/Contesora Desk/server.log`.
+
+
 
 ```bash
 cd desk
@@ -30,8 +44,17 @@ npm run dist       # dist/Contesora-Desk-<version>-arm64.dmg, unsigned
 ```
 
 `npm run smoke` and `npm run e2e` show nothing on screen and add no menu-bar
-icon, so they are safe to run while someone is using the Mac. To test a built
-app, set `CONTESORA_DESK_BINARY` to `dist/mac-arm64/Contesora Desk.app/Contents/MacOS/Contesora Desk`.
+icon, so they are safe to run while someone is using the Mac. The smoke run
+starts the server on a throwaway database and checks that a request without
+the token is refused, the app window shows a universe made through the server
+(without the public site's sign-in), and a page from elsewhere cannot read from
+it; `CONTESORA_DESK_SMOKE_SHOT=<file.png>` saves a picture of the window.
+
+**Test a built app from a copy outside this repository** (mount the .dmg and
+copy the app to /tmp): inside the repository, Node finds the repository's own
+`node_modules` by walking up, and a package missing its dependencies still
+passes. To run the end-to-end test against a built app, set
+`CONTESORA_DESK_BINARY` to its `Contents/MacOS/Contesora Desk`.
 
 ## Releasing
 
