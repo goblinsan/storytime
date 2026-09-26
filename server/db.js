@@ -5,7 +5,10 @@ import pg from 'pg';
 import { env } from './env.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
+// CONTESORA_MIGRATIONS_DIR is for tests that need a database a step behind.
+const MIGRATIONS_DIR = env('MIGRATIONS_DIR') ? path.resolve(env('MIGRATIONS_DIR')) : path.join(__dirname, 'migrations');
+/** Every migrator takes this lock, so Desk and a deploy updating one database never race. */
+const MIGRATION_LOCK = 7_417_001;
 
 /**
  * Where the data is. A Postgres connection string -- the operator's server,
@@ -146,10 +149,36 @@ export async function pendingMigrations() {
   return files.filter((name) => !done.has(name));
 }
 
+/**
+ * Where the schema stands against this build:
+ * - `empty`: no Contesora schema at all (a new database);
+ * - `current`: every migration here is applied, and nothing else;
+ * - `behind`: some here are not applied yet (`pending`);
+ * - `ahead`: it has migrations this build does not know (`unknown`): a newer
+ *   Contesora made it, and this one would answer wrongly.
+ */
+export async function databaseStatus() {
+  const files = migrationFiles();
+  const applied = await driver.query('SELECT name FROM schema_migrations ORDER BY name').catch((error) => {
+    if (error.code === '42P01') return null; // no schema_migrations table: nothing applied
+    throw error;
+  });
+  if (!applied || applied.rows.length === 0) return { kind: driver.kind, state: 'empty', pending: files, unknown: [] };
+  const done = new Set(applied.rows.map((row) => row.name));
+  const known = new Set(files);
+  const pending = files.filter((name) => !done.has(name));
+  const unknown = [...done].filter((name) => !known.has(name)).sort();
+  const state = unknown.length ? 'ahead' : pending.length ? 'behind' : 'current';
+  return { kind: driver.kind, state, pending, unknown };
+}
+
 export async function migrate() {
-  await driver.query(
-    'CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())',
-  );
+  // Under the lock too: two migrators creating the table at once collide even
+  // with IF NOT EXISTS (Postgres checks, then creates).
+  await driver.exclusive(async (query) => {
+    await query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
+    await query('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+  });
 
   for (const name of migrationFiles()) {
     const applied = await driver.query('SELECT 1 FROM schema_migrations WHERE name = $1', [name]);
@@ -158,6 +187,11 @@ export async function migrate() {
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, name), 'utf8');
     try {
       await driver.exclusive(async (query, script) => {
+        // Another migrator (a deploy, another Desk) may have applied it while
+        // this one waited for the lock: look again under it.
+        await query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
+        const now = await query('SELECT 1 FROM schema_migrations WHERE name = $1', [name]);
+        if (now.rowCount > 0) return;
         await script(sql);
         await query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
       });
@@ -185,4 +219,4 @@ export const hearsLostConnections = () => driver.hearsLostConnections();
 // A database kept in memory is new every time: it has nothing until it is migrated.
 if (driver.kind === 'pglite' && driver.memory) await migrate();
 
-export default { all, get, run, transaction, migrate, pendingMigrations, close, databaseKind };
+export default { all, get, run, transaction, migrate, pendingMigrations, databaseStatus, close, databaseKind };

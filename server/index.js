@@ -1,5 +1,6 @@
 import app from './app.js';
-import { databaseKind, migrate, pendingMigrations } from './db.js';
+import { databaseStatus, migrate, pendingMigrations } from './db.js';
+import { deskStartup } from './deskDatabase.js';
 import { startRelaySweep, startRequestSweep } from './routes/generatedDrafts.js';
 import { currentProfile } from './profile.js';
 import { adoptUnownedUniverses, nameOperator } from './accounts.js';
@@ -38,19 +39,15 @@ if (profile === 'desk') {
     console.error('the desk profile needs CONTESORA_DESK_TOKEN (32 characters or more), which Contesora Desk sets for each launch');
     process.exit(1);
   }
-  // A database inside Desk is Desk's own: it is brought up to date on start.
-  // The author's own Postgres may be shared (the operator's is also migrated
-  // by the site's deploys), so Desk does not change it unasked; until it can
-  // ask (docs/desk-first-version-plan.md, 1.3), a database behind this build
-  // is refused, as the public profile refuses one.
-  if (databaseKind() === 'pglite') await migrate();
-  else {
-    const pending = await pendingMigrations();
-    if (pending.length) {
-      console.error(`the database is behind this build by ${pending.length} migration${pending.length === 1 ? '' : 's'} (${pending[0]}${pending.length > 1 ? ', ...' : ''}); Contesora Desk does not change a Postgres it does not own without asking.`);
-      process.exit(1);
-    }
+  // Desk's own database is brought up to date on start; the author's own
+  // Postgres is never changed unasked, and a database a newer Contesora made
+  // is refused (server/deskDatabase.js).
+  const decision = deskStartup(await databaseStatus());
+  if (decision.action === 'refuse') {
+    console.error(decision.message);
+    process.exit(1);
   }
+  if (decision.action === 'migrate') await migrate();
 } else if (profile === 'operator') {
   await migrate();
   // Whatever was made here without a login is the operator's.

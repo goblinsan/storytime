@@ -48,10 +48,18 @@ The author's own instance inside Contesora Desk (`docs/desk-first-version-plan.m
 - no agent until the author chooses one: Desk sets
   `CONTESORA_CANON_AGENT_COMMAND`, and until it does the agents are off and the
   request sweep does not run;
-- its database is either PGlite in a folder (`CONTESORA_DATABASE_DIR`), which is
-  migrated on start, or the author's own Postgres, which it never changes
-  unasked: with migrations pending it refuses to start, as the public profile
-  does, until Desk can ask (plan step 1.3).
+- its database is either PGlite in a folder (`CONTESORA_DATABASE_DIR`), set up
+  and migrated on start, or the author's own Postgres, which it never changes
+  unasked (`server/deskDatabase.js`). Desk asks first with
+  `node server/database.js status` (`empty`, `current`, `behind`, `ahead`, or
+  `unreachable`), and when the author says so runs
+  `node server/database.js migrate`; until then the server refuses a Postgres
+  that is empty or behind. A database a newer Contesora made (`ahead`) is
+  refused whoever owns it, and the command never touches it.
+
+Every migrator, the operator's deploy included, takes one advisory lock and
+checks again under it, so Desk and a deploy updating the same database never
+race.
 
 ## Who is asking, on the public site
 
