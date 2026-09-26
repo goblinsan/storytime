@@ -37,6 +37,7 @@ export const isDesk = () => currentProfile() === 'desk';
 /**
  * Whether the local agent answers when nothing turns it on or off. The
  * operator's instance has always run its agent; Desk runs one only once the
- * author has chosen it, which is when Desk sets CONTESORA_CANON_AGENT_COMMAND.
+ * author has chosen it, which is when Desk sets CONTESORA_DESK_AGENT
+ * (server/deskAgent.js; CONTESORA_CANON_AGENT_COMMAND counts too, for tests).
  */
-export const localAgentDefault = () => (isDesk() && !env('CANON_AGENT_COMMAND') ? 'off' : 'on');
+export const localAgentDefault = () => (isDesk() && !env('DESK_AGENT') && !env('CANON_AGENT_COMMAND') ? 'off' : 'on');

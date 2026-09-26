@@ -51,6 +51,25 @@ Changing any of it later restarts the server on the new choice, and an open app
 window follows it. The settings file (`desk.json`) holds only what is safe to
 see: the Postgres is described by user, host and database, never its password.
 
+## Your agent
+
+The agent that answers requests and Collaborate in the app is the one the
+author chooses in Desk settings, at the reach they choose, with no default
+(`runner/boundary.js`, `REACH`):
+
+| | Claude Code | Codex | Antigravity, Grok |
+| --- | --- | --- | --- |
+| Answer only | no tools, safe mode, no MCP, no saved session | read-only sandbox, features off | not offered |
+| Look things up | Read, Grep, Glob, WebSearch, WebFetch, granted in advance | read-only sandbox with its shell and web search | not offered |
+| Full tools | yours to add | yours to add | yours to add |
+
+Setting one up checks it answers at that reach ("ready"), then restarts the
+server with it (`CONTESORA_DESK_AGENT`, read by `server/deskAgent.js`), so a
+change applies to the next request. Checked with the real tools on 2026-09-26:
+both answer at both levels, and at look things up neither could write a file.
+With no agent chosen, the app says requests are waiting (`GET /api/desk/status`)
+and its link opens Desk settings.
+
 ## Working on it
 
 ```bash

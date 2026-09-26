@@ -18,6 +18,7 @@ import { SIGNED_OUT, editorialApi, type AccountInfo } from './api';
 // Contesora Desk serves its own build from the root too, and is the author's
 // own instance, not the public site (desk/scripts/stage-server.mjs builds it
 // with VITE_CONTESORA_TARGET=desk).
+export const DESK_BUILD = import.meta.env.VITE_CONTESORA_TARGET === 'desk';
 export const PUBLIC_BUILD = import.meta.env.PROD && import.meta.env.BASE_URL === '/'
   && import.meta.env.VITE_CONTESORA_TARGET !== 'desk';
 

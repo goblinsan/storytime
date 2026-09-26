@@ -20,7 +20,8 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { env } from './env.js';
-import { isPublic, localAgentDefault } from './profile.js';
+import { isDesk, isPublic, localAgentDefault } from './profile.js';
+import { deskAgentLabel as deskLabel } from './deskAgent.js';
 import { currentRoute } from './agentRoute.js';
 
 export const CANON_REQUEST = 'character_canon_request';
@@ -243,6 +244,8 @@ export const agentCommand = () => env('CANON_AGENT_COMMAND') || 'claude -p';
 
 /** The model the command names, or what it falls back to when it names none. */
 export function agentModel(command = agentCommand()) {
+  // In Desk the author's chosen agent answers, whatever the command says.
+  if (isDesk() && env('DESK_AGENT')) return deskLabel();
   const flagged = command.match(/--model[ =]+("[^"]+"|'[^']+'|\S+)/);
   return flagged ? flagged[1].replace(/^['"]|['"]$/g, '') : 'the CLI default';
 }
@@ -284,6 +287,8 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
   const route = currentRoute();
   // Loaded on demand: the runner needs the database, and this module is used without one.
   if (route?.remote) return import('./runner.js').then(({ remoteAgent }) => remoteAgent(prompt, route));
+  // In Contesora Desk the agent is the one the author chose, at the reach they chose (server/deskAgent.js).
+  if (isDesk()) return import('./deskAgent.js').then(({ runDeskAgent }) => runDeskAgent(prompt, { timeoutMs }));
   return new Promise((resolve, reject) => {
     const [bin, args] = agentArgs(command);
     const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });

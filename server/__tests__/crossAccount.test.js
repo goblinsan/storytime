@@ -245,8 +245,9 @@ describe('what the app asks without naming a universe', () => {
 
   it('answers every one of them for a signed-in person', async () => {
     const refused = [];
-    // The operator's own list, refused to everyone else by design (siteAuth test covers it).
-    const operatorOnly = new Set(['/account/invites']);
+    // The operator's own list, refused to everyone else by design (siteAuth test covers it),
+    // and Contesora Desk's own status, which only the desk profile has (deskProfile test covers it).
+    const operatorOnly = new Set(['/account/invites', '/desk/status']);
     for (const call of clientCalls().filter((c) => !operatorOnly.has(c))) {
       const res = await request(publicApp).get(`/api${call}`).set(await headers('owner'));
       if (res.status !== 200) refused.push(`${call} -> ${res.status} ${res.body?.error ?? ''}`);

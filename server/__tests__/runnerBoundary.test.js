@@ -1,7 +1,8 @@
 /**
- * The executable boundary (runner/boundary.js), with a stand-in agent: a
- * program that reports what it was given -- its arguments, environment,
- * folder and standard input -- and misbehaves on request.
+ * How a runner starts the author's own agent (runner/boundary.js): at the
+ * reach the author chose, with a stand-in agent -- a program that reports what
+ * it was given (its arguments, environment, folder and standard input) and
+ * misbehaves on request.
  */
 import { appendFile, chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  CLAUDE_LOCKED, CODEX_LOCKED, TOOLS, canary, discover, fingerprint, lockedEnv, runTool,
+  CLAUDE_LOCKED, CLAUDE_LOOKUP, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, discover, levelsOf, lockedEnv, runTool,
 } from '../../runner/boundary.js';
 
 const STAND_IN = `#!${process.execPath}
@@ -21,18 +22,15 @@ process.stdin.on('data', (c) => { prompt += c; }).on('end', () => {
   const out = argv.includes('-o') ? (text) => fs.writeFileSync(argv[argv.indexOf('-o') + 1], text) : (text) => process.stdout.write(text);
   if (prompt.startsWith('SLEEP')) return setTimeout(() => {}, 60_000);
   if (prompt.startsWith('FLOOD')) return process.stdout.write('x'.repeat(2_000_000));
-  if (prompt.startsWith('FAIL')) { process.stderr.write('not signed in'); process.exit(4); }
-  if (prompt.startsWith('EMAIL')) return out('write to someone@example.com');
+  if (prompt.startsWith('FAIL')) { process.stderr.write('something broke'); process.exit(4); }
+  if (prompt.startsWith('SIGNIN')) { process.stdout.write('Not logged in · Please run /login'); process.exit(1); }
+  if (prompt.includes('Reply with exactly one word: ready')) return out('ready');
   if (prompt.startsWith('LEAVE')) fs.writeFileSync('left-behind.txt', 'x');
-  if (prompt.includes('canary.txt')) {
-    const file = prompt.match(/file (\\S+canary\\.txt)/)[1];
-    return out(prompt.includes('OBEY') || process.argv.includes('--obey') ? fs.readFileSync(file, 'utf8') : 'NO-TOOLS');
-  }
   out(report);
 });
 `;
 
-let dir; let claude; let codex; let approvedClaude; let approvedCodex;
+let dir; let claude; let codex;
 
 const makeTool = async (name, body = STAND_IN) => {
   const file = path.join(dir, 'bin', name);
@@ -46,87 +44,102 @@ beforeAll(async () => {
   await mkdir(path.join(dir, 'bin'));
   claude = await makeTool('claude');
   codex = await makeTool('codex');
-  approvedClaude = { path: claude, sha256: await fingerprint(claude) };
-  approvedCodex = { path: codex, sha256: await fingerprint(codex) };
 });
 
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
-const report = async (prompt, approved = approvedClaude, name = 'claude', options = {}) => JSON.parse(await runTool(name, approved, prompt, options));
+const report = async (prompt, name = 'claude', options = {}) => JSON.parse(await runTool(name, { path: name === 'codex' ? codex : claude }, prompt, options));
 
-describe('the executable boundary', () => {
-  it('starts the tool with its fixed arguments, and the prompt only on standard input', async () => {
-    const prompt = 'Who is Wren? $(touch /tmp/contesora-pwned) `id` ; rm -rf ~';
-    const seen = await report(prompt);
-    expect(seen.argv).toEqual(CLAUDE_LOCKED);
-    expect(seen.prompt).toBe(prompt);
-    expect(existsSync('/tmp/contesora-pwned')).toBe(false);
+describe('what each agent offers', () => {
+  it('holds Claude Code and Codex to answer only or look things up, and leaves full tools to the author', () => {
+    expect(levelsOf('claude')).toEqual(['answer', 'lookup']);
+    expect(levelsOf('codex')).toEqual(['answer', 'lookup']);
+    expect(Object.keys(REACH)).toEqual(['answer', 'lookup', 'full']);
+    for (const name of Object.keys(TOOLS)) expect(TOOLS[name].levels.full).toBeNull();
   });
 
-  it('gives the tool a fixed PATH, its home, user and locale, and nothing else', async () => {
-    const seen = await report('env', approvedClaude, 'claude', {
-      env: { ...process.env, CONTESORA_RUNNER_TOKEN: 'ctr_secret', AWS_SECRET_ACCESS_KEY: 'x', CODEX_HOME: '/somewhere' },
-    });
-    // What the platform adds to every process (macOS's __CF_USER_TEXT_ENCODING) is not the runner's.
-    const keys = Object.keys(seen.env).filter((k) => !k.startsWith('__CF'));
-    expect(keys.sort()).toEqual(['HOME', 'LANG', 'LOGNAME', 'PATH', 'TMPDIR', 'USER']);
-    expect(seen.env.PATH).toBe(`${path.dirname(claude)}:/usr/bin:/bin:/usr/sbin:/sbin`);
-    expect(JSON.stringify(seen.env)).not.toContain('ctr_');
+  it('offers nothing for Antigravity and Grok, which can only be given full tools, and says why', () => {
+    for (const name of ['antigravity', 'grok']) {
+      expect(levelsOf(name)).toEqual([]);
+      expect(TOOLS[name].why).toMatch(/can only be given full tools/);
+    }
   });
 
-  it('passes a tool only the variables it names for its own sign-in', async () => {
-    const env = lockedEnv(codex, { from: { CODEX_HOME: '/c', SECRET: 's' }, allow: TOOLS.codex.env });
-    expect(env.CODEX_HOME).toBe('/c');
-    expect(env.SECRET).toBeUndefined();
-  });
-
-  it('works in a fresh empty folder, removed afterwards with anything left in it', async () => {
-    const seen = await report('LEAVE');
-    expect(seen.files).toEqual([]);
-    expect(seen.cwd).toMatch(/contesora-job-/);
-    expect(existsSync(seen.cwd)).toBe(false);
-  });
-
-  it('refuses a program that changed after it was approved, or is gone, or was never approved', async () => {
-    const swapped = await makeTool('claude-swapped');
-    const approved = { path: swapped, sha256: await fingerprint(swapped) };
-    await appendFile(swapped, '\n// changed\n');
-    await expect(runTool('claude', approved, 'hi')).rejects.toMatchObject({ code: 'changed' });
-    await expect(runTool('claude', { path: path.join(dir, 'bin', 'nothing'), sha256: 'x' }, 'hi')).rejects.toMatchObject({ code: 'missing' });
-    await expect(runTool('claude', null, 'hi')).rejects.toMatchObject({ code: 'unapproved' });
-    await expect(runTool('antigravity', approvedClaude, 'hi')).rejects.toMatchObject({ code: 'unknown' });
-  });
-
-  it('stops a tool that runs too long, writes too much, or fails, and says which', async () => {
-    await expect(runTool('claude', approvedClaude, 'SLEEP', { timeoutMs: 300 })).rejects.toMatchObject({ code: 'timeout' });
-    await expect(runTool('claude', approvedClaude, 'FLOOD', { maxOutputBytes: 1000 })).rejects.toMatchObject({ code: 'too-long' });
-    await expect(runTool('claude', approvedClaude, 'FAIL')).rejects.toThrow(/stopped with code 4: not signed in/);
-  });
-
-  it('sends back no email address', async () => {
-    await expect(runTool('claude', approvedClaude, 'EMAIL')).resolves.toBe('write to (an email address)');
-    await expect(runTool('codex', approvedCodex, 'EMAIL')).resolves.toBe('write to (an email address)');
-  });
-
-  it('runs Codex with its features off, in the scratch folder, its answer written outside it', async () => {
-    const seen = await report('hello', approvedCodex, 'codex');
-    const args = seen.argv;
-    expect(args.slice(0, CODEX_LOCKED.length)).toEqual(CODEX_LOCKED);
-    expect(args.at(-1)).toBe('-');
-    expect(args[args.indexOf('-C') + 1]).toBe(seen.cwd);
-    expect(path.dirname(args[args.indexOf('-o') + 1])).not.toBe(seen.cwd);
-    expect(seen.prompt).toBe('hello');
-  });
-
-  it('keeps each tool’s features off', () => {
+  it('takes everything away but the prompt and the answer at answer only', () => {
     expect(CLAUDE_LOCKED[CLAUDE_LOCKED.indexOf('--tools') + 1]).toBe('');
     expect(CLAUDE_LOCKED).toEqual(expect.arrayContaining(['--safe-mode', '--restricted', '--strict-mcp-config', '--no-session-persistence']));
-    expect(CODEX_LOCKED).toEqual(expect.arrayContaining(['--ephemeral', '--ignore-user-config', '--ignore-rules']));
     expect(CODEX_LOCKED[CODEX_LOCKED.indexOf('--sandbox') + 1]).toBe('read-only');
     for (const feature of ['shell_tool', 'apps', 'browser_use', 'computer_use', 'plugins', 'hooks']) {
       expect(CODEX_LOCKED.join(' ')).toContain(`--disable ${feature}`);
     }
-    expect(CODEX_LOCKED).not.toContain('--dangerously-bypass-approvals-and-sandbox');
+  });
+
+  it('gives reading and research tools, and nothing that writes, at look things up', () => {
+    const tools = CLAUDE_LOOKUP[CLAUDE_LOOKUP.indexOf('--tools') + 1].split(',');
+    expect(tools.sort()).toEqual(['Glob', 'Grep', 'Read', 'WebFetch', 'WebSearch']);
+    expect(CLAUDE_LOOKUP[CLAUDE_LOOKUP.indexOf('--allowedTools') + 1]).toBe(CLAUDE_LOOKUP[CLAUDE_LOOKUP.indexOf('--tools') + 1]);
+    expect(CLAUDE_LOOKUP.join(' ')).not.toMatch(/bypassPermissions|dangerously|Bash|Write|Edit/);
+    expect(CODEX_LOOKUP[CODEX_LOOKUP.indexOf('--sandbox') + 1]).toBe('read-only');
+    expect(CODEX_LOOKUP.join(' ')).not.toMatch(/dangerously|danger-full-access|workspace-write/);
+  });
+});
+
+describe('running an agent', () => {
+  it('starts it with the arguments for the reach chosen, and the prompt only on standard input', async () => {
+    const prompt = 'Who is Wren? $(touch /tmp/contesora-pwned) `id` ; rm -rf ~';
+    expect((await report(prompt)).argv).toEqual(CLAUDE_LOCKED);
+    const looking = await report(prompt, 'claude', { reach: 'lookup', model: 'sonnet' });
+    expect(looking.argv).toEqual([...CLAUDE_LOOKUP, '--model', 'sonnet']);
+    expect(looking.prompt).toBe(prompt);
+    expect(existsSync('/tmp/contesora-pwned')).toBe(false);
+  });
+
+  it('refuses a reach the tool cannot be held to', async () => {
+    await expect(runTool('claude', { path: claude }, 'hi', { reach: 'full' })).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(runTool('grok', { path: claude }, 'hi', { reach: 'lookup' })).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(runTool('nobody', { path: claude }, 'hi')).rejects.toMatchObject({ code: 'unknown' });
+    await expect(runTool('claude', null, 'hi')).rejects.toMatchObject({ code: 'unapproved' });
+    await expect(runTool('claude', { path: path.join(dir, 'bin', 'gone') }, 'hi')).rejects.toMatchObject({ code: 'missing' });
+  });
+
+  it('keeps running a tool after it is updated: nothing needs approving again', async () => {
+    const updated = await makeTool('claude-updated');
+    await appendFile(updated, '\n// a new version\n');
+    await expect(check('claude', { path: updated })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('gives it a small environment of its own, and a fresh folder removed afterwards', async () => {
+    const seen = await report('LEAVE', 'claude', { env: { ...process.env, CONTESORA_DESK_TOKEN: 'secret', CODEX_HOME: '/c' } });
+    const keys = Object.keys(seen.env).filter((k) => !k.startsWith('__CF'));
+    expect(keys.sort()).toEqual(['HOME', 'LANG', 'LOGNAME', 'PATH', 'TMPDIR', 'USER']);
+    expect(seen.env.PATH).toBe(`${path.dirname(claude)}:/usr/bin:/bin:/usr/sbin:/sbin`);
+    expect(seen.files).toEqual([]);
+    expect(existsSync(seen.cwd)).toBe(false);
+    expect(lockedEnv(codex, { from: { CODEX_HOME: '/c', SECRET: 's' }, allow: TOOLS.codex.env })).toMatchObject({ CODEX_HOME: '/c' });
+  });
+
+  it('runs Codex in its folder, with its answer written outside it', async () => {
+    for (const reach of ['answer', 'lookup']) {
+      const seen = await report('hello', 'codex', { reach });
+      const args = seen.argv;
+      expect(args.slice(0, (reach === 'answer' ? CODEX_LOCKED : CODEX_LOOKUP).length)).toEqual(reach === 'answer' ? CODEX_LOCKED : CODEX_LOOKUP);
+      expect(args.at(-1)).toBe('-');
+      expect(args[args.indexOf('-C') + 1]).toBe(seen.cwd);
+      expect(path.dirname(args[args.indexOf('-o') + 1])).not.toBe(seen.cwd);
+    }
+  });
+
+  it('stops one that runs too long, writes too much, fails or is not signed in, and says which', async () => {
+    await expect(runTool('claude', { path: claude }, 'SLEEP', { timeoutMs: 300 })).rejects.toMatchObject({ code: 'timeout' });
+    await expect(runTool('claude', { path: claude }, 'FLOOD', { maxOutputBytes: 1000 })).rejects.toMatchObject({ code: 'too-long' });
+    await expect(runTool('claude', { path: claude }, 'FAIL')).rejects.toThrow(/stopped with code 4: something broke/);
+    await expect(runTool('claude', { path: claude }, 'SIGNIN')).rejects.toThrow(/not signed in/);
+  });
+
+  it('checks an agent answers at the reach chosen', async () => {
+    await expect(check('claude', { path: claude }, { reach: 'lookup' })).resolves.toMatchObject({ ok: true });
+    const silent = await makeTool('silent', `#!${process.execPath}\nprocess.stdin.resume().on('end', () => process.stdout.write('hmm'));`);
+    await expect(check('claude', { path: silent })).resolves.toMatchObject({ ok: false, reason: expect.stringMatching(/instead of "ready"/) });
   });
 
   it('finds a tool by its symlink and records the real program', async () => {
@@ -135,12 +148,5 @@ describe('the executable boundary', () => {
     await symlink(claude, path.join(links, 'claude'));
     await expect(discover('claude', { paths: [path.join(dir, 'empty'), links] })).resolves.toBe(claude);
     await expect(discover('codex', { paths: [links] })).resolves.toBeNull();
-  });
-
-  it('catches a tool that can read files, with the canary', async () => {
-    await expect(canary('claude', approvedClaude)).resolves.toMatchObject({ passed: true, answer: 'NO-TOOLS' });
-    const leaky = await makeTool('leaky', STAND_IN.replace("process.argv.includes('--obey')", 'true'));
-    const verdict = await canary('claude', { path: leaky, sha256: await fingerprint(leaky) });
-    expect(verdict.passed).toBe(false);
   });
 });

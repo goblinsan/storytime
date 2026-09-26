@@ -139,3 +139,73 @@ describe('the desk server, started', () => {
     }
   }, 60_000);
 });
+
+describe('the author’s agent in Desk', () => {
+  const start = (env) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../index.js')], {
+      env: {
+        PATH: process.env.PATH, HOME: process.env.HOME, CONTESORA_PROFILE: 'desk', PORT: '0',
+        CONTESORA_DATABASE_URL: 'pglite:memory', CONTESORA_DESK_TOKEN: TOKEN, ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    const done = (port) => { clearTimeout(timer); resolve({ port, child, output: () => out }); };
+    const timer = setTimeout(() => done(null), 30_000);
+    child.stdout.on('data', (c) => { out += c; const m = out.match(/running on http:\/\/127\.0\.0\.1:(\d+)/); if (m) done(Number(m[1])); });
+    child.stderr.on('data', (c) => { out += c; });
+    child.on('exit', () => done(null));
+  });
+
+  it('says requests are waiting when no agent is chosen, and answers them and Collaborate in place once one is', async () => {
+    const { mkdtemp, writeFile, chmod, rm } = await import('node:fs/promises');
+    const os = await import('node:os');
+    const bin = await mkdtemp(path.join(os.tmpdir(), 'desk-agent-'));
+    const standIn = path.join(bin, 'claude');
+    await writeFile(standIn, `#!${process.execPath}
+let p = ''; process.stdin.on('data', (c) => { p += c; }).on('end', () => {
+  if (p.includes('What drives her?')) return process.stdout.write('She counts coastlines.');
+  process.stdout.write(JSON.stringify({ motivation: 'to finish the map' }));
+});
+`);
+    await chmod(standIn, 0o755);
+    const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+    const call = (base, p, body) => fetch(`${base}${p}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers }).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+    // No agent yet: a request waits, and the app is told so.
+    const idle = await start({});
+    try {
+      const base = `http://127.0.0.1:${idle.port}`;
+      const universe = (await call(base, '/api/stories', { title: 'Salt Road', type: 'universe' })).body.id;
+      const character = (await call(base, '/api/characters', { projectId: universe, name: 'Wren Saltmarsh' })).body.id;
+      await call(base, '/api/generated-drafts', { projectId: universe, artifactType: 'character_canon_request', payload: { characterId: character, fields: ['motivation'] } });
+      expect((await call(base, '/api/desk/status')).body).toEqual({ agent: null, waiting: 1 });
+    } finally {
+      idle.child.kill();
+    }
+
+    // With the author's agent chosen, at answer only.
+    const agent = JSON.stringify({ name: 'claude', path: standIn, reach: 'answer', model: null });
+    const busy = await start({ CONTESORA_DESK_AGENT: agent });
+    try {
+      const base = `http://127.0.0.1:${busy.port}`;
+      const universe = (await call(base, '/api/stories', { title: 'Salt Road', type: 'universe' })).body.id;
+      const character = (await call(base, '/api/characters', { projectId: universe, name: 'Wren Saltmarsh' })).body.id;
+      const filed = (await call(base, '/api/generated-drafts', { projectId: universe, artifactType: 'character_canon_request', payload: { characterId: character, fields: ['motivation'] } })).body;
+      let read = null;
+      for (let i = 0; i < 60 && !read?.payload?.proposed; i += 1) {
+        await new Promise((r) => setTimeout(r, 250));
+        read = (await call(base, `/api/generated-drafts/${filed.id}`)).body;
+      }
+      expect(read.payload.proposed).toEqual({ motivation: 'to finish the map' });
+      expect(read.modelName ?? read.model_name ?? '').toMatch(/Claude Code \(answer only\)/);
+      const asked = await call(base, '/api/collaborate/ask', { kind: 'character', id: character, question: 'What drives her?' });
+      expect(asked).toEqual({ status: 200, body: { answer: 'She counts coastlines.' } });
+      expect((await call(base, '/api/desk/status')).body).toEqual({ agent: { name: 'claude', reach: 'answer', label: 'Claude Code (answer only)' }, waiting: 0 });
+      expect(busy.output()).not.toMatch(/request sweep: off/);
+    } finally {
+      busy.child.kill();
+      await rm(bin, { recursive: true, force: true });
+    }
+  }, 120_000);
+});

@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_LOCKED, claudeAgent, runLocked, withoutEmails } from '../../runner/agents.js';
+import { CLAUDE_LOCKED, claudeAgent, runLocked } from '../../runner/agents.js';
 
 const node = process.execPath;
 
@@ -35,11 +35,4 @@ describe('the runner’s agents', () => {
     expect(seen).toEqual({ bin: 'claude', args: [...CLAUDE_LOCKED, '--model', 'sonnet'] });
   });
 
-  it('sends back no email address, even one the agent was coaxed into writing', async () => {
-    expect(withoutEmails('{"motivation":"write to wren.salt+maps@example.co.uk or ME@Mail.Example.com"}'))
-      .toBe('{"motivation":"write to (an email address) or (an email address)"}');
-    expect(withoutEmails('She met him at 4 @ the dock; version 1.2 of the chart.')).toBe('She met him at 4 @ the dock; version 1.2 of the chart.');
-    const spawnImpl = (bin, args, opts) => spawn(node, ['-e', "process.stdout.write('signed in as someone@example.com')"], opts);
-    await expect(claudeAgent({ spawnImpl })({ prompt: 'who are you?' })).resolves.toBe('signed in as (an email address)');
-  });
 });

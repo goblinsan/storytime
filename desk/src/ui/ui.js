@@ -122,37 +122,63 @@ function renderStorage(s) {
   for (const id of ['save-storage', 'test-postgres', 'test-s3', 'ask-yes']) $(id).disabled = busy;
 }
 
-const AGENT_CHIP = {
-  ready: ['good', 'Approved'],
-  unapproved: ['muted', 'Not approved'],
-  changed: ['warn', 'Changed'],
-  missing: ['muted', 'Not installed'],
-  unavailable: ['muted', 'Not available'],
-};
+// ── Your agent: which one, and how much it may do ──
+
+let settingUp = null;
+let picked = {};
+let agentSaid = {};
+
+function agentChip(a) {
+  const level = a.levels.find((l) => l.level === a.reach)?.label;
+  if (a.state === 'ready') return a.answering ? ['good', `Answering · ${level}`] : ['muted', `Set up · ${level}`];
+  if (a.state === 'not-set-up') return ['muted', 'Not set up'];
+  if (a.state === 'needs-full') return ['warn', 'Needs full tools'];
+  return ['muted', 'Not installed'];
+}
+
+function reachPanel(a, s) {
+  const checking = s.checking === a.name;
+  const choice = picked[a.name] ?? null;
+  return el('div', { class: 'detail reach' },
+    el('p', { class: 'field-label' }, `How much may ${a.label} do?`),
+    ...a.levels.map((l) => el('label', { class: `option${l.offered ? '' : ' option-off'}` },
+      el('input', {
+        type: 'radio', name: `reach-${a.name}`, value: l.level, checked: choice === l.level, disabled: !l.offered || checking,
+        onchange: () => { picked[a.name] = l.level; render(); },
+      }),
+      el('span', {},
+        el('span', { class: 'option-name' }, l.label),
+        el('span', { class: 'option-note' }, l.offered ? l.note : `${l.note} You add this one yourself; this version of Desk does not have it yet.`)))),
+    el('p', { class: 'actions' },
+      el('button', {
+        type: 'button', class: 'primary', disabled: !choice || busy || Boolean(s.checking),
+        onclick: () => act(async () => {
+          agentSaid[a.name] = null;
+          const answer = await window.desk.setupAgent(a.name, choice);
+          if (!answer.ok) { agentSaid[a.name] = answer.error; return; }
+          settingUp = null;
+        }),
+      }, checking ? 'Checking it answers…' : 'Check and use'),
+      el('button', { type: 'button', class: 'link', disabled: checking, onclick: () => { settingUp = null; render(); } }, 'Cancel'),
+      agentSaid[a.name] ? el('span', { class: 'check-result', dataset: { tone: 'bad' } }, agentSaid[a.name]) : null));
+}
 
 function agentRow(a, s) {
-  const [tone, word] = AGENT_CHIP[a.state];
-  const checking = s.checking === a.name;
-  let action = null;
-  if (a.state === 'unapproved' || a.state === 'changed') {
-    action = el('button', {
-      type: 'button', class: a.state === 'changed' ? 'primary' : 'secondary', disabled: busy || Boolean(s.checking),
-      onclick: () => act(() => window.desk.approve(a.name)),
-    }, checking ? 'Checking…' : a.state === 'changed' ? 'Approve again' : 'Check and approve');
-  } else if (a.state === 'ready' && s.agent !== a.name) {
-    action = el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.use(a.name)) }, 'Use this');
-  } else if (a.state === 'ready') {
-    action = el('span', { class: 'row-meta' }, 'Answering');
-  }
-  const note = a.state === 'unavailable' ? a.reason
-    : a.state === 'missing' ? 'Install it, sign in to it once, and it appears here.'
-      : a.state === 'changed' ? 'It was updated or replaced since you approved it, so Desk checks it again before using it.'
-        : checking ? 'Asking it to read a test file it should not be able to reach. This takes a few seconds.'
-          : null;
+  const [tone, word] = agentChip(a);
+  const open = () => { settingUp = a.name; picked[a.name] = a.reach ?? null; agentSaid[a.name] = null; render(); };
+  const actions = [];
+  if (a.state === 'not-set-up') actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: open }, 'Set up'));
+  if (a.state === 'ready' && !a.answering) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.use(a.name)) }, 'Use this'));
+  if (a.state === 'ready') actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: open }, 'Change'));
+  if (a.answering) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: () => act(() => window.desk.agentOff()) }, 'Stop'));
+  const note = a.state === 'missing' ? 'Install it and sign in to it once, and it appears here.'
+    : a.state === 'needs-full' ? a.why
+      : null;
   return el('li', { class: 'row' },
     el('span', { class: 'row-name' }, a.label, el('span', { class: 'chip', dataset: { tone } }, word)),
-    action ?? el('span'),
-    note && el('p', { class: 'row-note' }, note));
+    el('span', { class: 'row-actions' }, ...actions),
+    note ? el('p', { class: 'row-note' }, note) : null,
+    settingUp === a.name ? reachPanel(a, s) : null);
 }
 
 function universeRow(u) {

@@ -16,9 +16,9 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CLAUDE_LOCKED, withoutEmails } from './boundary.js';
+import { CLAUDE_LOCKED } from './boundary.js';
 
-export { CLAUDE_LOCKED, withoutEmails };
+export { CLAUDE_LOCKED };
 
 const FIFTEEN_MINUTES = 15 * 60_000;
 
@@ -54,7 +54,7 @@ export async function runLocked(bin, args, prompt, { timeoutMs = FIFTEEN_MINUTES
 
 export function claudeAgent({ bin = 'claude', model, timeoutMs, spawnImpl } = {}) {
   const args = [...CLAUDE_LOCKED, ...(model ? ['--model', model] : [])];
-  return async (job) => withoutEmails(await runLocked(bin, args, job.prompt, { timeoutMs, spawnImpl }));
+  return (job) => runLocked(bin, args, job.prompt, { timeoutMs, spawnImpl });
 }
 
 export const AGENTS = {

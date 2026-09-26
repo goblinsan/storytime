@@ -1,18 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { REQUEST_FILED, editorialApi, type RunnerStatus } from '../api';
+import { REQUEST_FILED, editorialApi } from '../api';
 import { accountPath } from '../paths';
 
+/** What the notice needs from either place: whether anything answers, and how much waits. */
+interface Waiting {
+  answering: boolean;
+  waiting: number;
+  connected: boolean;
+}
+
 /**
- * On the public site a request is answered by the author's own agent, through
- * a runner on their computer (docs/agent-runner.md). With none connected, a
- * request waits and nothing on the page moved: this says why, and where to go.
+ * A request is answered by the author's own agent: on the public site through
+ * a runner on their computer (docs/agent-runner.md), in Contesora Desk by the
+ * agent chosen in Desk settings. With nothing answering, a request waits and
+ * the page only says "drafting": this says why, and where to go.
+ *
+ * `desk`: the Contesora Desk build. Its link goes to /desk/open-settings,
+ * which Desk opens as its settings window instead of a page.
  */
-export default function AgentWaiting() {
-  const [status, setStatus] = useState<RunnerStatus | null>(null);
+export default function AgentWaiting({ desk = false }: { desk?: boolean }) {
+  const [status, setStatus] = useState<Waiting | null>(null);
   const look = useCallback(() => {
-    editorialApi.runnerStatus().then(setStatus).catch(() => {});
-  }, []);
+    const asked = desk
+      ? editorialApi.deskStatus().then((s) => ({ answering: Boolean(s.agent), waiting: s.waiting, connected: Boolean(s.agent) }))
+      : editorialApi.runnerStatus().then((s) => ({ answering: s.online, waiting: s.waiting, connected: s.connected > 0 }));
+    asked.then(setStatus).catch(() => {});
+  }, [desk]);
 
   useEffect(() => {
     look();
@@ -20,15 +34,23 @@ export default function AgentWaiting() {
     return () => window.removeEventListener(REQUEST_FILED, look);
   }, [look]);
 
-  const waiting = Boolean(status && status.waiting > 0 && !status.online);
+  const waiting = Boolean(status && status.waiting > 0 && !status.answering);
   useEffect(() => {
     if (!waiting) return undefined;
-    const timer = setInterval(look, 30_000);
+    const timer = setInterval(look, desk ? 10_000 : 30_000);
     return () => clearInterval(timer);
-  }, [waiting, look]);
+  }, [waiting, look, desk]);
 
   if (!status || !waiting) return null;
   const count = status.waiting === 1 ? 'A request you made is' : `${status.waiting} requests you made are`;
+  if (desk) {
+    return (
+      <p className="editorial-agent-waiting" role="status">
+        <span>{count} waiting: nothing answers requests until you choose an agent in Desk settings.</span>
+        <a className="editorial-link" href="/desk/open-settings">Choose an agent</a>
+      </p>
+    );
+  }
   return (
     <p className="editorial-agent-waiting" role="status">
       <span>

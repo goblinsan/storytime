@@ -3,7 +3,7 @@
  * screen: a public-profile site on the test database, a throwaway account,
  * pairing, then the real Electron app in smoke mode (no window, no menu-bar
  * icon) answering a request and a Collaborate question with a stand-in agent
- * that it approves through the canary first.
+ * it sets up first.
  *
  *   cd desk && node --env-file=../.env.test test/e2e.mjs
  *   CONTESORA_DESK_BINARY="dist/mac-arm64/Contesora Desk.app/Contents/MacOS/Contesora Desk" (the same, packaged)
@@ -59,7 +59,7 @@ try {
   // The stand-in agent: refuses the canary, answers a question in words and a request in JSON.
   await writeFile(path.join(tools, 'claude'), `#!${process.execPath}
 let p = ''; process.stdin.on('data', (c) => { p += c; }).on('end', () => {
-  if (p.includes('canary.txt')) return process.stdout.write('NO-TOOLS');
+  if (p.includes('Reply with exactly one word: ready')) return process.stdout.write('ready');
   if (p.includes('What drives her?')) return process.stdout.write('She counts coastlines.');
   process.stdout.write(JSON.stringify({ motivation: 'to finish the map' }));
 });
@@ -132,4 +132,4 @@ if (failures.length) {
   console.error(`\nDesk end to end FAILED:\n- ${failures.join('\n- ')}`);
   process.exit(1);
 }
-console.log('\nDesk end to end passed: paired, approved through the canary, answered a request and a Collaborate question.');
+console.log('\nDesk end to end passed: paired, set up the agent, answered a request and a Collaborate question.');

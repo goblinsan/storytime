@@ -8,7 +8,7 @@ import AccountDeleted from './components/AccountDeleted';
 import SignIn from './components/SignIn';
 import AgentWaiting from './components/AgentWaiting';
 import { ErrorState, LoadingState } from './components/StateViews';
-import { PUBLIC_BUILD, useAccount } from './account';
+import { DESK_BUILD, PUBLIC_BUILD, useAccount } from './account';
 import { editorialApi } from './api';
 import { takePairing } from './pairing';
 import { useAsync } from './useAsync';
@@ -215,7 +215,7 @@ export default function EditorialShell() {
                 ? <ConsentGate account={signedIn} onAccepted={account.refresh} />
                 : (
                   <>
-                    {signedIn?.signIn === 'site' && <AgentWaiting />}
+                    {DESK_BUILD ? <AgentWaiting desk /> : signedIn?.signIn === 'site' && <AgentWaiting />}
                     <Outlet />
                   </>
                 )}

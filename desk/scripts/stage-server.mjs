@@ -5,6 +5,7 @@
  *   dist/          the app, built for Desk: served from the root, and not the
  *                  public site (VITE_CONTESORA_TARGET=desk)
  *   server/        the server, without its tests and one-off scripts
+ *   runner/        the runner's tool module, which the server starts agents with
  *   node_modules/  its production dependencies, from the repository's lockfile
  *
  * Desk runs server/index.js from here with its own Node (ELECTRON_RUN_AS_NODE),
@@ -36,6 +37,10 @@ cpSync(path.join(repo, 'server'), path.join(out, 'server'), {
   recursive: true,
   filter: (source) => !/[/\\]server[/\\](__tests__|scripts)([/\\]|$)/.test(source),
 });
+
+// The server runs the author's agent through the runner's tool module (server/deskAgent.js).
+step('copying the runner\'s tool module');
+cpSync(path.join(repo, 'runner'), path.join(out, 'runner'), { recursive: true });
 
 step('installing its production dependencies');
 for (const file of ['package.json', 'package-lock.json']) cpSync(path.join(repo, file), path.join(out, file));

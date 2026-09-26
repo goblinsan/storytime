@@ -40,6 +40,7 @@ import { accountRunnersRouter, runnerRouter } from './runner.js';
 import { conversationPendingRouter } from './conversationRelay.js';
 import { deskDownloadRouter } from './deskRelease.js';
 import { deskGuard } from './deskGuard.js';
+import { deskStatusRouter } from './deskStatus.js';
 import db from './db.js';
 import { env } from './env.js';
 
@@ -136,6 +137,8 @@ export function createApp({ profile = currentProfile(), access, auth, desk } = {
     // The agent runner (docs/agent-runner.md): its own token, its own routes;
     // and, signed in, the author's list of paired runners.
     if (isPublic) app.use(`${prefix}/runner`, runnerRouter());
+    // Desk's own status: its agent, and requests waiting for one (desk profile only).
+    if (isDesk) app.use(`${prefix}/desk`, deskStatusRouter());
     // Contesora Desk, for a signed-in author to download.
     if (isPublic) app.use(`${prefix}/downloads`, deskDownloadRouter());
     // A Collaborate answer from the asker's runner, collected by the page that asked.

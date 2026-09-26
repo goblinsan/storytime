@@ -915,6 +915,11 @@ export const editorialApi = {
     return request('POST', '/auth/signout', { signal });
   },
 
+  /** Contesora Desk's own status: its agent, and requests waiting for one (desk profile only). */
+  deskStatus(signal?: AbortSignal): Promise<{ agent: { name: string; reach: string; label: string } | null; waiting: number }> {
+    return request('GET', '/desk/status', { signal });
+  },
+
   runnerStatus(signal?: AbortSignal): Promise<RunnerStatus> {
     return request('GET', '/account/runners/status', { signal });
   },

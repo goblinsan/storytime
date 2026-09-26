@@ -15,7 +15,9 @@ const EMPTY = {
   deviceName: '',
   token: null,
   email: null,
-  agent: 'claude',
+  // No agent until the author chooses one (docs/contesora-desk-intent.md).
+  agent: null,
+  agents: {},
   approved: {},
   universes: {},
   paused: false,

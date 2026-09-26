@@ -94,6 +94,29 @@ try {
   const e = await run({ CONTESORA_DESK_SMOKE_HOME: path.join(homes, 's3'), CONTESORA_DESK_SMOKE_SETUP: 'local', CONTESORA_DESK_SMOKE_TITLE: title('s3'), ...s3Settings() });
   expect(e.code === 0 && e.report.env?.pictures === 's3' && objects.has('media/.contesora-desk-check'), `object storage is tested by writing a file, and used (${e.report.failures})`);
 
+  console.log('Your agent');
+  const tools = path.join(homes, 'tools');
+  const { mkdirSync, writeFileSync, chmodSync } = await import('node:fs');
+  mkdirSync(tools);
+  writeFileSync(path.join(tools, 'claude'), `#!${process.execPath}
+const args = process.argv.slice(2).join(' ');
+let p = ''; process.stdin.on('data', (c) => { p += c; }).on('end', () => {
+  if (p.includes('Reply with exactly one word: ready')) return process.stdout.write('ready');
+  if (p.includes('What drives her?')) return process.stdout.write('She counts coastlines. [' + (args.includes('--allowedTools') ? 'lookup' : 'answer') + ']');
+  process.stdout.write(JSON.stringify({ motivation: 'to finish the map' }));
+});
+`);
+  chmodSync(path.join(tools, 'claude'), 0o755);
+  const h = await run({
+    CONTESORA_DESK_SMOKE_HOME: path.join(homes, 'agent'), CONTESORA_DESK_SMOKE_SETUP: 'local', CONTESORA_DESK_SMOKE_TITLE: title('agent'),
+    CONTESORA_DESK_TOOL_PATHS: tools, CONTESORA_DESK_SMOKE_AGENT_SETUP: 'claude:lookup',
+  });
+  expect(h.report.statusBefore?.agent === null, 'before an agent is chosen, the app is told nothing answers');
+  expect(h.code === 0 && h.report.answered?.motivation === 'to finish the map', `once one is set up, a request is answered in place (${h.report.failures})`);
+  expect(h.report.asked?.answer === 'She counts coastlines. [lookup]', `and a Collaborate question, at the reach chosen (${JSON.stringify(h.report.asked)})`);
+  expect(h.report.statusAfter?.agent?.label === 'Claude Code (look things up)' && h.report.statusAfter?.waiting === 0, 'the app is told which agent answers, and nothing waits');
+  expect(h.report.agents?.includes('claude:ready:answering') && h.report.agents?.includes('antigravity:missing'), `Desk lists the agents as they stand (${h.report.agents})`);
+
   console.log('Mistakes');
   const f = await run({ CONTESORA_DESK_SMOKE_HOME: path.join(homes, 'bad-pg'), CONTESORA_DESK_SMOKE_SETUP: 'postgres', CONTESORA_DESK_SMOKE_SETUP_URL: 'postgres://nobody:nothing@127.0.0.1:1/none', CONTESORA_DESK_SMOKE_TITLE: 'x' });
   expect(f.code === 1 && /Could not open it/.test(f.report.failures?.join(' ')), 'a Postgres that cannot be reached is said plainly');

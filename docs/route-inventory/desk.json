@@ -53,6 +53,7 @@
     "GET /api/derivatives/surface/:id/pages",
     "GET /api/derivatives/surface/:id/pdf",
     "GET /api/derivatives/surface/index",
+    "GET /api/desk/status",
     "GET /api/editions",
     "GET /api/editions/:slug",
     "GET /api/editorial/dashboard",

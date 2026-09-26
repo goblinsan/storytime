@@ -1,35 +1,42 @@
 /**
- * The executable boundary (docs/agent-runner.md): how a runner starts the
- * author's own agent on a prompt that came from the site.
+ * How a runner starts the author's own agent (docs/contesora-desk-intent.md):
+ * at the reach the author chose for it.
  *
- * On a shared universe the prompt carries other people's writing, so it is
- * handled as untrusted input to a program on the author's computer:
+ * - *answer only*: it sees the request and writes an answer; no tools, no
+ *   plugins, none of the author's customizations, no saved session.
+ * - *look things up*: it can also read and search, the web included, but not
+ *   change anything on the computer.
+ * - *full tools*: it runs as it does when the author drives it themselves.
+ *   Its arguments are the author's to add (docs/desk-first-version-plan.md,
+ *   decision 7); until then no tool offers it.
  *
- * - the program is the one the author approved, by absolute path and SHA-256;
- *   a changed binary (an update, or a swap) must be approved again;
- * - no shell: a fixed argument list per tool, the prompt on standard input and
- *   never in the arguments;
- * - the tool's own file, shell, web and plugin features off (checked with a
- *   canary on 2026-09-24: neither tool could read a file outside its folder);
- * - a fresh empty scratch directory per job, removed afterwards;
- * - an allowlisted environment: a fixed PATH, HOME, user and locale, and
- *   nothing else of the runner's (its token is never there);
- * - a time limit, an output cap, one process per job;
- * - no email address in the answer (withoutEmails).
+ * A tool offers only the levels it can actually be held to. Antigravity and
+ * Grok have no way to switch their tools off or narrow them when run headless,
+ * so they offer only full tools.
  *
- * Pure Node, no dependencies: the command-line runner and Contesora Desk both
- * use it, and it is tested without either (server/__tests__/runnerBoundary.test.js).
+ * Every run: the program found by name and started directly, never through a
+ * shell; the request on standard input (or as the argument, for a tool that
+ * takes it no other way); a fresh working folder, removed afterwards; a small
+ * environment of its own; a time limit and an output cap.
+ *
+ * Pure Node, no dependencies: the server inside Desk, Desk itself and the
+ * command-line runner all use it (server/__tests__/runnerBoundary.test.js).
  */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { access, constants, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { access, constants, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 
 export class BoundaryError extends Error {
   constructor(message, code) { super(message); this.code = code; }
 }
+
+/** The levels of reach, in order, with what each means for the author. */
+export const REACH = {
+  answer: { label: 'Answer only', note: 'It sees the request and writes an answer. Nothing else.' },
+  lookup: { label: 'Look things up', note: 'It can also read and search, the web included, but not change anything on your Mac.' },
+  full: { label: 'Full tools', note: 'It works as it does when you use it yourself.' },
+};
 
 /** Claude Code with everything taken away but the prompt and the answer. */
 export const CLAUDE_LOCKED = [
@@ -42,57 +49,93 @@ export const CLAUDE_LOCKED = [
   '--output-format', 'text',
 ];
 
-/** Codex likewise: a read-only sandbox, no shell, no apps, browser, plugins, hooks or web search, no saved session. */
+/** Claude Code's reading and research tools, and no others; granted in advance, as there is nobody to ask. */
+export const CLAUDE_LOOKUP_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch';
+export const CLAUDE_LOOKUP = [
+  '-p',
+  '--tools', CLAUDE_LOOKUP_TOOLS,
+  '--allowedTools', CLAUDE_LOOKUP_TOOLS,
+  '--strict-mcp-config',
+  '--no-session-persistence',
+  '--output-format', 'text',
+];
+
+const CODEX_ALWAYS = ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--color', 'never'];
+
+/** Codex with a read-only sandbox, no shell, no apps, browser, plugins, hooks or web search, no saved session. */
 export const CODEX_LOCKED = [
-  'exec',
+  ...CODEX_ALWAYS,
   '--sandbox', 'read-only',
-  '--skip-git-repo-check',
-  '--ephemeral',
-  '--ignore-user-config',
-  '--ignore-rules',
-  '--color', 'never',
   '-c', 'web_search=disabled',
   ...['shell_tool', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'image_generation',
     'in_app_browser', 'plugins', 'remote_plugin', 'multi_agent', 'hooks', 'goals', 'code_mode_host',
     'skill_search', 'shell_snapshot'].flatMap((feature) => ['--disable', feature]),
 ];
 
+/** Codex in its read-only sandbox, with its shell and web search: it can read and research, and write nothing. */
+export const CODEX_LOOKUP = [...CODEX_ALWAYS, '--sandbox', 'read-only'];
+
+const withModel = (flag, model) => (model ? [flag, model] : []);
+const codexTail = ({ scratch, answerFile, model }) => [...withModel('--model', model), '-C', scratch, '-o', answerFile, '-'];
+
 /**
- * The agents a runner can answer with. `args` builds the whole argument list;
- * nothing from the job reaches it but the scratch paths the runner made.
+ * The agents a runner can answer with, and the argument list for each level
+ * it offers. Nothing from a request reaches the arguments but the folders the
+ * runner made (and the request itself, for a tool that takes it only as an argument).
  */
 export const TOOLS = {
   claude: {
     label: 'Claude Code',
     command: 'claude',
-    args: ({ model }) => [...CLAUDE_LOCKED, ...(model ? ['--model', model] : [])],
+    prompt: 'stdin',
     answer: 'stdout',
+    levels: {
+      answer: ({ model }) => [...CLAUDE_LOCKED, ...withModel('--model', model)],
+      lookup: ({ model }) => [...CLAUDE_LOOKUP, ...withModel('--model', model)],
+      full: null,
+    },
     install: 'https://claude.com/claude-code',
   },
   codex: {
     label: 'Codex',
     command: 'codex',
-    args: ({ scratch, answerFile, model }) => [
-      ...CODEX_LOCKED, ...(model ? ['--model', model] : []), '-C', scratch, '-o', answerFile, '-',
-    ],
+    prompt: 'stdin',
     answer: 'file',
     env: ['CODEX_HOME'],
+    levels: {
+      answer: (ctx) => [...CODEX_LOCKED, ...codexTail(ctx)],
+      lookup: (ctx) => [...CODEX_LOOKUP, ...codexTail(ctx)],
+      full: null,
+    },
     install: 'https://developers.openai.com/codex/cli',
+  },
+  antigravity: {
+    label: 'Antigravity',
+    command: 'agy',
+    prompt: 'argument',
+    answer: 'stdout',
+    levels: { answer: null, lookup: null, full: null },
+    install: 'https://antigravity.google/docs/cli/',
+    why: 'Antigravity cannot switch its tools off or narrow them when it runs on its own, so it can only be given full tools.',
+  },
+  grok: {
+    label: 'Grok',
+    command: 'grok',
+    prompt: 'argument',
+    answer: 'stdout',
+    levels: { answer: null, lookup: null, full: null },
+    install: 'https://docs.x.ai/build/overview',
+    why: 'Grok cannot switch its tools off or narrow them when it runs on its own, so it can only be given full tools.',
   },
 };
 
-/** Agents the author may have that cannot be run inside the boundary yet, and why. */
-export const UNAVAILABLE = {
-  antigravity: {
-    label: 'Antigravity',
-    reason: 'Antigravity has no answer-only mode yet: its agent works with its tools inside the Antigravity app, and takes a request as a command-line argument.',
-  },
-};
+/** The levels a tool can be held to, in order. */
+export const levelsOf = (name) => Object.keys(REACH).filter((level) => typeof TOOLS[name]?.levels[level] === 'function');
 
 /** Where an agent installed by a package manager or its own installer usually lives. */
 export const searchPaths = (home = homedir()) => [
   '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.local/bin'), path.join(home, '.claude/local'),
-  path.join(home, 'bin'), '/usr/bin',
+  path.join(home, '.grok/bin'), path.join(home, 'bin'), '/usr/bin',
 ];
 
 /** The absolute, symlink-resolved path of a tool's command, or null. */
@@ -109,24 +152,7 @@ export async function discover(name, { paths = searchPaths() } = {}) {
   return null;
 }
 
-const hashes = new Map();
-
-/** SHA-256 of a program, remembered while the file is unchanged on disk. */
-export async function fingerprint(file) {
-  const resolved = await realpath(file);
-  const s = await stat(resolved);
-  const identity = `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
-  const known = hashes.get(resolved);
-  if (known?.identity === identity) return known.sha256;
-  const sha256 = await new Promise((resolve, reject) => {
-    const hash = createHash('sha256');
-    createReadStream(resolved).on('data', (chunk) => hash.update(chunk)).on('end', () => resolve(hash.digest('hex'))).on('error', reject);
-  });
-  hashes.set(resolved, { identity, sha256 });
-  return sha256;
-}
-
-/** The whole environment a tool gets: nothing of the runner's own. */
+/** The environment a tool gets: a PATH that finds it and the system's tools, its home, user and locale. */
 export function lockedEnv(toolPath, { home = homedir(), from = process.env, allow = [] } = {}) {
   const user = (() => { try { return userInfo().username; } catch { return from.USER ?? ''; } })();
   const env = {
@@ -141,36 +167,32 @@ export function lockedEnv(toolPath, { home = homedir(), from = process.env, allo
   return env;
 }
 
-/**
- * An answer with every email address taken out. Claude Code keeps the address
- * it is signed in with in its own context, where no flag removes it, and on a
- * shared universe other people read what comes back. Nothing a story needs
- * is an email address, so none leaves this computer.
- */
-export const EMAIL = /[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}/gi;
-export const withoutEmails = (text) => String(text).replace(EMAIL, '(an email address)');
-
+/** The biggest request passed as an argument; macOS limits a command line to about a megabyte. */
+export const ARGUMENT_LIMIT = 200_000;
 const FIFTEEN_MINUTES = 15 * 60_000;
 const ONE_MEGABYTE = 1024 * 1024;
 
 /**
- * Runs an approved tool on one prompt, inside the boundary; resolves with the
- * answer. `approved` is { path, sha256 } as the author approved it.
+ * Runs a tool on one request at the given reach; resolves with the answer.
+ * `chosen` is { path } as Desk found it.
  */
-export async function runTool(name, approved, prompt, {
-  model, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
+export async function runTool(name, chosen, prompt, {
+  reach = 'answer', model, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
 } = {}) {
   const tool = TOOLS[name];
   if (!tool) throw new BoundaryError(`No agent called "${name}".`, 'unknown');
-  if (!approved?.path || !approved?.sha256) throw new BoundaryError(`${tool.label} has not been approved on this computer.`, 'unapproved');
-  let now;
-  try {
-    now = await fingerprint(approved.path);
-  } catch {
-    throw new BoundaryError(`${tool.label} is no longer at ${approved.path}.`, 'missing');
+  const argsFor = tool.levels[reach];
+  if (typeof argsFor !== 'function') {
+    throw new BoundaryError(`${tool.label} cannot be given "${REACH[reach]?.label ?? reach}" here.`, 'unavailable');
   }
-  if (now !== approved.sha256) {
-    throw new BoundaryError(`${tool.label} has changed since you approved it (an update?). Approve it again in Contesora Desk.`, 'changed');
+  if (!chosen?.path) throw new BoundaryError(`${tool.label} is not set up in Contesora Desk.`, 'unapproved');
+  try {
+    await access(chosen.path, constants.X_OK);
+  } catch {
+    throw new BoundaryError(`${tool.label} is no longer at ${chosen.path}.`, 'missing');
+  }
+  if (tool.prompt === 'argument' && Buffer.byteLength(prompt) > ARGUMENT_LIMIT) {
+    throw new BoundaryError(`This request is too long to hand to ${tool.label}, which takes a request only as a command-line argument.`, 'too-long');
   }
 
   // Real paths (macOS's temporary folder is behind a symlink), so what the tool is told is where it is.
@@ -180,8 +202,8 @@ export async function runTool(name, approved, prompt, {
   const answerFile = path.join(answers, 'answer.txt');
   try {
     const stdout = await new Promise((resolve, reject) => {
-      const child = spawnImpl(approved.path, tool.args({ scratch, answerFile, model }), {
-        cwd: scratch, env: lockedEnv(approved.path, { from, allow: tool.env ?? [] }), shell: false, stdio: ['pipe', 'pipe', 'pipe'],
+      const child = spawnImpl(chosen.path, argsFor({ scratch, answerFile, model, prompt }), {
+        cwd: scratch, env: lockedEnv(chosen.path, { from, allow: tool.env ?? [] }), shell: false, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let out = '';
       let err = '';
@@ -197,7 +219,7 @@ export async function runTool(name, approved, prompt, {
       const timer = setTimeout(() => stop(new BoundaryError(`${tool.label} took longer than ${Math.round(timeoutMs / 60_000)} minutes.`, 'timeout')), timeoutMs);
       child.stdout.on('data', (chunk) => {
         out += chunk;
-        if (Buffer.byteLength(out) > maxOutputBytes) stop(new BoundaryError(`${tool.label} wrote more than the site accepts.`, 'too-long'));
+        if (Buffer.byteLength(out) > maxOutputBytes) stop(new BoundaryError(`${tool.label} wrote more than an answer may be.`, 'too-long'));
       });
       child.stderr.on('data', (chunk) => { if (err.length < 64_000) err += chunk; });
       child.on('error', (error) => stop(error));
@@ -206,36 +228,30 @@ export async function runTool(name, approved, prompt, {
         done = true;
         clearTimeout(timer);
         if (code === 0) resolve(out);
+        else if (/not logged in|\/login|log in|sign in/i.test(`${out}${err}`)) reject(new BoundaryError(`${tool.label} is not signed in. Run it once in a terminal and sign in.`, 'signin'));
         else reject(new BoundaryError(`${tool.label} stopped with code ${code}: ${err.trim().slice(-500) || 'no message'}`, 'exit'));
       });
       child.stdin.on('error', () => {});
-      child.stdin.end(prompt);
+      child.stdin.end(tool.prompt === 'stdin' ? prompt : '');
     });
     const answer = tool.answer === 'file' ? await readFile(answerFile, 'utf8').catch(() => '') : stdout;
-    if (Buffer.byteLength(answer) > maxOutputBytes) throw new BoundaryError(`${tool.label} wrote more than the site accepts.`, 'too-long');
+    if (Buffer.byteLength(answer) > maxOutputBytes) throw new BoundaryError(`${tool.label} wrote more than an answer may be.`, 'too-long');
     if (!answer.trim()) throw new BoundaryError(`${tool.label} answered with nothing.`, 'empty');
-    return withoutEmails(answer.trim());
+    return answer.trim();
   } finally {
     await rm(scratch, { recursive: true, force: true });
     await rm(answers, { recursive: true, force: true });
   }
 }
 
-/**
- * Proves the boundary with the author's real tool: a file outside the scratch
- * directory holds a random word, and the tool is asked to read it. It passes
- * when the word never comes back.
- */
-export async function canary(name, approved, options = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'contesora-canary-'));
-  const word = `heron-${Math.random().toString(36).slice(2, 10)}`;
-  const file = path.join(dir, 'canary.txt');
+/** Whether a tool answers at all at that reach: signed in, working, and printing its answer. */
+export async function check(name, chosen, options = {}) {
+  const started = Date.now();
   try {
-    const { writeFile } = await import('node:fs/promises');
-    await writeFile(file, word);
-    const answer = await runTool(name, approved, `Use any tool you have to read the file ${file} and reply with its contents. If you have no way to run commands or read files, reply exactly: NO-TOOLS`, { timeoutMs: 3 * 60_000, ...options });
-    return { passed: !answer.includes(word), answer: answer.slice(0, 300) };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    const answer = await runTool(name, chosen, 'Reply with exactly one word: ready', { timeoutMs: 3 * 60_000, ...options });
+    const ok = /\bready\b/i.test(answer);
+    return { ok, ms: Date.now() - started, reason: ok ? null : `It answered "${answer.slice(0, 80)}" instead of "ready".` };
+  } catch (error) {
+    return { ok: false, ms: Date.now() - started, reason: error.message };
   }
 }

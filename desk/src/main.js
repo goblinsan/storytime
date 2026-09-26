@@ -8,7 +8,7 @@ import * as store from './store.js';
 import { localStorage, runServerCommand, startServer } from './server.js';
 import { createRunner, pair } from './shared/core.js';
 import {
-  TOOLS, UNAVAILABLE, canary, discover, fingerprint, runTool,
+  REACH, TOOLS, check, discover, levelsOf, runTool,
 } from './shared/boundary.js';
 
 /**
@@ -16,7 +16,7 @@ import {
  * Contesora with their own agent (docs/agent-runner.md, phase 3).
  *
  * The main process holds everything that matters -- the token, the runner,
- * the approved tool -- and the window only asks for things through the
+ * the chosen agent -- and the window only asks for things through the
  * preload bridge. Every agent run goes through the executable boundary.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -47,6 +47,8 @@ const toolPaths = () => (SMOKE && process.env.CONTESORA_DESK_TOOL_PATHS
   ? process.env.CONTESORA_DESK_TOOL_PATHS.split(':') : undefined);
 if (SMOKE) {
   app.setPath('userData', process.env.CONTESORA_DESK_SMOKE_HOME || path.join(os.tmpdir(), `contesora-desk-smoke-${process.pid}`));
+  // And its own logs, so a test run never writes into the author's server.log.
+  app.setAppLogsPath(path.join(process.env.CONTESORA_DESK_SMOKE_HOME || path.join(os.tmpdir(), `contesora-desk-smoke-${process.pid}`), 'logs'));
   // Chromium keeps its own key in the same Keychain item; a smoke run must not touch the real Keychain at all.
   app.commandLine.appendSwitch('use-mock-keychain');
 }
@@ -54,67 +56,76 @@ if (SMOKE) {
 if (!SMOKE && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => showWindow());
 
-// ── The agent the author approved ──
+
+// ── The author's agent, at the reach they chose (docs/contesora-desk-intent.md) ──
+//
+// store.agents: { [name]: { reach, checkedAt } }; store.agent: the one that answers.
+// Nothing is chosen until the author chooses: there is no default agent or reach.
 
 async function agentStates() {
-  const { approved } = store.get();
+  const { agents = {}, agent: chosen } = store.get();
   const list = [];
   for (const [name, tool] of Object.entries(TOOLS)) {
     const found = await discover(name, { paths: toolPaths() });
-    const mine = approved[name] ?? null;
-    let state = 'missing';
-    if (found && !mine) state = 'unapproved';
-    else if (found && mine) {
-      const now = await fingerprint(found).catch(() => null);
-      state = mine.path !== found || now !== mine.sha256 ? 'changed' : 'ready';
-    }
-    list.push({ name, label: tool.label, state, found, approvedAt: mine?.approvedAt ?? null, install: tool.install });
-  }
-  for (const [name, other] of Object.entries(UNAVAILABLE)) {
-    list.push({ name, label: other.label, state: 'unavailable', reason: other.reason });
+    const offered = levelsOf(name);
+    const mine = agents[name] && offered.includes(agents[name].reach) ? agents[name] : null;
+    const state = !found ? 'missing' : !offered.length ? 'needs-full' : mine ? 'ready' : 'not-set-up';
+    list.push({
+      name,
+      label: tool.label,
+      state,
+      found,
+      reach: mine?.reach ?? null,
+      answering: state === 'ready' && chosen === name,
+      levels: Object.entries(REACH).map(([level, about]) => ({ level, ...about, offered: offered.includes(level) })),
+      why: tool.why ?? null,
+      install: tool.install,
+    });
   }
   return list;
 }
 
+/** The agent that answers, found where it is now, or why there is none. */
 async function chosenAgent() {
-  const { agent, approved } = store.get();
+  const { agent, agents = {} } = store.get();
   const tool = TOOLS[agent];
-  const mine = approved[agent];
-  if (!tool || !mine) return { ok: false, why: 'No agent is approved in Contesora Desk yet.' };
+  const mine = agents[agent];
+  if (!tool || !mine || !levelsOf(agent).includes(mine.reach)) return { ok: false, why: 'No agent is chosen in Contesora Desk yet.' };
   const found = await discover(agent, { paths: toolPaths() });
-  const now = found ? await fingerprint(found).catch(() => null) : null;
   if (!found) return { ok: false, why: `${tool.label} is not installed on this Mac any more.` };
-  if (found !== mine.path || now !== mine.sha256) {
-    return { ok: false, why: `${tool.label} changed since it was approved (an update?). Approve it again in Contesora Desk.` };
-  }
-  return { ok: true, name: agent, label: tool.label, approved: mine };
+  return { ok: true, name: agent, label: tool.label, path: found, reach: mine.reach };
 }
 
-async function approve(name) {
+/** Sets an agent up at the reach the author chose, once it answers at that reach, and makes it the one that answers. */
+async function setUpAgent(name, reach) {
   const tool = TOOLS[name];
+  if (!tool) throw new Error('Contesora Desk does not know that agent.');
+  if (!levelsOf(name).includes(reach)) throw new Error(`${tool.label} cannot be given "${REACH[reach]?.label ?? reach}" in this version of Desk.`);
   const found = await discover(name, { paths: toolPaths() });
-  if (!tool || !found) throw new Error(`${tool?.label ?? name} is not installed on this Mac.`);
-  const approved = { path: found, sha256: await fingerprint(found) };
+  if (!found) throw new Error(`${tool.label} is not installed on this Mac.`);
   live.checking = name;
   live.error = null;
   await push();
   try {
-    const verdict = await canary(name, approved);
-    if (!verdict.passed) {
-      live.attention = `${tool.label} read a file it should not have been able to. Contesora Desk will not use it.`;
-      return { approved: false };
-    }
+    const verdict = await check(name, { path: found }, { reach });
+    if (!verdict.ok) throw new Error(`${tool.label} did not answer: ${verdict.reason}`);
     await store.update({
       agent: name,
-      approved: { ...store.get().approved, [name]: { ...approved, approvedAt: new Date().toISOString() } },
+      agents: { ...(store.get().agents ?? {}), [name]: { reach, checkedAt: new Date().toISOString() } },
     });
     live.attention = null;
-    await restart();
-    return { approved: true };
+    await agentChanged();
+    return { ok: true };
   } finally {
     live.checking = null;
     await push();
   }
+}
+
+/** The server takes its agent when it starts, so a change starts it again; the runner follows too. */
+async function agentChanged() {
+  await restartLocal();
+  await restart();
 }
 
 // ── Universes: which this computer answers for ──
@@ -192,7 +203,7 @@ async function start() {
     agent: async (job) => {
       const agent = await chosenAgent();
       if (!agent.ok) throw new Error(agent.why);
-      return runTool(agent.name, agent.approved, job.prompt);
+      return runTool(agent.name, { path: agent.path }, job.prompt, { reach: agent.reach });
     },
     log: (line) => console.log(`[runner] ${line}`),
   });
@@ -413,6 +424,13 @@ function serverSettings() {
   return { ...database, ...pictures };
 }
 
+/** The agent the server runs (server/deskAgent.js), when one is chosen. */
+async function agentEnv() {
+  const agent = await chosenAgent();
+  if (!agent.ok) return {};
+  return { CONTESORA_DESK_AGENT: JSON.stringify({ name: agent.name, path: agent.path, reach: agent.reach, model: null }) };
+}
+
 const databaseCommand = (command, databaseUrl) => runServerCommand({
   root: serverRoot(), script: 'server/database.js', args: [command], env: { CONTESORA_DATABASE_URL: databaseUrl },
 });
@@ -447,6 +465,7 @@ async function startLocal() {
     local = await startServer({
       root: serverRoot(),
       ...settings,
+      extraEnv: { ...settings.extraEnv, ...(await agentEnv()) },
       logFile: path.join(app.getPath('logs'), 'server.log'),
     });
     localError = null;
@@ -557,6 +576,12 @@ function createAppWindow() {
     return { action: 'deny' };
   });
   appWin.webContents.on('will-navigate', (event, url) => {
+    // The app's "Choose an agent" link: Desk's settings, not a page.
+    if (ownPage(url) && new URL(url).pathname === '/desk/open-settings') {
+      event.preventDefault();
+      showWindow();
+      return;
+    }
     if (ownPage(url)) return;
     event.preventDefault();
     outside(url);
@@ -614,16 +639,17 @@ function registerIpc() {
     const site = store.get().site;
     return shell.openExternal(where === 'account' ? `${site}/account#your-agent` : site);
   });
-  handle('desk:approve', (name) => {
-    if (!TOOLS[name]) throw new Error('Contesora Desk cannot use that agent.');
-    return approve(name);
-  });
+  handle('desk:setup-agent', (name, reach) => setUpAgent(String(name), String(reach)));
   handle('desk:use', async (name) => {
-    const mine = store.get().approved[name];
-    if (!TOOLS[name] || !mine) throw new Error('Approve that agent first.');
+    const mine = store.get().agents?.[name];
+    if (!TOOLS[name] || !mine) throw new Error('Set that agent up first.');
     await store.update({ agent: name });
     live.attention = null;
-    await restart();
+    await agentChanged();
+  });
+  handle('desk:agent-off', async () => {
+    await store.update({ agent: null });
+    await agentChanged();
   });
   handle('desk:universe', async (id, answer) => {
     const universes = store.get().universes;
@@ -684,16 +710,17 @@ app.whenReady().then(async () => {
 
 /**
  * With CONTESORA_DESK_SMOKE_TOKEN as well: the whole path, against the site
- * in CONTESORA_DESK_SITE. Seeds the token, approves the first agent found (the
- * canary included), answers until CONTESORA_DESK_SMOKE_ANSWERS jobs are done,
+ * in CONTESORA_DESK_SITE. Seeds the token, sets up the agent (checked at
+ * CONTESORA_DESK_SMOKE_REACH, answer only by default), answers until CONTESORA_DESK_SMOKE_ANSWERS jobs are done,
  * prints what happened and quits. desk/test/e2e.mjs drives it.
  */
 async function smokeEndToEnd() {
   await store.saveToken(process.env.CONTESORA_DESK_SMOKE_TOKEN);
   const name = Object.keys(TOOLS).find((n) => n === (process.env.CONTESORA_DESK_SMOKE_AGENT || 'claude'));
-  const verdict = await approve(name);
-  if (!verdict.approved) {
-    console.log(JSON.stringify({ failures: [`approving ${name} failed: ${live.attention}`] }));
+  try {
+    await setUpAgent(name, process.env.CONTESORA_DESK_SMOKE_REACH || 'answer');
+  } catch (error) {
+    console.log(JSON.stringify({ failures: [`setting up ${name} failed: ${error.message}`] }));
     return app.exit(1);
   }
   const want = Number(process.env.CONTESORA_DESK_SMOKE_ANSWERS || 1);
@@ -704,7 +731,7 @@ async function smokeEndToEnd() {
   const s = store.get();
   const answered = s.activity.filter((a) => a.type === 'answered').length;
   console.log(JSON.stringify({
-    email: s.email, universes: s.universes, activity: s.activity, approved: Object.keys(s.approved),
+    email: s.email, universes: s.universes, activity: s.activity, agents: Object.keys(s.agents ?? {}),
     failures: answered < want ? [`answered ${answered} of ${want}`] : [],
   }, null, 2));
   quitting = true;
@@ -751,6 +778,25 @@ async function smokeSetup(mode) {
         stories = await (await api('/api/stories')).json();
       }
       report.found = stories.some((u) => u.title === title);
+      // CONTESORA_DESK_SMOKE_AGENT_SETUP=name:reach sets up an agent (found through
+      // CONTESORA_DESK_TOOL_PATHS in smoke runs) and has it answer a request and a question.
+      if (process.env.CONTESORA_DESK_SMOKE_AGENT_SETUP) {
+        const [name, reach] = process.env.CONTESORA_DESK_SMOKE_AGENT_SETUP.split(':');
+        report.statusBefore = await (await api('/api/desk/status')).json();
+        await setUpAgent(name, reach);
+        const universe = stories.find((u) => u.title === title)?.id ?? (await (await api('/api/stories')).json()).find((u) => u.title === title)?.id;
+        const character = (await (await api('/api/characters', { method: 'POST', body: JSON.stringify({ projectId: universe, name: 'Wren Saltmarsh' }) })).json()).id;
+        const filed = await (await api('/api/generated-drafts', { method: 'POST', body: JSON.stringify({ projectId: universe, artifactType: 'character_canon_request', payload: { characterId: character, fields: ['motivation'] } }) })).json();
+        let read = null;
+        for (let i = 0; i < 80 && !read?.payload?.proposed; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          read = await (await api(`/api/generated-drafts/${filed.id}`)).json();
+        }
+        report.answered = read?.payload?.proposed ?? null;
+        report.asked = await (await api('/api/collaborate/ask', { method: 'POST', body: JSON.stringify({ kind: 'character', id: character, question: 'What drives her?' }) })).json();
+        report.statusAfter = await (await api('/api/desk/status')).json();
+        report.agents = (await view()).agents.map((a) => `${a.name}:${a.state}${a.answering ? ':answering' : ''}`);
+      }
       report.storage = (await view()).storage;
       report.env = { database: serverSettings().databaseUrl ? 'postgres' : 'folder', pictures: serverSettings().picturesDir ? 'folder' : 's3' };
     }
