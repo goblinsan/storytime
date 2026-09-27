@@ -189,6 +189,14 @@ const MAX_BYTES = 32 * 1024 * 1024;
  * rather than imply a copy that never took place.
  */
 export async function keepImage(sourceUrl) {
+  // A picture from a hosted service was kept the moment it arrived
+  // (server/pictureServices.js); keeping it again is only a lookup.
+  const keptName = String(sourceUrl).startsWith(`${MEDIA_ROUTE}/`) ? String(sourceUrl).slice(MEDIA_ROUTE.length + 1) : null;
+  if (keptName && KEPT_NAME.test(keptName)) {
+    const found = await readKept(keptName);
+    if (!found) throw new Error('that kept picture could not be found');
+    return { stored: true, url: sourceUrl, bytes: found.bytes.length, detail: 'Already kept.', ...(dimensionsOf(found.bytes) ?? {}) };
+  }
   if (!mediaOrigin()) {
     const { dir, why } = checkedMediaDir();
     if (!dir) return { stored: false, url: sourceUrl, detail: why };

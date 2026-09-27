@@ -11,7 +11,8 @@ import { onRunnerArrives, runnerOnline } from '../runner.js';
 import {
   CANON_REQUEST, agentEnabled, agentModel, buildPrompt, checkAnswer, extractJson, runAgent,
 } from '../canonAgent.js';
-import { IMAGE_REQUEST, buildImagePrompt, generateWithComfy } from '../imageAgent.js';
+import { IMAGE_REQUEST, buildImagePrompt } from '../imageAgent.js';
+import { drawPictures, findPictureSource, noPictureSource } from '../pictureServices.js';
 import { MAP_REQUEST, MAP_SIZE, buildMapPrompt } from '../mapAgent.js';
 import { PLACE_REQUEST, buildPlacePrompt, checkPlace } from '../placeAgent.js';
 import { PLACE_IMAGE_REQUEST, PLACE_IMAGE_SIZE, buildPlaceImagePrompt } from '../placeImageAgent.js';
@@ -281,14 +282,8 @@ async function answerImageRequest(draft) {
     `, characterId);
     if (!character) return;
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     // The look belongs to whatever the universe is currently being read
     // through, so a picture matches the book it is for.
@@ -306,9 +301,7 @@ async function answerImageRequest(draft) {
     const options = typeof source.options === 'string' ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`image agent: drawing ${character.name}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       negative: work?.negative ?? '',
       options,
@@ -578,14 +571,8 @@ async function answerMapRequest(draft) {
         'SELECT name FROM locations WHERE parent_id = ? ORDER BY name', placeId,
       ).catch(() => []);
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     const work = await db.get(`
       SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
@@ -605,9 +592,7 @@ async function answerMapRequest(draft) {
       ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`map agent: drawing ${place.name}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       // The map's own negative first: a generated label is a claim about
       // position that nobody made, and the pins carry the names. An edited
@@ -725,14 +710,8 @@ async function answerPlaceImageRequest(draft) {
       `, placeId);
     if (!place) throw new Error(`nothing to draw: no ${forUniverse ? 'universe' : 'place'} with that id`);
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     const work = await db.get(`
       SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
@@ -753,9 +732,7 @@ async function answerPlaceImageRequest(draft) {
       ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`place picture agent: drawing ${place.name}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       // An edited negative is used as written; a built one still gains the
       // work's own negative, which is a property of the style rather than of
@@ -982,14 +959,8 @@ async function answerEventImageRequest(draft) {
     `, eventId);
     if (!event) throw new Error(`no event with id ${eventId}`);
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     const work = await db.get(`
       SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
@@ -1006,9 +977,7 @@ async function answerEventImageRequest(draft) {
       ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`event picture agent: drawing ${event.title}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       negative: draft.payload.negative?.trim()
         ? negative
@@ -1187,14 +1156,8 @@ async function answerSocietyImageRequest(draft) {
       faction.goals = Array.isArray(parsed) ? parsed : [];
     } catch { faction.goals = Array.isArray(faction.goals) ? faction.goals : []; }
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     const work = await db.get(`
       SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
@@ -1211,9 +1174,7 @@ async function answerSocietyImageRequest(draft) {
       ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`society picture agent: drawing the mark of ${faction.name}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       negative: draft.payload.negative?.trim()
         ? negative
@@ -1324,14 +1285,8 @@ async function answerCreatureImageRequest(draft) {
   try {
     const { creature, range } = await creatureContext(draft, creatureId);
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     const work = await db.get(`
       SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
@@ -1348,9 +1303,7 @@ async function answerCreatureImageRequest(draft) {
       ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`creature picture agent: drawing ${creature.name}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       negative: draft.payload.negative?.trim()
         ? negative
@@ -1454,14 +1407,8 @@ async function answerTechnologyImageRequest(draft) {
   try {
     const { technology } = await technologyContext(draft, technologyId);
 
-    const source = draft.payload.sourceId
-      ? await db.get('SELECT * FROM image_sources WHERE id = ?', draft.payload.sourceId)
-      : await db.get(
-        'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
-        draft.projectId,
-      );
-    if (!source) throw new Error('no image source is configured for this universe');
-    if (source.kind !== 'comfyui') throw new Error(`${source.kind} sources are not wired up yet`);
+    const source = await findPictureSource(db, draft.projectId, draft.payload.sourceId);
+    if (!source) throw new Error(noPictureSource());
 
     const work = await db.get(`
       SELECT d.id AS "workId", d.image_style AS style, d.image_style_negative AS negative
@@ -1478,9 +1425,7 @@ async function answerTechnologyImageRequest(draft) {
       ? JSON.parse(source.options) : (source.options ?? {});
 
     console.log(`technology picture agent: drawing ${technology.name}`);
-    const images = await generateWithComfy({
-      endpoint: source.endpoint,
-      model: source.model,
+    const images = await drawPictures(source, {
       positive,
       negative: draft.payload.negative?.trim()
         ? negative
@@ -1905,8 +1850,7 @@ async function answerPanelImageRequest(draft) {
     draft.payload = { ...draft.payload, submitted };
     await db.run('UPDATE generated_drafts SET payload = ?, updated_at = now() WHERE id = ? AND status = ?',
       JSON.stringify(draft.payload), draft.id, 'generated');
-    const images = await generateWithComfy({
-      endpoint: source.endpoint, model: source.model,
+    const images = await drawPictures(source, {
       positive: settings.positive, negative: settings.negative,
       options: { ...options, width: settings.width, height: settings.height, steps: settings.steps, cfg: settings.cfg },
       seed: settings.seed,

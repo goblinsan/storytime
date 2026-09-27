@@ -6,6 +6,9 @@
  * in the work's own style, with the framing led rather than buried -- a comic
  * panel drawn as a portrait is a portrait, not a panel.
  */
+import { findPictureSource, noPictureSource } from './pictureServices.js';
+import { isDesk } from './profile.js';
+
 export const PANEL_SIZE = { width: 1216, height: 832 };
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -56,11 +59,8 @@ export async function panelImageContext(db, projectId, panelId, sourceId) {
     WHERE p.id = ? AND w.project_id = ?
   `, panelId, projectId);
   if (!panel) throw new Error('That panel is not in this universe.');
-  const source = sourceId
-    ? await db.get('SELECT * FROM image_sources WHERE id = ? AND project_id = ?', sourceId, projectId)
-    : await db.get('SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1', projectId);
-  if (!source) throw new Error('Choose a default image source in universe settings first.');
-  if (source.kind !== 'comfyui') throw new Error('Panel drawing currently needs a ComfyUI source.');
+  const source = await findPictureSource(db, projectId, sourceId);
+  if (!source) throw new Error(isDesk() ? noPictureSource() : 'Choose a default image source in universe settings first.');
   const options = typeof source.options === 'string' ? JSON.parse(source.options) : source.options ?? {};
   const prompt = buildPanelImagePrompt({ panel, page: panel, style: panel.style });
   const settings = {
