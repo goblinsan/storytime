@@ -600,12 +600,14 @@ describe('a draft can be created, and answered', () => {
     process.env.CONTESORA_CANON_AGENT = 'off';
     let mine;
     let theirs;
+    let desks;
     try {
       const file = async (characterId) => (await request(app).post('/api/generated-drafts').send({
         projectId, artifactType: 'character_canon_request', payload: { characterId, fields: ['motivation'] },
       })).body.id;
       mine = await file('char-dead-here');
       theirs = await file('char-alive-elsewhere');
+      desks = await file('char-alive-in-desk');
     } finally {
       delete process.env.CONTESORA_CANON_AGENT;
     }
@@ -619,11 +621,13 @@ describe('a draft can be created, and answered', () => {
     };
     await hold(mine, `${hostname()}:1`);
     await hold(theirs, 'another-host:1');
+    await hold(desks, `${hostname()}/desk:1`);
     expect(await claimAnswer(await draft(mine)), 'a fresh claim holds until released').toBe(false);
 
     expect(await releaseDeadClaims()).toBe(1);
     expect(await claimAnswer(await draft(mine)), 'released, so claimed again at once').toBe(true);
     expect(await claimAnswer(await draft(theirs)), 'a claim on another host is not ours to drop').toBe(false);
+    expect(await claimAnswer(await draft(desks)), 'nor is Desk\'s, running on this same computer').toBe(false);
   });
 
   it('answers a request filed on a server that cannot answer it', async () => {

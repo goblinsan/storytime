@@ -1943,7 +1943,10 @@ async function answerPanelImageRequest(draft) {
  * claimed again, and it goes stale after fifteen minutes so a server that died
  * mid-answer does not hold a request forever.
  */
-const SERVER_ID = `${hostname()}:${process.pid}`;
+// Desk and the workstation's server can run on the same computer at once, and
+// neither may drop what the other holds: each is its own "server here".
+const SERVER_HOST = isDesk() ? `${hostname()}/desk` : hostname();
+const SERVER_ID = `${SERVER_HOST}:${process.pid}`;
 const CLAIM_STALE_MINUTES = 15;
 const VOLATILE = new Set(['proposed', 'failed', 'answering', 'submitted']);
 
@@ -2286,7 +2289,8 @@ export async function sweepRequests({ limit = 10 } = {}) {
  * than after the fifteen minutes a claim takes to go stale. Restarted under
  * --watch mid-answer, the old process's agent run died with it and its
  * request sat "being written" for a quarter of an hour. Claims held on
- * other hosts are left alone: those servers may well be alive.
+ * other hosts are left alone: those servers may well be alive. So are
+ * Desk's on the workstation, and the workstation's in Desk (SERVER_HOST).
  */
 export async function releaseDeadClaims() {
   const { changes } = await db.run(`
@@ -2296,7 +2300,7 @@ export async function releaseDeadClaims() {
       AND payload->'proposed' IS NULL
       AND payload->'answering'->>'by' LIKE ?
       AND payload->'answering'->>'by' <> ?
-  `, `${hostname()}:%`, SERVER_ID);
+  `, `${SERVER_HOST}:%`, SERVER_ID);
   return changes;
 }
 
