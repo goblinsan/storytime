@@ -60,12 +60,14 @@ next story.
 - **Canon serves the story.** When the outline needs a lighthouse keeper, the
   agent proposes one, and the encyclopedia keeps it consistent with
   everything else. The author is not asked to build the encyclopedia first.
-- **Maps belong to the universe.** A story has no map of its own; it has a
-  route through the universe's places: where each chapter happens, in order.
-  Opening one of the universe's maps while in a story can show that route
-  laid over it. In a Tolkien-like journey, or a game built from a universe,
-  where the journey is the story's shape, the route is how the author sees
-  the outline; where place matters little, it stays out of the way.
+- **Maps: the universe's, and the story's own.** The universe's maps are
+  canon. A story, or one telling of it, can also have maps of its own: how
+  this story unfolds physically, which places it uses and how they relate in
+  this telling (a quest map for a journey, a level map for a game). They are
+  built on the universe's places, so they stay consistent with the canon,
+  but may be partial or stylized. A story's route (where each chapter
+  happens, in order) can be laid over either kind. Where place matters
+  little, maps stay out of the way.
 - **Explore, and find the next story.** The author can wander the universe
   for its own sake: a character, an event, a place, a group. A question that
   opens there (what happened before, who was this person) can become a new
@@ -82,6 +84,7 @@ One per story. From the top:
 | Themes | What the story is about underneath, and the motifs that carry it |
 | Arcs | Who changes, from what to what, and the turning points where they do |
 | Outline | The sequence of scenes or chapters, each placed on an arc's turning point, and where each happens |
+| Maps | The story's own maps, when it has them: how it unfolds across the universe's places |
 | Chapters | The prose, each showing what it serves and which themes it carries |
 
 Each level shows how far along it is (blank, sketched, settled), and the
@@ -120,6 +123,7 @@ agent can say which most needs refining next and why, when asked.
   one record at a time.
 - Starting from nothing: seeds offered on request.
 - A story started from any element of the universe.
-- A story's route, laid over the universe's maps where the journey matters.
+- Story maps (a story's or a telling's own, built on the universe's places),
+  and a story's route laid over any map.
 - The navigation leading with stories, the canon sections reachable from the
   overview and from the conversation.
