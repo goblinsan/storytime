@@ -37,7 +37,7 @@ next story.
 
 - **The story first.** The author shapes a story; the universe is what that
   story needs, growing around it. A second story in the same universe reuses
-  it.
+  it. The universe itself is the canon: premise and themes belong to stories.
 - **Start anywhere, even vague.** One line is enough to begin. "Give me a few
   ideas" works before even that: the agent offers several different seeds to
   pick, combine or push against.
@@ -87,12 +87,20 @@ One per story. From the top:
 Each level shows how far along it is (blank, sketched, settled), and the
 agent can say which most needs refining next and why, when asked.
 
+## Decided since (2026-10-11)
+
+- **Stories and works: the author's choice.** Usually a work is the one
+  telling of its story, with its own chapters or pages. A second telling (the
+  picture book of the novel, the game) can share the first story's premise,
+  themes, arcs and outline when the author wants it to, or become a story of
+  its own that borrows from it.
+- **Premise and themes belong to stories only.** The universe is the canon
+  and nothing more; it has no premise or themes of its own.
+- **Opening Contesora lands where the author left off:** the last story's
+  overview and conversation, with a way out to everything else.
+
 ## Not decided yet
 
-- How a story relates to the works made from it: is a novel a story, or one
-  telling of a story (the novel and the picture book of the same story)?
-- Whether a universe also has a premise and themes of its own, above its
-  stories, or only the stories do.
 - Where the overview and the conversation sit on the page, and how the
   author moves between the overview, a level, and the canon.
 - What happens to today's universe overview, Direction and Arcs pages, and to
