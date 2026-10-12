@@ -229,7 +229,10 @@ describe('the public site, across accounts', () => {
       // Shared records are read-only for everyone on the public site.
       expect(refused.filter((r) => !/\/shared -> 403/.test(r))).toEqual([]);
     }
-  }, 120_000);
+    // Every public route, twice, against the networked test database. On
+    // 2026-10-12 it took 320s with no request over 1.5s, and the 2026-09-26
+    // release ran just as slowly: the environment, not a hang (finding filed).
+  }, 480_000);
 });
 
 describe('what the app asks without naming a universe', () => {
