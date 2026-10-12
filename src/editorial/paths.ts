@@ -46,6 +46,7 @@ export type UniverseSection =
   | 'technologies'
   | 'works'
   | 'media'
+  | 'shape'
   | 'settings';
 
 const join = (...segments: string[]): string => {

@@ -2581,7 +2581,67 @@ export const editorialApi = {
       'PATCH', `/locations/${encodeURIComponent(locationId)}`, { signal, body: patch },
     );
   },
+
+  /** Shape (docs/story-shaping-intent.md): where the author is in a universe. */
+  async getShapeUniverse(universeId: string, signal?: AbortSignal): Promise<ShapeUniverse> {
+    return request<ShapeUniverse>('GET', `/shape/universe/${encodeURIComponent(universeId)}`, { signal });
+  },
+
+  /** One story's shape, read from any of its tellings. */
+  async getShapeStory(workId: string, signal?: AbortSignal): Promise<ShapeStory> {
+    return request<ShapeStory>('GET', `/shape/story/${encodeURIComponent(workId)}`, { signal });
+  },
+
+  /** Talk about a story, or the part of it in focus. */
+  async shapeConverse(
+    body: { storyId: string; focus: ShapeFocus; thread: Array<{ role: 'author' | 'agent'; text: string }>; message: string },
+    signal?: AbortSignal,
+  ): Promise<ShapeAnswer> {
+    return request<ShapeAnswer>('POST', '/shape/converse', { signal, body, details: true });
+  },
+
+  /** Save an option where it belongs; undoable. */
+  async shapeTake(
+    body: { storyId: string; for: ShapeOptionKind; targetId?: string | null; text: string; label?: string },
+    signal?: AbortSignal,
+  ): Promise<{ story: ShapeStory; took: string }> {
+    return request<{ story: ShapeStory; took: string }>('POST', '/shape/take', { signal, body, details: true });
+  },
+
+  async shapeUndo(storyId: string, signal?: AbortSignal): Promise<{ story: ShapeStory; undid: string }> {
+    return request<{ story: ShapeStory; undid: string }>('POST', '/shape/undo', { signal, body: { storyId }, details: true });
+  },
 };
+
+export type ShapeOptionKind = 'seed' | 'premise' | 'themes' | 'arc' | 'act' | 'chapter-summary' | 'chapter-prose' | 'none';
+export type ShapeFocus =
+  | { kind: 'story' | 'seed' | 'premise' | 'themes' | 'outline' }
+  | { kind: 'arc' | 'act' | 'chapter'; id: string };
+export interface ShapeOption { label: string; gist: string; text: string }
+export interface ShapeOptionSet { title: string; for: ShapeOptionKind; targetId: string | null; items: ShapeOption[] }
+export interface ShapeAnswer { reply: string; options: ShapeOptionSet | null }
+export interface ShapeAct { id: string; actNumber: number; title: string; summary: string; beats: string[] }
+export interface ShapeArc { id: string; title: string; description: string; throughline: string; acts: ShapeAct[] }
+export interface ShapeChapter {
+  id: string; partNumber: number; title: string; description: string; actId: string | null;
+  actLabel: string | null; proseLength: number; opening: string;
+}
+export interface ShapeStory {
+  id: string; projectId: string; title: string; type: string; description: string;
+  shape: { seed: string; premise: string; themes: string[] };
+  canUndo: boolean;
+  arcs: ShapeArc[];
+  outline: ShapeChapter[];
+  tellings: Array<{ id: string; title: string; type: string }>;
+  maps: Array<{ id: string; title: string | null; url: string }>;
+}
+export interface ShapeUniverse {
+  universe: { id: string; title: string };
+  universes: Array<{ id: string; title: string }>;
+  stories: Array<{ id: string; title: string; type: string; tellings: Array<{ id: string; title: string; type: string }> }>;
+  ideas: Array<{ id: string; title: string }>;
+  dimensions: Record<'characters' | 'places' | 'timeline' | 'societies' | 'creatures' | 'technologies' | 'maps' | 'pictures', number>;
+}
 
 const SEARCHABLE_GROUPS: Partial<Record<keyof EncyclopediaCatalog, EditorialEntityType>> = {
   characters: 'character',

@@ -28,6 +28,7 @@ import Media from './pages/Media';
 import UniverseSettings from './pages/UniverseSettings';
 import Reader from './pages/Reader';
 import Print from './pages/Print';
+import Shape from './pages/Shape';
 import Board from './pages/Board';
 import Account from './pages/Account';
 import PublicReader from './pages/PublicReader';
@@ -73,6 +74,17 @@ export default function EditorialApp() {
       <Route
         path="universes/:id/board/:workId"
         element={<SurfaceBoundary key={location.pathname}><Board /></SurfaceBoundary>}
+      />
+
+      {/* Shaping a story with the agent: its own frame (the bar, the universe
+          rail, the story navigator), so it sits outside the shell. A trial. */}
+      <Route
+        path="universes/:id/shape"
+        element={<SurfaceBoundary key={location.pathname}><Shape /></SurfaceBoundary>}
+      />
+      <Route
+        path="universes/:id/shape/:storyId"
+        element={<SurfaceBoundary key={location.pathname}><Shape /></SurfaceBoundary>}
       />
 
       <Route element={<SurfaceBoundary key={location.pathname}><EditorialShell /></SurfaceBoundary>}>

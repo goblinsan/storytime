@@ -25,6 +25,7 @@ import {
   faMagnifyingGlass,
   faPlus,
   faCompass,
+  faWandMagicSparkles,
   faBrain,
   faBook,
   faUsers,
@@ -86,6 +87,7 @@ const UNIVERSE_SECTIONS: Array<{
   icon: IconDefinition;
   count?: (universe: UniverseSummary) => number | undefined;
 }> = [
+  { id: 'shape', label: 'Shape a story (trial)', icon: faWandMagicSparkles },
   { id: 'overview', label: 'Overview', icon: faCompass },
   { id: 'direction', label: 'Direction', icon: faBrain },
   { id: 'encyclopedia', label: 'Encyclopedia', icon: faBook },

@@ -29,6 +29,7 @@ import mediaRouter from './routes/media.js';
 import mapsRouter from './routes/maps.js';
 import eventsRouter from './routes/events.js';
 import societiesRouter from './routes/societies.js';
+import shapeRouter from './routes/shape.js';
 import { currentProfile } from './profile.js';
 import { accessIdentity } from './access.js';
 import { authMode, siteAuthConfig, siteAuthRouter, siteIdentity } from './siteAuth.js';
@@ -132,6 +133,9 @@ export function createApp({ profile = currentProfile(), access, auth, desk } = {
     mount(prefix, 'maps', mapsRouter);
     mount(prefix, 'events', eventsRouter);
     mount(prefix, 'societies', societiesRouter);
+    // Shaping a story with the agent: a trial beside today's pages, for the
+    // operator's own instance and Desk (docs/story-shaping-intent.md).
+    if (!isPublic) mount(prefix, 'shape', shapeRouter);
     // The signed-in person's own account and privacy notice (public site only).
     // Published works, readable by anyone (server/editions.js).
     app.use(`${prefix}/editions`, editionsApi());
