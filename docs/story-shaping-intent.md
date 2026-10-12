@@ -60,11 +60,12 @@ next story.
 - **Canon serves the story.** When the outline needs a lighthouse keeper, the
   agent proposes one, and the encyclopedia keeps it consistent with
   everything else. The author is not asked to build the encyclopedia first.
-- **Maps when place carries the story.** In a Tolkien-like journey, or a game
-  built from a universe, geography is part of the story's shape: the route,
-  the distances, what lies between. There, the map is in the overview and in
-  the conversation. In a story where place matters little, it stays out of
-  the way.
+- **Maps belong to the universe.** A story has no map of its own; it has a
+  route through the universe's places: where each chapter happens, in order.
+  Opening one of the universe's maps while in a story can show that route
+  laid over it. In a Tolkien-like journey, or a game built from a universe,
+  where the journey is the story's shape, the route is how the author sees
+  the outline; where place matters little, it stays out of the way.
 - **Explore, and find the next story.** The author can wander the universe
   for its own sake: a character, an event, a place, a group. A question that
   opens there (what happened before, who was this person) can become a new
@@ -80,8 +81,7 @@ One per story. From the top:
 | Premise | Who, what they want, what stands in the way, what is at stake |
 | Themes | What the story is about underneath, and the motifs that carry it |
 | Arcs | Who changes, from what to what, and the turning points where they do |
-| Map | Where the story goes, when place carries it (the route, the regions, the distances) |
-| Outline | The sequence of scenes or chapters, each placed on an arc's turning point |
+| Outline | The sequence of scenes or chapters, each placed on an arc's turning point, and where each happens |
 | Chapters | The prose, each showing what it serves and which themes it carries |
 
 Each level shows how far along it is (blank, sketched, settled), and the
@@ -120,6 +120,6 @@ agent can say which most needs refining next and why, when asked.
   one record at a time.
 - Starting from nothing: seeds offered on request.
 - A story started from any element of the universe.
-- The map as part of a story's overview where the story needs one.
+- A story's route, laid over the universe's maps where the journey matters.
 - The navigation leading with stories, the canon sections reachable from the
   overview and from the conversation.
