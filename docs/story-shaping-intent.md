@@ -1,0 +1,117 @@
+# Shaping a story: what it is for
+
+The operator's intent, from a conversation on 2026-10-11. The canon tools
+(the encyclopedia, characters, places, timeline, groups, creatures,
+technologies) keep a universe consistent and are good. The story layer above
+them was never built. This document is the standard that layer is measured
+against.
+
+## In one paragraph
+
+The author works with their agent on a story from the top down: a vague seed,
+or no idea at all, becomes a premise and themes, then arcs and their turning
+points, then an outline, then chapters. They can always step back to see the
+whole story at once, the overview, and get help deciding what most needs the
+next level of refinement. Each session they choose what to work on and how:
+a new idea, a story, a character, a theme, the universe. The universe is there
+to explore for its own sake, and a question in its backstory can become the
+next story.
+
+## What is wrong today
+
+- Nothing holds the big picture. There is no premise, logline, theme, motif
+  or outline anywhere in the data; "premise" is the universe's description
+  line, and the "theme" in the code is the color palette.
+- Structure exists only inside an arc (acts and beats) and inside a work (its
+  parts). A work can be made with no arc; a chapter can point at an act but
+  never at a beat. Nothing shows how a chapter serves the whole.
+- The universe overview shows the description, proposals and activity; no
+  story. The one "what next" (the survey) reads canon counts and cannot point
+  at arcs.
+- The agent waits behind a button on each record. It cannot think across a
+  whole story, and it cannot help begin from nothing.
+- The way in is choosing a section, choosing a record, then directing the
+  next bit of content: the author does the coordinating.
+
+## Principles
+
+- **The story first.** The author shapes a story; the universe is what that
+  story needs, growing around it. A second story in the same universe reuses
+  it.
+- **Start anywhere, even vague.** One line is enough to begin. "Give me a few
+  ideas" works before even that: the agent offers several different seeds to
+  pick, combine or push against.
+- **Top down, always placed.** Each level refines the one above it, and
+  nothing below exists without a place above: a chapter belongs to the
+  outline, the outline to the arcs, the arcs to the premise and themes. Work
+  written ahead of its place is shown as loose until it has one.
+- **The overview is home.** The whole story on one page, each level marked
+  blank, sketched or settled, so the author can always step back and see what
+  is thin.
+- **The author chooses the focus, every time.** Each session may be about a
+  different thing: a new idea, a dimension, a character, a work, the universe.
+  The author says what, and how: talk it through, ask for options, or ask what
+  needs attention. The agent recommends within what was chosen, never steers
+  elsewhere.
+- **Working with the agent is a conversation.** Ideating, asking for
+  alternatives ("three midpoints, one where the sea is wrong to grieve"),
+  merging and settling. What the agent proposes is shown in the overview, to
+  accept, merge or drop, before anything changes.
+- **Canon serves the story.** When the outline needs a lighthouse keeper, the
+  agent proposes one, and the encyclopedia keeps it consistent with
+  everything else. The author is not asked to build the encyclopedia first.
+- **Maps when place carries the story.** In a Tolkien-like journey, or a game
+  built from a universe, geography is part of the story's shape: the route,
+  the distances, what lies between. There, the map is in the overview and in
+  the conversation. In a story where place matters little, it stays out of
+  the way.
+- **Explore, and find the next story.** The author can wander the universe
+  for its own sake: a character, an event, a place, a group. A question that
+  opens there (what happened before, who was this person) can become a new
+  story, seeded from that element and inheriting the canon around it.
+
+## The overview
+
+One per story. From the top:
+
+| Level | What it holds |
+| --- | --- |
+| Seed | The idea, in the author's words, however vague |
+| Premise | Who, what they want, what stands in the way, what is at stake |
+| Themes | What the story is about underneath, and the motifs that carry it |
+| Arcs | Who changes, from what to what, and the turning points where they do |
+| Map | Where the story goes, when place carries it (the route, the regions, the distances) |
+| Outline | The sequence of scenes or chapters, each placed on an arc's turning point |
+| Chapters | The prose, each showing what it serves and which themes it carries |
+
+Each level shows how far along it is (blank, sketched, settled), and the
+agent can say which most needs refining next and why, when asked.
+
+## Not decided yet
+
+- How a story relates to the works made from it: is a novel a story, or one
+  telling of a story (the novel and the picture book of the same story)?
+- Whether a universe also has a premise and themes of its own, above its
+  stories, or only the stories do.
+- Where the overview and the conversation sit on the page, and how the
+  author moves between the overview, a level, and the canon.
+- What happens to today's universe overview, Direction and Arcs pages, and to
+  the section navigation that leads with canon.
+- How exploring is shown: a way to wander from element to element, and the
+  moment a question becomes "start a story from here".
+- What the agent remembers between sessions: the open questions, the options
+  not taken.
+
+## What this changes in what is built
+
+- New records for the story layer: seed, premise, themes and motifs, an
+  outline placed on arcs' turning points, and the level each piece is at.
+- Chapters placed in the outline; works made from a story.
+- A conversation that works across a whole story (and across the universe
+  when exploring), proposing changes to any level; Collaborate today works on
+  one record at a time.
+- Starting from nothing: seeds offered on request.
+- A story started from any element of the universe.
+- The map as part of a story's overview where the story needs one.
+- The navigation leading with stories, the canon sections reachable from the
+  overview and from the conversation.
