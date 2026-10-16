@@ -139,6 +139,11 @@ agent can say which most needs refining next and why, when asked.
   looks at it (pictures included) and asks back when it is unclear what is
   meant.
 
+- **One continuous conversation that follows what the author is looking at
+  (2026-10-16).** Moving from a picture to a place to a chapter, the same
+  conversation carries on; each exchange notes what it was about, and the
+  whole session can be scrolled back through.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
