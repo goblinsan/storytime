@@ -144,6 +144,11 @@ agent can say which most needs refining next and why, when asked.
   conversation carries on; each exchange notes what it was about, and the
   whole session can be scrolled back through.
 
+- **A left navigation to drill into any aspect of the universe (2026-10-16).**
+  "I still want a left nav that lets me drill into any aspect of the
+  universe. it cant all be driven by chat commands." Choosing anything there
+  puts it in view, and the one conversation follows it.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
