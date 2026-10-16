@@ -101,6 +101,17 @@ agent can say which most needs refining next and why, when asked.
   and nothing more; it has no premise or themes of its own.
 - **Opening Contesora lands where the author left off:** the last story's
   overview and conversation, with a way out to everything else.
+- **Taking an option makes a version, never an overwrite (2026-10-16).**
+  A taken option sits beside what was there; the author can switch between
+  versions, compare any with the current one, merge passages from several,
+  and go back. An opening is an opening, not a replacement chapter. Words and
+  pictures work the same way.
+- **Exploring the universe, the tellings, and picture-led options are core,
+  not later (2026-10-16).** They are designed in from the start: canon opens
+  beside the story without leaving it, with "start a story from here"; each
+  telling (the novel, the graphic novel's pages, the illustrated novel's
+  spreads) is part of the story's shape; picture options are versions like
+  words.
 
 ## Not decided yet
 
