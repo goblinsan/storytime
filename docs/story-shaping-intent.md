@@ -156,6 +156,13 @@ agent can say which most needs refining next and why, when asked.
   there); the one conversation continues beneath it. "yes, that is worth
   trying."
 
+- **Zooming out on a story shows its movement (2026-10-16):** threads (each
+  character's line through the story) with their turning points, where the
+  threads meet, chapters placed where they happen, spans not shaped yet
+  marked, and themes shown along the threads. The movement belongs to the
+  story and is built from the author's decisions. The operator also asked
+  for character arcs (a character who grows and overcomes) and story arcs.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
