@@ -149,6 +149,13 @@ agent can say which most needs refining next and why, when asked.
   universe. it cant all be driven by chat commands." Choosing anything there
   puts it in view, and the one conversation follows it.
 
+- **The organization to try (2026-10-16):** the left navigation as the
+  universe's tree (stories first, then every part of the universe, groups
+  opening in place, places nested in places); whatever is chosen is in view
+  (its pictures, what is written, the stories it is in, what happened
+  there); the one conversation continues beneath it. "yes, that is worth
+  trying."
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
