@@ -73,6 +73,25 @@ next story.
   opens there (what happened before, who was this person) can become a new
   story, seeded from that element and inheriting the canon around it.
 
+## Good sessions, in the operator's words (2026-10-16)
+
+- "I love the first chapter of this, lets keep going but what if we broke up
+  the narrative so we switch perspective to the other characters
+  perspective..."
+- "In the background of the character portrait there is a castle, what does
+  that castle look like? when was it built?"
+- "How long do Vogons typically live and why are they so bad at poetry"
+- "This section feels too thin and too easily resolved - how can we flesh
+  this out and make the struggle have a real cost"
+
+And what feeds them: "I enjoy the visuals and being able to see the
+characters. I like to see the imagery of the world and universe and that
+helps drive my curiosity and imagination - this extends to looking at maps.
+I like going deep into a character's backstory and regional history - even
+if its not terribly relevant to the present story - sometimes these
+explorations lead to more interesting stories themselves or at least
+opportunities for depth and twists in the current story."
+
 ## The overview
 
 One per story. From the top:
