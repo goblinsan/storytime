@@ -163,6 +163,13 @@ agent can say which most needs refining next and why, when asked.
   story and is built from the author's decisions. The operator also asked
   for character arcs (a character who grows and overcomes) and story arcs.
 
+- **Layers on the movement, switched on as needed (2026-10-16):** turning
+  points; character arcs (each character's inner change along their thread:
+  what they believe at the start, what breaks it, what they become); the story
+  arc (the question the story raises and the rise and fall of tension); and
+  themes (bands where each is in play). Undecided items are drawn as
+  suggestions until the author keeps them.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
