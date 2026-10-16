@@ -64,4 +64,21 @@
 
 6. Added Ansel to Void Requiem (live): character with background and role; ties: family (Lyra, her father's brother, never met), protective_bond (Mara, flight partners, killed saving her). Then the first night written in chat: "Two hundred and twelve" (relay field with her mother, running home with free lungs, her father in the cartel's tally-plate since the raid, Ansel's chronometer nobody winds, the gantry rail and the lamp-sky, the count, then 211). Offered to keep it as chapter 1.
    - Needed from the system: "add" as one confirmation that writes the record and its ties; prose drafted against everything decided (premise, decisions, the saved picture's details) and kept as a chapter version only when the author says.
-   - Author's reaction: (pending)
+   - Author's reaction: "seems like we're getting into the story instead of deciding how the interface should be organized" (back to design), and a continuity catch: "there is a character Taruc that is Lyra's brother and plays an important role in another derivative work. not mentioned at all here yet - why not?"
+
+7. Continuity miss, examined: Taruc's record calls him "Lyra's older brother" with no tie to any Lyra; the universe has four Lyras (of the Outer Rim, Ren, Sunder, Zephyrine); Lyra of the Outer Rim's record says "no family left"; the illustrated novel (Safe Harbor arc) has Taruc and a young Lyra on a breather whose village burned a year before, heading to Nexus Prime. The collaborator looked up Lyra's record and ties only, so the brother (named in a role, not a tie) and the other telling were never seen.
+   - Needed from the system: before writing, check every record and every telling for the people involved, including name references in text and duplicates; surface contradictions as the author's decisions (one canon, or tellings that diverge on purpose); telling-specific facts must be representable.
+
+## What the sessions showed
+
+1. Point at anything and talk about it (a picture detail, a line of prose, a chapter, a character); no navigating to a section first.
+2. Answers show what is written (with sources) and mark what is new.
+3. Options can be picked, adjusted and merged, not only accepted or rejected.
+4. Pictures are part of thinking: large, whole, from the author's ChatGPT plan, and pointable.
+5. Keeping is one gesture that files the thing correctly and shows where it lands.
+6. Exploring turns into new stories; the original waits untouched.
+7. A story's shape is the author's decisions plus a premise, not a tree of empty fields.
+8. Continuity is checked before writing; conflicts become the author's decisions.
+
+Collaborator behavior: ask the right next question; never hand over a finished plan while the author is shaping.
+
