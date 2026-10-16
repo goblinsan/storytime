@@ -132,6 +132,13 @@ agent can say which most needs refining next and why, when asked.
   spreads) is part of the story's shape; picture options are versions like
   words.
 
+- **Asking is enough; no gestures (2026-10-16).** "I don't think i want to
+  have to draw circles on pictures, i should just be able to ask about it."
+  Whatever is in view (a picture, the chapter being read, a record) is what
+  the conversation is about; the author asks in plain words, the collaborator
+  looks at it (pictures included) and asks back when it is unclear what is
+  meant.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
