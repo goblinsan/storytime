@@ -5,14 +5,15 @@ import type { ViewAnswer, ViewRef } from './api';
  * kept in this app per universe so it is there when the author comes back.
  * Each exchange records what was in view when it was asked.
  */
-/** What became of an answer's changes: kept (with what undoes them), or undone. */
-export interface Kept { id: string; count: number; undone?: boolean; leftAsIs?: string[] }
+/** What became of an answer's changes: which were kept (by changeKey, with what undoes them), or undone. */
+export interface Kept { id: string; count: number; keys?: string[]; undone?: boolean; leftAsIs?: string[] }
 
 export type ViewTurn =
   // `pending` while an answer is on its way; `failed` when none came back (kept, to ask again);
   // `option` when the author chose one of an answer's options rather than writing.
   | { role: 'author'; text: string; about: ViewRef | null; pending?: boolean; failed?: boolean; option?: { label: string; text: string } }
-  | ({ role: 'agent'; about: ViewRef | null; kept?: Kept } & ViewAnswer);
+  // `chosen`: the labels of its options the author went with.
+  | ({ role: 'agent'; about: ViewRef | null; kept?: Kept; chosen?: string[] } & ViewAnswer);
 
 /** What the author said, as the agent is told it: a chosen option, in full. */
 export const authorWords = (option: { label: string; text: string } | undefined, text: string) =>

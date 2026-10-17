@@ -491,20 +491,26 @@ router.post('/:id/keep', async (req, res) => {
         }
         const row = await q.get(`SELECT ${c.field} AS value, is_protected AS protected FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universe.id);
         const expected = shown.get(`${c.kind}:${c.id}:${c.field}`);
-        if (!row) { refused.push(`${c.name} is not in this universe any more`); continue; }
-        if (row.protected && !overProtection.has(`${c.kind}:${c.id}:${c.field}`)) { refused.push(`${c.name} is protected`); continue; }
-        if (expected != null && (row.value ?? '') !== expected) { refused.push(`${c.name}: ${c.label.toLowerCase()} changed since you saw it`); continue; }
+        const key = `${c.kind}:${c.id}:${c.field}`;
+        if (!row) { refused.push({ key, why: `${c.name} is not in this universe any more` }); continue; }
+        if (row.protected && !overProtection.has(key)) { refused.push({ key, why: `${c.name} is protected` }); continue; }
+        if (expected != null && (row.value ?? '') !== expected) { refused.push({ key, why: `${c.name}: ${c.label.toLowerCase()} changed since you saw it` }); continue; }
         await writeField(q, c.kind, c.id, c.field, c.value);
         fields.push({ kind: c.kind, id: c.id, name: c.name, field: c.field, label: c.label, before: row.value ?? '', after: c.value });
       }
-      if (refused.length) throw Object.assign(new Error(refused.join('; ')), { refused });
+      if (refused.length) throw Object.assign(new Error(refused.map((r) => r.why).join('; ')), { refused });
       await q.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint) VALUES (?, ?, 'view_keep', ?::jsonb, 'accepted', ?)`,
         keptId, universe.id, JSON.stringify({ fields, ties, about, at }), `view_keep:${keptId}`);
       return { fields, ties };
     });
     return res.json({ kept: { id: keptId, count: kept.fields.length + kept.ties.length, at } });
   } catch (error) {
-    if (error.refused) return res.status(409).json({ error: `Nothing was kept: ${error.message}. Ask again to see them as they are now.` });
+    if (error.refused) {
+      return res.status(409).json({
+        error: `Nothing was kept: ${error.message}. Uncheck what changed and keep the rest, or ask again to see it as it is now.`,
+        refused: error.refused.map((r) => r.key),
+      });
+    }
     console.warn(`universe view keep: ${error.message}`);
     return res.status(500).json({ error: `Nothing was kept: ${error.message}` });
   }

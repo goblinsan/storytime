@@ -268,6 +268,7 @@ describe('keeping what the conversation proposes', () => {
     ] });
     expect(stale.status).toBe(409);
     expect(stale.body.error).toMatch(/^Nothing was kept: Corin Vale: role changed since you saw it/);
+    expect(stale.body.refused).toEqual([`character:${corin}:role`]);
     expect((await db.get('SELECT role FROM characters WHERE id = ?', wren)).role).toBe('Lamp tender');
     await db.run('UPDATE characters SET is_protected = true WHERE id = ?', wren);
     const locked = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [{ kind: 'character', id: wren, field: 'role', value: 'Lamp keeper', before: 'Lamp tender' }] });

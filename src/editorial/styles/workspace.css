@@ -5984,6 +5984,19 @@
   border-radius: var(--editorial-radius-control, 4px);
 }
 
+/* Said, not shown: "added:" and "removed:" for a screen reader, which reads
+   <ins> and <del> as plain words. Off-screen rather than display:none. */
+.editorial-app .editorial-prosediff__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px; /* scale-exempt: the standard clip-rect offset for visually-hidden text */
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .editorial-app .editorial-prosediff__del {
   color: var(--editorial-status-critical-text, #9f1239);
   text-decoration: line-through;

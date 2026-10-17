@@ -1,20 +1,23 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { isTieChange, type ViewChange } from '../api';
+import { changeKey, isTieChange, type ViewChange } from '../api';
 import { viewPath } from '../paths';
 import type { Kept } from '../viewThread';
 import ProseDiff from './ProseDiff';
 
 /**
  * What an answer would change, before anything does (docs/story-shaping-plan.md,
- * step 2): each change where it lands (the record and the field, or the tie),
- * and what it changes there: a field rewritten is shown as its difference, the
- * words taken out struck and the new ones marked (the whole new text on
- * request), and a field filled from empty as its new text. All are ticked; the author unticks
- * what they do not want and keeps the rest in one tap. A change to a protected
- * record starts unticked, and says so: ticking it changes the record anyway.
- * A tie already recorded is shown and cannot be ticked. Once kept, a note says
- * so, with Undo.
+ * step 2). A heading says how many and to what; each change says where it
+ * lands, and shows what it changes there: a field rewritten as its difference,
+ * cut to the words around each change (the whole new text on request), a field
+ * filled from empty as its new text, a tie as who it ties. All are checked and
+ * kept in one tap; a lone change needs no box at all. A change to a protected
+ * record starts unchecked and is marked; checking it changes the record anyway,
+ * and the button says so. A field changed since the answer cannot be checked.
+ *
+ * Once kept, each change says what became of it (kept, not kept, undone), from
+ * what the keep recorded, so the list tells the truth after a reload; the note
+ * names what was kept, with Undo, and after Undo, Keep them again.
  */
 
 interface Props {
@@ -22,83 +25,136 @@ interface Props {
   changes: ViewChange[];
   kept?: Kept;
   busy: boolean;
+  error?: string | null;
   onKeep: (chosen: ViewChange[]) => void;
   onUndo: () => void;
 }
 
-const blocked = (c: ViewChange) => isTieChange(c) && Boolean(c.already);
+/** Unchanged words kept on each side of a change. */
+const AROUND = 8;
 
-export default function ViewChanges({ universeId, changes, kept, busy, onKeep, onUndo }: Props) {
+const already = (c: ViewChange) => isTieChange(c) && Boolean(c.already);
+const stale = (c: ViewChange) => !isTieChange(c) && Boolean(c.stale);
+const guarded = (c: ViewChange) => !isTieChange(c) && Boolean(c.protected);
+/** Listed first what will be kept, then what starts unchecked, then what cannot be. */
+const rank = (c: ViewChange) => (already(c) || stale(c) ? 2 : guarded(c) ? 1 : 0);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export default function ViewChanges({ universeId, changes, kept, busy, error, onKeep, onUndo }: Props) {
   const base = useId();
-  // A protected record is changed only when the author ticks it themselves.
-  const [unticked, setUnticked] = useState<Set<number>>(() => new Set(changes.flatMap((c, i) => (!isTieChange(c) && c.protected ? [i] : []))));
+  const note = useRef<HTMLParagraphElement>(null);
+  const was = useRef(kept);
+  const order = useMemo(() => changes.map((_, i) => i).sort((a, b) => rank(changes[a]) - rank(changes[b])), [changes]);
+  // A protected record is changed only when the author checks it themselves.
+  const [unchecked, setUnchecked] = useState<Set<number>>(() => new Set(changes.flatMap((c, i) => (guarded(c) ? [i] : []))));
   const [whole, setWhole] = useState<Set<number>>(() => new Set());
-  const chosen = changes.filter((c, i) => !blocked(c) && !unticked.has(i));
+  const keepable = (c: ViewChange) => !already(c) && !stale(c);
+  const chosen = changes.filter((c, i) => keepable(c) && !unchecked.has(i));
+  const overProtection = chosen.filter(guarded).length;
+  const lone = changes.length === 1 && keepable(changes[0]) && !guarded(changes[0]);
+  const keptKeys = new Set(kept?.keys ?? []);
+  // A keep from before keeps recorded which changes it took (Desk 0.2.6) says only how many.
+  const keysKnown = Array.isArray(kept?.keys);
   const flip = (set: Set<number>, i: number) => { const next = new Set(set); if (next.has(i)) next.delete(i); else next.add(i); return next; };
 
+  // Keeping or undoing moves the keyboard to the note that says what happened (not on the way in).
+  useEffect(() => {
+    if (kept && (kept.id !== was.current?.id || kept.undone !== was.current?.undone)) note.current?.focus();
+    was.current = kept;
+  }, [kept]);
+
+  const by = new Map<string, number>();
+  let ties = 0;
+  for (const c of changes) {
+    if (isTieChange(c)) ties += 1;
+    else by.set(c.name, (by.get(c.name) ?? 0) + 1);
+  }
+  const tally = [...[...by].map(([name, n]) => `${n} to ${name}`), ...(ties ? [plural(ties, 'new tie')] : [])].join(', ');
+  const keptWhat = changes.filter((c) => keptKeys.has(changeKey(c)));
+
   return (
-    <div className="uv-changes">
-      <span className="uv-answer__label">{kept ? 'Changes' : 'Changes to keep'}</span>
+    <section className="uv-changes" aria-labelledby={`${base}-title`}>
+      <h3 id={`${base}-title`} className="uv-changes__title">{kept ? plural(changes.length, 'change') : `${plural(changes.length, 'change')} to keep`}</h3>
+      <p className="uv-changes__tally">{tally}</p>
       <ul className="uv-changes__list">
-        {changes.map((c, i) => {
+        {order.map((i) => {
+          const c = changes[i];
           const box = `${base}-${i}`;
+          const texts = `${base}-${i}-texts`;
+          const isKept = keptKeys.has(changeKey(c));
+          const off = kept ? (keysKnown ? !isKept : false) || Boolean(kept.undone) : !keepable(c) || unchecked.has(i);
+          const where = isTieChange(c)
+            ? <><span className="uv-change__name">{c.from.name}</span>, {c.words} <span className="uv-change__name">{c.to.name}</span></>
+            : <><span className="uv-change__name">{c.name}</span> <span className="uv-change__field">{c.label}</span></>;
           return (
-            <li key={i} className="uv-change">
-              <input
-                id={box}
-                type="checkbox"
-                checked={!blocked(c) && !unticked.has(i)}
-                disabled={blocked(c) || Boolean(kept) || busy}
-                onChange={() => setUnticked((u) => flip(u, i))}
-              />
-              {isTieChange(c) ? (
-                <label htmlFor={box} className="uv-change__where">
-                  A new tie: <Link className="editorial-link" to={viewPath(universeId, c.from.kind, c.from.id)}>{c.from.name}</Link>
-                  {' '}{c.words}{' '}
-                  <Link className="editorial-link" to={viewPath(universeId, c.to.kind, c.to.id)}>{c.to.name}</Link>
-                  {c.note ? `, ${c.note}` : ''}
-                  {c.already && <span className="uv-change__note"> (already recorded)</span>}
-                </label>
-              ) : (
-                <>
-                  <label htmlFor={box} className="uv-change__where">
-                    <Link className="editorial-link" to={viewPath(universeId, c.kind, c.id)}>{c.name}</Link>: {c.label}
-                    {c.protected && <span className="uv-change__note"> (protected: tick it to change it anyway)</span>}
-                  </label>
-                  <div className="uv-change__texts">
-                    {c.before?.trim() && !whole.has(i)
-                      ? <ProseDiff before={c.before} after={c.value} />
-                      : <p className="uv-change__after">{c.value}</p>}
-                    {c.before?.trim()
-                      ? (
-                        <button type="button" className="editorial-link" aria-expanded={whole.has(i)} onClick={() => setWhole((w) => flip(w, i))}>
-                          {whole.has(i) ? 'Show what changes' : 'Show the new text whole'}
-                        </button>
-                      )
-                      : <p className="uv-change__note">Fills an empty field.</p>}
-                  </div>
-                </>
+            <li key={i} className={off ? 'uv-change uv-change--off' : 'uv-change'}>
+              {kept ? (
+                keysKnown ? <span className="uv-change__state">{!isKept ? 'Not kept' : kept.undone ? 'Undone' : 'Kept'}</span> : null
+              ) : lone ? null : (
+                <input id={box} type="checkbox" checked={keepable(c) && !unchecked.has(i)} disabled={!keepable(c) || busy}
+                  aria-describedby={texts} onChange={() => setUnchecked((u) => flip(u, i))} />
               )}
+              {kept || lone ? <span className="uv-change__where">{where}</span> : <label htmlFor={box} className="uv-change__where">{where}</label>}
+              {guarded(c) && !kept && (
+                <span className={unchecked.has(i) ? 'uv-change__guard' : 'uv-change__guard uv-change__guard--over'}>
+                  {unchecked.has(i) ? 'Protected: check it to change it anyway' : 'This changes a protected record'}
+                </span>
+              )}
+              {stale(c) && !kept && <span className="uv-change__guard">Changed since this answer: ask again to change it from what it says now</span>}
+              {already(c) && !kept && <span className="uv-change__aside">Already recorded</span>}
+              <div id={texts} className="uv-change__texts">
+                {isTieChange(c) ? (
+                  c.note ? <p className="uv-change__tienote">{c.note}</p> : null
+                ) : c.before?.trim() ? (
+                  <>
+                    {whole.has(i) ? <p className="uv-change__after">{c.value}</p> : <ProseDiff before={c.before} after={c.value} summary="many" context={AROUND} />}
+                    <button type="button" className="editorial-link" onClick={() => setWhole((w) => flip(w, i))}>
+                      {whole.has(i) ? 'Show what changes' : 'Show the whole new text'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="uv-change__after">{c.value}</p>
+                    <p className="uv-change__aside">Fills an empty field.</p>
+                  </>
+                )}
+              </div>
             </li>
           );
         })}
       </ul>
       <div className="uv-changes__foot">
+        {error && <p className="uv-changes__error" role="alert">{error}</p>}
         {kept ? (
           <>
-            <p className="uv-kept" role="status">
+            <p ref={note} tabIndex={-1} className="uv-kept">
               {kept.undone
                 ? `Undone.${kept.leftAsIs?.length ? ` Left as it is, because it changed again since: ${kept.leftAsIs.join('; ')}.` : ''}`
-                : `Kept ${kept.count} ${kept.count === 1 ? 'change' : 'changes'}.`}
+                : (
+                  <>
+                    Kept:{' '}
+                    {keptWhat.length ? keptWhat.map((c, n) => (
+                      <span key={changeKey(c)}>
+                        {n > 0 ? ', ' : ''}
+                        {isTieChange(c)
+                          ? <>a tie between <Link className="editorial-link" to={viewPath(universeId, c.from.kind, c.from.id)}>{c.from.name}</Link> and <Link className="editorial-link" to={viewPath(universeId, c.to.kind, c.to.id)}>{c.to.name}</Link></>
+                          : <><Link className="editorial-link" to={viewPath(universeId, c.kind, c.id)}>{c.name}</Link> ({c.label.toLowerCase()})</>}
+                      </span>
+                    )) : plural(kept.count, 'change')}.
+                  </>
+                )}
             </p>
-            {!kept.undone && <button type="button" className="editorial-button editorial-button--ghost" disabled={busy} onClick={onUndo}>Undo</button>}
+            {kept.undone
+              ? <button type="button" className="editorial-button editorial-button--ghost" aria-disabled={busy} onClick={() => { if (!busy) onKeep(keptWhat); }}>Keep them again</button>
+              : <button type="button" className="editorial-button editorial-button--ghost" aria-disabled={busy} onClick={() => { if (!busy) onUndo(); }}>{busy ? 'Undoing…' : 'Undo'}</button>}
           </>
         ) : (
-          <button type="button" className="editorial-button" disabled={!chosen.length || busy} onClick={() => onKeep(chosen)}>
-            {busy ? 'Keeping…' : `Keep ${chosen.length} ${chosen.length === 1 ? 'change' : 'changes'}`}
+          <button type="button" className="editorial-button" disabled={!chosen.length} aria-disabled={busy}
+            onClick={() => { if (!busy && chosen.length) onKeep(chosen); }}>
+            {busy ? 'Keeping…' : lone ? 'Keep this change' : `Keep ${plural(chosen.length, 'change')}${overProtection ? `, ${overProtection} protected` : ''}`}
           </button>
         )}
       </div>
-    </div>
+    </section>
   );
 }

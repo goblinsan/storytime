@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { editorialApi, type ViewChange, type ViewRef } from '../api';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faCheck } from '@fortawesome/free-solid-svg-icons';
+import { KeepRefused, changeKey, editorialApi, isTieChange, type ViewChange, type ViewRef } from '../api';
 import { viewPath } from '../paths';
 import { authorWords, keepViewThread, readViewThread, threadForAgent, type ViewTurn } from '../viewThread';
 import ViewChanges from './ViewChanges';
@@ -19,8 +21,10 @@ import ViewChanges from './ViewChanges';
  * waits in the box for Tab, as in Claude Code; Escape puts it away.
  *
  * An answer's options can each be chosen with a button, which sends exactly
- * that option, so "go with A" never means the wrong A. An answer that would
- * change the records lists each change to keep, all at once, with Undo.
+ * that option, so "go with A" never means the wrong A; the one chosen is
+ * marked. An answer that would change the records lists each change to keep,
+ * all at once, with Undo; a field kept from one answer is marked as changed in
+ * the others, which were written against what it said before.
  */
 
 /** Time as a clock: 0:07, 1:42. */
@@ -57,6 +61,7 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
   const [heard, setHeard] = useState('');
   const [putAway, setPutAway] = useState<number | null>(null);
   const [keeping, setKeeping] = useState<number | null>(null);
+  const [keepError, setKeepError] = useState<{ turn: number; message: string } | null>(null);
   const latest = useRef(turns);
   const newest = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLDivElement>(null);
@@ -77,7 +82,7 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
   const saying = working?.text;
   useEffect(() => { if (saying) status.current?.scrollIntoView({ block: 'nearest', behavior: glide() }); }, [saying]);
 
-  async function send(text: string, askedAbout: ViewRef | null = about, option?: { label: string; text: string }) {
+  async function send(text: string, askedAbout: ViewRef | null = about, option?: { label: string; text: string }, from?: number) {
     const shown = option ? `Go with “${option.label}”` : text.trim();
     const message = authorWords(option, text.trim());
     if (!message || working) return;
@@ -102,14 +107,18 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
         signal: stop.signal,
         onStage: (stage) => setWorking((w) => (w ? { ...w, heard: Date.now(), ...('text' in stage ? { text: stage.text } : {}) } : w)),
       });
-      setTurns([...settle({ pending: false }), { role: 'agent', about: askedAbout, ...answer }]);
+      const answered: ViewTurn[] = [...settle({ pending: false }), { role: 'agent', about: askedAbout, ...answer }];
+      // The option gone with is marked on the answer that offered it.
+      setTurns(option && from !== undefined
+        ? answered.map((x, j) => (j === from && x.role === 'agent' ? { ...x, chosen: [...(x.chosen ?? []), option.label] } : x))
+        : answered);
       setHeard('The answer is in.');
     } catch (e) {
       if (stop.signal.aborted) {
         // The author stopped it: the question goes back where it was written.
         setTurns(latest.current.filter((_, i) => i !== at));
         if (!option) setDraft(message);
-        setNote('Stopped. Your question is back in the box.');
+        setNote(option ? "Stopped. Choose it again when you're ready." : 'Stopped. Your question is back in the box.');
       } else {
         // Nothing answered: the question stays where it was asked, to ask again.
         setTurns(settle({ pending: false, failed: true }));
@@ -127,18 +136,28 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
     void send(t.text, t.about, t.option);
   };
 
+  /** Marks changes as stale: in one answer (the ones a keep refused), or in every answer but one not kept yet. */
+  const markStale = (keys: Set<string>, only: number | null, except: number | null = null) => latest.current.map((x, j) => {
+    if (x.role !== 'agent' || !x.changes?.length || j === except || (only !== null && j !== only) || (x.kept && !x.kept.undone)) return x;
+    return { ...x, changes: x.changes.map((c) => (!isTieChange(c) && keys.has(changeKey(c)) ? { ...c, stale: true } : c)) };
+  });
+
   /** Keeps the changes ticked on one answer, and notes it there, with Undo. */
   async function keep(i: number, chosen: ViewChange[]) {
     const t = latest.current[i];
     if (!t || t.role !== 'agent' || keeping !== null) return;
     setKeeping(i);
-    setError(null);
+    setKeepError(null);
     try {
       const { kept } = await editorialApi.viewKeep(universeId, chosen, t.about);
-      setTurns(latest.current.map((x, j) => (j === i && x.role === 'agent' ? { ...x, kept: { id: kept.id, count: kept.count } } : x)));
+      const keys = chosen.map(changeKey);
+      // Other answers were written against what these fields said before.
+      const marked = markStale(new Set(keys.filter((k) => !k.startsWith('tie:'))), null, i);
+      setTurns(marked.map((x, j) => (j === i && x.role === 'agent' ? { ...x, kept: { id: kept.id, count: kept.count, keys } } : x)));
       onChanged?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nothing was kept.');
+      if (e instanceof KeepRefused && e.refused.length) setTurns(markStale(new Set(e.refused), i));
+      setKeepError({ turn: i, message: e instanceof Error ? e.message : 'Nothing was kept.' });
     } finally {
       setKeeping(null);
     }
@@ -148,13 +167,13 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
     const t = latest.current[i];
     if (!t || t.role !== 'agent' || !t.kept || keeping !== null) return;
     setKeeping(i);
-    setError(null);
+    setKeepError(null);
     try {
       const { leftAsIs } = await editorialApi.viewUndoKeep(universeId, t.kept.id);
       setTurns(latest.current.map((x, j) => (j === i && x.role === 'agent' && x.kept ? { ...x, kept: { ...x.kept, undone: true, leftAsIs } } : x)));
       onChanged?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nothing was undone.');
+      setKeepError({ turn: i, message: e instanceof Error ? e.message : 'Nothing was undone.' });
     } finally {
       setKeeping(null);
     }
@@ -213,16 +232,25 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
                     </div>
                   )}
                   {t.options.length > 0 && (
-                    <ol className="uv-options">{t.options.map((o, n) => (
-                      <li key={n} className="uv-option"><span className="uv-option__letter">{String.fromCharCode(65 + n)}</span>
-                        <span><span className="uv-option__label">{o.label}</span> {o.text}</span>
-                        <button type="button" className="editorial-button editorial-button--secondary uv-option__go" disabled={waiting}
-                          aria-label={`Go with this: ${o.label}`} onClick={() => void send('', t.about, o)}>Go with this</button></li>
-                    ))}</ol>
+                    <ol className="uv-options">{t.options.map((o, n) => {
+                      const chosen = t.chosen?.includes(o.label);
+                      return (
+                        <li key={n} className={chosen ? 'uv-option uv-option--chosen' : 'uv-option'}><span className="uv-option__letter">{String.fromCharCode(65 + n)}</span>
+                          <span><span className="uv-option__label">{o.label}</span> {o.text}</span>
+                          {chosen
+                            ? <span className="uv-option__chosen"><FontAwesomeIcon icon={faCheck} aria-hidden="true" />Chosen</span>
+                            : (
+                              <button type="button" className="editorial-button editorial-button--secondary uv-option__go" aria-disabled={waiting}
+                                aria-label={`Go with this: ${o.label}`} onClick={() => { if (!waiting) void send('', t.about, o, i); }}>Go with this</button>
+                            )}
+                        </li>
+                      );
+                    })}</ol>
                   )}
                   {t.ask && <p className="uv-answer__ask">{t.ask}</p>}
                   {t.changes && t.changes.length > 0 && (
                     <ViewChanges universeId={universeId} changes={t.changes} kept={t.kept} busy={keeping === i}
+                      error={keepError?.turn === i ? keepError.message : null}
                       onKeep={(chosen) => void keep(i, chosen)} onUndo={() => void undo(i)} />
                   )}
                 </div>

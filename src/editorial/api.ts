@@ -2634,7 +2634,16 @@ export const editorialApi = {
 
   /** Keeps the changes the author ticked, all or none; the result names what can undo it. */
   async viewKeep(universeId: string, changes: ViewChange[], about: ViewRef | null): Promise<{ kept: { id: string; count: number; at: string } }> {
-    return request('POST', `/universe-view/${encodeURIComponent(universeId)}/keep`, { body: { changes, about }, details: true });
+    const response = await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/keep`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ changes, about }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new KeepRefused(typeof body.error === 'string' ? body.error : `Nothing was kept (${response.status}).`, Array.isArray(body.refused) ? body.refused : []);
+    }
+    return body;
   },
 
   /** Undoes a keep; a field changed again since is left as it is, and named. */
@@ -2710,6 +2719,8 @@ export interface ViewAnswer {
 export interface ViewFieldChange {
   kind: string; id: string; name: string; field: string; label: string; value: string;
   before?: string; protected?: boolean;
+  /** The field changed after this answer was written (kept from another answer, or edited): ask again. */
+  stale?: boolean;
 }
 /** A tie to add between two characters or societies. */
 export interface ViewTieChange {
@@ -2717,6 +2728,14 @@ export interface ViewTieChange {
 }
 export type ViewChange = ViewFieldChange | ViewTieChange;
 export const isTieChange = (c: ViewChange): c is ViewTieChange => c.kind === 'tie';
+/** One change's identity: the field it rewrites, or the tie it adds, as the server names it too. */
+export const changeKey = (c: ViewChange) => (isTieChange(c)
+  ? `tie:${c.from.kind}:${c.from.id}:${c.type}:${c.to.kind}:${c.to.id}` : `${c.kind}:${c.id}:${c.field}`);
+/** A keep the server refused, naming the changes it refused (by changeKey). */
+export class KeepRefused extends Error {
+  refused: string[];
+  constructor(message: string, refused: string[]) { super(message); this.name = 'KeepRefused'; this.refused = refused; }
+}
 /** Where an answer has got to, as the server says it: reading, asking the agent, still waiting on it. */
 export type ViewStage =
   | { stage: 'reading' | 'asking'; text: string }
