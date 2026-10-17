@@ -33,6 +33,8 @@ const media = path.join(scratch, 'media');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 let db; let app; let U; const ids = {};
+/** The picture file the agent was handed, to check it is gone once the run is over. */
+let shownFile = null;
 
 beforeAll(async () => {
   const { mkdirSync } = await import('node:fs');
@@ -192,6 +194,7 @@ describe('the conversation', () => {
     expect(body.sources).toEqual([{ kind: 'place', id: ids.cluster, name: 'Nexus Prime' }]);
     const got = JSON.parse(readFileSync(heard, 'utf8'));
     expect(got.imageThere).toBe(true);
+    shownFile = got.image.slice(8);
     expect(got.argv.at(-1)).toBe('-');
     expect(got.argv.indexOf(got.image)).toBeLessThan(got.argv.length - 1);
     expect(got.prompt).toMatch(/IN VIEW: the picture "The lamp-sky"/);
@@ -204,13 +207,93 @@ describe('the conversation', () => {
   });
 
   it('takes an answer that is not the JSON asked for as something new it said', () => {
-    expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '', next: '' });
+    expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '', next: '', changes: [] });
+  });
+});
+
+describe('keeping what the conversation proposes', () => {
+  let corin; let wren;
+  beforeAll(async () => {
+    const post = async (p, body) => (await request(app).post(`/api/${p}`).send(body)).body;
+    corin = (await post('characters', { projectId: U, name: 'Corin Vale', role: 'Ferry pilot', background: 'Grew up on the ferries.' })).id;
+    wren = (await post('characters', { projectId: U, name: 'Wren Vale', role: 'Lamp tender' })).id;
+  });
+
+  it('asks for edits as changes, never as text to paste, naming the fields it may change', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'Recorded.', sources: [], new: '', options: [], ask: '', next: '', changes: [] }));
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'character', id: corin }, thread: [], message: 'Go with A' });
+    const { prompt } = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(prompt).toMatch(/make the edits yourself, in\n"changes"/);
+    expect(prompt).toMatch(/Never write\ntext for the author to copy or paste/);
+    expect(prompt).toMatch(/  event: date \(When\), description \(What happened\), account \(The account\)/);
+    expect(prompt).toMatch(/TIE KINDS, between characters and societies only: parent_of, child_of, sibling/);
+  });
+
+  it('shows each change against what it replaces, keeps them all at once, and undoes them', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'Corin grew up on the ferries.', sources: [], new: 'He is Wren\'s brother.', options: [], ask: '', next: '', changes: [
+      { kind: 'character', id: corin, field: 'background', value: 'Grew up on the ferries with his sister Wren.' },
+      { kind: 'event', id: ids.burning, field: 'date', value: 'Year 623' },
+      { tie: { from: `character:${corin}`, to: `character:${wren}`, type: 'sibling', note: 'older brother' } },
+      { kind: 'character', id: corin, field: 'name', value: 'Not a field it may change' },
+    ] }));
+    const { body } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'character', id: corin }, thread: [], message: 'Make him her brother' });
+    expect(body.changes).toEqual([
+      expect.objectContaining({ kind: 'character', id: corin, field: 'background', label: 'History', before: 'Grew up on the ferries.', protected: false }),
+      expect.objectContaining({ kind: 'event', id: ids.burning, field: 'date', label: 'When', before: '' }),
+      expect.objectContaining({ kind: 'tie', type: 'sibling', words: 'sibling of', from: expect.objectContaining({ id: corin }), to: expect.objectContaining({ id: wren }) }),
+    ]);
+
+    const kept = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: body.changes, about: { kind: 'character', id: corin } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.kept).toMatchObject({ count: 3 });
+    expect((await db.get('SELECT background FROM characters WHERE id = ?', corin)).background).toBe('Grew up on the ferries with his sister Wren.');
+    expect(await db.get('SELECT date, year FROM timeline_events WHERE id = ?', ids.burning)).toEqual({ date: 'Year 623', year: 623 });
+    expect(await db.get('SELECT relationship_type, source_draft_id FROM canon_relationships WHERE source_entity_id = ? AND target_entity_id = ?', corin, wren))
+      .toEqual({ relationship_type: 'sibling', source_draft_id: kept.body.kept.id });
+
+    const again = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'character', id: corin }, thread: [], message: 'Make him her brother' });
+    expect(again.body.changes.find((c) => c.kind === 'tie')).toMatchObject({ already: true });
+
+    const undone = await request(app).post(`/api/universe-view/${U}/keep/${kept.body.kept.id}/undo`).send({});
+    expect(undone.body).toEqual({ undone: 3, leftAsIs: [] });
+    expect((await db.get('SELECT background FROM characters WHERE id = ?', corin)).background).toBe('Grew up on the ferries.');
+    expect(await db.get('SELECT date, year FROM timeline_events WHERE id = ?', ids.burning)).toEqual({ date: '', year: null });
+    expect(await db.get('SELECT id FROM canon_relationships WHERE source_entity_id = ? AND target_entity_id = ?', corin, wren)).toBeNull();
+  });
+
+  it('keeps nothing when a field changed since the author saw it, or its record is protected', async () => {
+    const stale = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [
+      { kind: 'character', id: corin, field: 'role', value: 'Ferry captain', before: 'Something else' },
+      { kind: 'character', id: wren, field: 'role', value: 'Lamp keeper', before: 'Lamp tender' },
+    ] });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/^Nothing was kept: Corin Vale: role changed since you saw it/);
+    expect((await db.get('SELECT role FROM characters WHERE id = ?', wren)).role).toBe('Lamp tender');
+    await db.run('UPDATE characters SET is_protected = true WHERE id = ?', wren);
+    const locked = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [{ kind: 'character', id: wren, field: 'role', value: 'Lamp keeper', before: 'Lamp tender' }] });
+    expect(locked.status).toBe(409);
+    expect(locked.body.error).toMatch(/Wren Vale is protected/);
+    // Shown that it is protected, the author may still choose to change it.
+    const chosen = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [{ kind: 'character', id: wren, field: 'role', value: 'Lamp tender, still', before: 'Lamp tender', protected: true }] });
+    expect(chosen.status).toBe(200);
+    await request(app).post(`/api/universe-view/${U}/keep/${chosen.body.kept.id}/undo`).send({});
+    expect((await db.get('SELECT role FROM characters WHERE id = ?', wren)).role).toBe('Lamp tender');
+    await db.run('UPDATE characters SET is_protected = false WHERE id = ?', wren);
+  });
+
+  it('undoes a keep but leaves a field changed again since, and says which', async () => {
+    const k = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [{ kind: 'character', id: wren, field: 'role', value: 'Lamp keeper', before: 'Lamp tender' }] });
+    expect(k.status).toBe(200);
+    await db.run('UPDATE characters SET role = ? WHERE id = ?', 'Lamp warden', wren);
+    const u = await request(app).post(`/api/universe-view/${U}/keep/${k.body.kept.id}/undo`).send({});
+    expect(u.body).toEqual({ undone: 0, leftAsIs: ['Wren Vale: role'] });
+    expect((await db.get('SELECT role FROM characters WHERE id = ?', wren)).role).toBe('Lamp warden');
   });
 });
 
 it('picture files are gone after the run', () => {
-  const got = JSON.parse(readFileSync(heard, 'utf8'));
-  expect(existsSync(got.image.slice(8))).toBe(false);
+  expect(shownFile).toBeTruthy();
+  expect(existsSync(shownFile)).toBe(false);
 });
 
 it('shares the records that mention something fairly between kinds, so none crowds out the rest', async () => {

@@ -2631,6 +2631,16 @@ export const editorialApi = {
     }
     throw new Error('The answer stopped before it arrived. Ask again.');
   },
+
+  /** Keeps the changes the author ticked, all or none; the result names what can undo it. */
+  async viewKeep(universeId: string, changes: ViewChange[], about: ViewRef | null): Promise<{ kept: { id: string; count: number; at: string } }> {
+    return request('POST', `/universe-view/${encodeURIComponent(universeId)}/keep`, { body: { changes, about }, details: true });
+  },
+
+  /** Undoes a keep; a field changed again since is left as it is, and named. */
+  async viewUndoKeep(universeId: string, keptId: string): Promise<{ undone: number; leftAsIs: string[]; already?: boolean }> {
+    return request('POST', `/universe-view/${encodeURIComponent(universeId)}/keep/${encodeURIComponent(keptId)}/undo`, { body: {}, details: true });
+  },
 };
 
 
@@ -2693,7 +2703,20 @@ export interface ViewAnswer {
   ask: string;
   /** The message the author is most likely to send next, offered in the box for Tab to take. */
   next?: string;
+  /** The edits the answer would make, each as it stands against the records, for the author to keep. */
+  changes?: ViewChange[];
 }
+/** One field of one record, rewritten whole: what it would read, and what it reads now. */
+export interface ViewFieldChange {
+  kind: string; id: string; name: string; field: string; label: string; value: string;
+  before?: string; protected?: boolean;
+}
+/** A tie to add between two characters or societies. */
+export interface ViewTieChange {
+  kind: 'tie'; from: ViewRef; to: ViewRef; type: string; words: string; note?: string; already?: boolean;
+}
+export type ViewChange = ViewFieldChange | ViewTieChange;
+export const isTieChange = (c: ViewChange): c is ViewTieChange => c.kind === 'tie';
 /** Where an answer has got to, as the server says it: reading, asking the agent, still waiting on it. */
 export type ViewStage =
   | { stage: 'reading' | 'asking'; text: string }

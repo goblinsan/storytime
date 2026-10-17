@@ -7,8 +7,32 @@
  * and ids of everything else in the universe, and the conversation so far. It
  * answers keeping apart what the records say, with where it found it, from
  * what it is suggesting, so the author always knows which is which.
+ *
+ * When the author chooses an option or asks for a change, the agent makes the
+ * edits itself, as changes the author sees and keeps (step 2 of the plan):
+ * the whole new text of one field of one record, or a tie to add. Only free
+ * text may change here; a record's name, kind and links change on its page.
  */
 import { extractJson } from './canonAgent.js';
+import { TIE_KINDS, TIED_KINDS } from './conversationAgent.js';
+import { SPECS } from './recordSpecs.js';
+import { readEdge } from './tieWords.js';
+
+/** The fields the conversation may change, by kind, each with the label the author knows it by. */
+const WRITABLE = {
+  character: ['role', 'background', 'description', 'appearance', 'motivation', 'tendencies', 'traits'],
+  place: ['description', 'history', 'folklore', 'biome', 'ecology'],
+  event: ['date', 'description', 'account', 'consequences', 'remembrance'],
+  society: ['description', 'history', 'goals', 'doctrine', 'technology', 'economic_leverage', 'corporate_structure'],
+  creature: ['description', 'ecological_niche', 'in_universe_backstory', 'motivation', 'tactics', 'notes'],
+  technology: ['description', 'principles', 'history', 'limitations', 'patents_or_taboos'],
+};
+export const CHANGEABLE = Object.fromEntries(Object.entries(WRITABLE).map(([kind, columns]) => [kind, {
+  table: SPECS[kind].table,
+  fields: new Map(SPECS[kind].fields.filter(([column]) => columns.includes(column))),
+}]));
+const MOST_CHANGES = 20;
+const LONGEST_VALUE = 20_000;
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const clip = (v, n) => { const s = said(v); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
@@ -56,16 +80,28 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     ' "new": "your own ideas, inferences and suggestions: everything that is not in the records; empty if none",',
     ' "options": [{"label": "a short name", "text": "one or two sentences"}],',
     ' "ask": "a question back, only when you cannot tell what the author means; otherwise empty",',
-    ' "next": "the message the author is most likely to want to send next, in their own voice, under 15 words; empty if nothing stands out"}',
+    ' "next": "the message the author is most likely to want to send next, in their own voice, under 15 words; empty if nothing stands out",',
+    ' "changes": [the edits, only when the author chooses an option or asks to change, add, fix or keep something: each',
+    '   {"kind": "event", "id": "the id", "field": "a field listed below", "value": "the whole new text of that field"}',
+    '   or {"tie": {"from": "character:id", "to": "character:id", "type": "a tie kind listed below", "note": "a few words"}}]}',
     'Never put an invented detail in "written". When the records do not answer what the author asks about their',
     'world, say so in "written", then offer two to four genuinely different possibilities in "options", each built',
     'on something that is recorded (say what), unless the author only wanted the facts. Options are possibilities in',
     'the world itself (what the thing could be, what could have happened), bold and specific, not advice about the',
     'record or the picture. When records disagree with',
     'each other about it, say so in "written": it may be a twist the author wants. Use the ids exactly as given.',
+    'When the author chooses an option, or asks you to change, add, fix or keep something, make the edits yourself, in',
+    '"changes": the author sees each one, where it lands and what it replaces, and keeps them with one tap. Never write',
+    'text for the author to copy or paste. A value replaces the whole field, so carry over what should stay. Change only',
+    'what the decision needs, and add a tie when a relationship is new. Then "written" says in a sentence what is',
+    'recorded now, and "new" what the changes would make true; the changes themselves show the rest.',
     'You are shown the thing in view, the records found that mention it, and of everything else only names (and',
     'characters\' roles). When you find nothing, say that nothing you were shown says so, and point to any record',
     'whose name or role suggests it holds the answer, in "sources", rather than inventing a rival to it.',
+    '',
+    'FIELDS YOU MAY CHANGE, by kind (field: what the author calls it):',
+    ...Object.entries(CHANGEABLE).map(([kind, { fields }]) => `  ${kind}: ${[...fields].map(([column, label]) => `${column} (${label})`).join(', ')}`),
+    `TIE KINDS, between characters and societies only: ${TIE_KINDS.join(', ')}`,
     '',
     `THE UNIVERSE: ${universe.title}`,
     ...(said(universe.description) ? [`What it is: ${clip(universe.description, 800)}`] : []),
@@ -104,17 +140,56 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
   ].join('\n');
 }
 
+/** "character:id" or { kind, id }, as a reference; null when it is neither. */
+const refOf = (v) => {
+  if (v && typeof v === 'object') return v.kind && v.id ? { kind: String(v.kind), id: String(v.id) } : null;
+  const m = String(v ?? '').match(/^([a-z]+):(.+)$/);
+  return m ? { kind: m[1], id: m[2] } : null;
+};
+
+/**
+ * The changes an answer makes, kept only when they can be: a field the
+ * conversation may change, of a record this universe has, or a tie of a known
+ * kind between two of its characters or societies. One change per field.
+ */
+export function readChanges(list, known = new Map()) {
+  const out = new Map();
+  for (const c of Array.isArray(list) ? list : []) {
+    if (c?.tie) {
+      const from = refOf(c.tie.from);
+      const to = refOf(c.tie.to);
+      const type = String(c.tie.type ?? '');
+      if (!from || !to || !TIE_KINDS.includes(type) || !TIED_KINDS.has(from.kind) || !TIED_KINDS.has(to.kind)) continue;
+      const a = `${from.kind}:${from.id}`;
+      const b = `${to.kind}:${to.id}`;
+      if (a === b || !known.has(a) || !known.has(b)) continue;
+      out.set(`tie:${a}:${type}:${b}`, {
+        kind: 'tie', from: { ...from, name: known.get(a) }, to: { ...to, name: known.get(b) }, type, words: readEdge(type, true), note: clip(c.tie.note, 300),
+      });
+      continue;
+    }
+    const kind = String(c?.kind ?? '');
+    const id = String(c?.id ?? '');
+    const field = String(c?.field ?? '');
+    const spec = CHANGEABLE[kind];
+    if (!spec || !spec.fields.has(field) || !known.has(`${kind}:${id}`) || typeof c.value !== 'string') continue;
+    out.set(`${kind}:${id}:${field}`, { kind, id, name: known.get(`${kind}:${id}`), field, label: spec.fields.get(field), value: c.value.trim().slice(0, LONGEST_VALUE) });
+  }
+  return [...out.values()].slice(0, MOST_CHANGES);
+}
+
 /**
  * The agent's answer: what is written (with only sources that exist in this
- * universe, named), what is new, options, and a question back. An answer that
- * is not the JSON asked for is kept, as something new it said.
+ * universe, named), what is new, options, a question back, a next message and
+ * the changes it would make. An answer that is not the JSON asked for is kept,
+ * as something new it said.
  */
 export function readViewAnswer(text, known = new Map()) {
   const raw = String(text ?? '').trim();
   let parsed = null;
   try { parsed = extractJson(raw); } catch { parsed = null; }
   if (!parsed || typeof parsed !== 'object' || (typeof parsed.written !== 'string' && typeof parsed.new !== 'string')) {
-    return { written: '', sources: [], new: raw, options: [], ask: '', next: '' };
+    return { written: '', sources: [], new: raw, options: [], ask: '', next: '', changes: [] };
   }
   const seen = new Set();
   const sources = (Array.isArray(parsed.sources) ? parsed.sources : [])
@@ -131,5 +206,6 @@ export function readViewAnswer(text, known = new Map()) {
     options,
     ask: typeof parsed.ask === 'string' ? parsed.ask.trim() : '',
     next: typeof parsed.next === 'string' ? clip(parsed.next, 160) : '',
+    changes: readChanges(parsed.changes, known),
   };
 }

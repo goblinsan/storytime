@@ -8,49 +8,9 @@
  * is not recorded" instead of inventing a sister.
  */
 import db from './db.js';
+import { SPECS } from './recordSpecs.js';
 
-export const SPECS = {
-  character: {
-    table: 'characters', name: 'name', word: 'character',
-    fields: [['role', 'Role'], ['background', 'History'], ['description', 'Bearing'], ['appearance', 'Appearance'],
-      ['motivation', 'What they want'], ['tendencies', 'Under pressure'], ['traits', 'Traits']],
-  },
-  place: {
-    table: 'locations', name: 'name', word: 'place',
-    fields: [['region_type', 'Kind'], ['description', 'What it is'], ['history', 'History'],
-      ['folklore', 'Folklore'], ['biome', 'Biome'], ['ecology', 'Ecology']],
-  },
-  event: {
-    table: 'timeline_events', name: 'title', word: 'event',
-    fields: [['date', 'When'], ['description', 'What happened'], ['account', 'The account'],
-      ['consequences', 'What it changed'], ['remembrance', 'How it is remembered']],
-  },
-  society: {
-    table: 'factions', name: 'name', word: 'group',
-    fields: [['description', 'What it is'], ['history', 'History'], ['goals', 'Goals'], ['doctrine', 'Doctrine'],
-      ['technology', 'Technology'], ['economic_leverage', 'Economy'], ['corporate_structure', 'Structure']],
-  },
-  creature: {
-    table: 'bestiary', name: 'name', word: 'creature',
-    fields: [['category', 'Kind'], ['description', 'What it is'], ['ecological_niche', 'Niche'],
-      ['in_universe_backstory', 'Where it came from'], ['motivation', 'What it is doing'],
-      ['tactics', 'Tactics'], ['notes', 'What survivors say']],
-  },
-  technology: {
-    table: 'technologies', name: 'name', word: 'technology',
-    fields: [['classification', 'Kind'], ['description', 'What it is'], ['principles', 'How it works'],
-      ['history', 'History'], ['limitations', 'Limits'], ['patents_or_taboos', 'Who may have it']],
-  },
-  arc: {
-    table: 'story_arcs', name: 'title', word: 'story arc',
-    fields: [['description', 'In brief'], ['throughline', 'Throughline'], ['out_of_scope', 'Kept out of it'],
-      ['details', 'Beats not yet in an act']],
-  },
-  work: {
-    table: 'derivative_works', name: 'title', word: 'work',
-    fields: [['type', 'Format'], ['description', 'In brief']],
-  },
-};
+export { SPECS };
 
 export const clip = (value, most) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();

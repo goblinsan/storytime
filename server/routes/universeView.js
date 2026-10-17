@@ -9,12 +9,13 @@
  *
  * The operator's instance and Desk only.
  */
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import db from '../db.js';
 import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
-import { buildViewPrompt, readViewAnswer } from '../universeViewAgent.js';
+import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 
 const router = Router();
@@ -389,6 +390,7 @@ router.post('/:id/converse', async (req, res) => {
     const raw = await runAgent(prompt, { pictures, signal: stopped.signal });
     const known = new Map(index.flatMap(({ kind, rows }) => rows.map((r) => [`${kind}:${r.id}`, r.name])));
     const answer = readViewAnswer(raw, known);
+    answer.changes = await asTheyStand(universe.id, answer.changes);
     if (!streaming) return res.json(answer);
     say({ stage: 'answer', answer });
     return res.end();
@@ -407,6 +409,137 @@ router.post('/:id/converse', async (req, res) => {
   } finally {
     clearInterval(beat);
   }
+});
+
+/** A tie's end as the ties table stores it: a society is a faction there. */
+const ENTITY = { character: 'character', society: 'faction' };
+/** Ties that point one way, with the tie that says the same the other way round, when there is one. */
+const DIRECTED = { parent_of: 'child_of', child_of: 'parent_of', ancestor: null, guardian_of: null, member_of: null };
+
+/** The tie already recorded that says the same, if there is one. */
+function tieThere(universeId, { from, to, type }, q = db) {
+  const sql = `SELECT id FROM canon_relationships WHERE project_id = ? AND (
+    (source_entity_id = ? AND target_entity_id = ? AND relationship_type = ?) OR
+    (source_entity_id = ? AND target_entity_id = ? AND relationship_type = ?))`;
+  // Either way round for a tie that is the same both ways (sibling); for one that points (parent of), its mirror.
+  const back = type in DIRECTED ? DIRECTED[type] ?? '' : type;
+  return q.get(sql, universeId, from.id, to.id, type, to.id, from.id, back);
+}
+
+/** Writes one field; an event's year is re-read from its date, as the events route does. */
+function writeField(q, kind, id, field, value) {
+  const stamp = `to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+  if (kind === 'event' && field === 'date') {
+    const year = value.trim() ? ((value.match(/(\d+)(?!.*\d)/) || [])[1] ?? null) : null;
+    return q.run(`UPDATE timeline_events SET date = ?, year = ?::int, updated_at = ${stamp} WHERE id = ?`, value, year, id);
+  }
+  return q.run(`UPDATE ${CHANGEABLE[kind].table} SET ${field} = ?, updated_at = ${stamp} WHERE id = ?`, value, id);
+}
+
+/**
+ * The changes an answer proposes, as they stand against the records: what each
+ * field reads now (shown as what it replaces), whether its record is protected,
+ * whether a tie is already there. A change that would change nothing is dropped.
+ */
+async function asTheyStand(universeId, changes) {
+  const out = [];
+  for (const c of changes) {
+    if (c.kind === 'tie') {
+      out.push((await tieThere(universeId, c)) ? { ...c, already: true } : c);
+      continue;
+    }
+    const row = await db.get(`SELECT ${c.field} AS value, is_protected AS protected FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universeId);
+    if (!row || (row.value ?? '').trim() === c.value) continue;
+    out.push({ ...c, before: row.value ?? '', protected: Boolean(row.protected) });
+  }
+  return out;
+}
+
+/**
+ * Keeps the changes the author ticked, all or none, in one transaction: a field
+ * only if it still reads what the author was shown, on a protected record only
+ * when the author saw it was protected and ticked it anyway, a tie only once. What each field read before is kept with the change
+ * (a generated draft of its own kind, view_keep), so the whole keep can be undone.
+ */
+router.post('/:id/keep', async (req, res) => {
+  const { changes = [], about = null } = req.body ?? {};
+  const universe = await db.get(`SELECT id FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
+  if (!universe) return res.status(404).json({ error: 'There is no such universe.' });
+  const list = Array.isArray(changes) ? changes : [];
+  const known = new Map((await indexWithIds(universe.id)).flatMap(({ kind, rows }) => rows.map((r) => [`${kind}:${r.id}`, r.name])));
+  // Read again here, as anything sent is: only what the conversation may change, of what this universe has.
+  const wanted = readChanges(list.map((c) => (c?.kind === 'tie' ? { tie: c } : c)), known);
+  const shown = new Map(list.filter((c) => c && c.kind !== 'tie').map((c) => [`${c.kind}:${c.id}:${c.field}`, typeof c.before === 'string' ? c.before : null]));
+  // Protection keeps agents off a settled record; the author, shown it is protected, may still choose to change it.
+  const overProtection = new Set(list.filter((c) => c && c.kind !== 'tie' && c.protected === true).map((c) => `${c.kind}:${c.id}:${c.field}`));
+  if (!wanted.length) return res.status(400).json({ error: 'There is nothing to keep.' });
+  const keptId = randomUUID();
+  const at = new Date().toISOString();
+  try {
+    const kept = await db.transaction(async (q) => {
+      const fields = [];
+      const ties = [];
+      const refused = [];
+      for (const c of wanted) {
+        if (c.kind === 'tie') {
+          if (await tieThere(universe.id, c, q)) continue;
+          const id = randomUUID();
+          await q.run(`INSERT INTO canon_relationships (id, project_id, source_entity_id, source_entity_type, target_entity_id, target_entity_type, relationship_type, notes, source_draft_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, universe.id, c.from.id, ENTITY[c.from.kind], c.to.id, ENTITY[c.to.kind], c.type, c.note ?? '', keptId);
+          ties.push({ id, from: c.from, to: c.to, type: c.type, words: c.words });
+          continue;
+        }
+        const row = await q.get(`SELECT ${c.field} AS value, is_protected AS protected FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universe.id);
+        const expected = shown.get(`${c.kind}:${c.id}:${c.field}`);
+        if (!row) { refused.push(`${c.name} is not in this universe any more`); continue; }
+        if (row.protected && !overProtection.has(`${c.kind}:${c.id}:${c.field}`)) { refused.push(`${c.name} is protected`); continue; }
+        if (expected != null && (row.value ?? '') !== expected) { refused.push(`${c.name}: ${c.label.toLowerCase()} changed since you saw it`); continue; }
+        await writeField(q, c.kind, c.id, c.field, c.value);
+        fields.push({ kind: c.kind, id: c.id, name: c.name, field: c.field, label: c.label, before: row.value ?? '', after: c.value });
+      }
+      if (refused.length) throw Object.assign(new Error(refused.join('; ')), { refused });
+      await q.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint) VALUES (?, ?, 'view_keep', ?::jsonb, 'accepted', ?)`,
+        keptId, universe.id, JSON.stringify({ fields, ties, about, at }), `view_keep:${keptId}`);
+      return { fields, ties };
+    });
+    return res.json({ kept: { id: keptId, count: kept.fields.length + kept.ties.length, at } });
+  } catch (error) {
+    if (error.refused) return res.status(409).json({ error: `Nothing was kept: ${error.message}. Ask again to see them as they are now.` });
+    console.warn(`universe view keep: ${error.message}`);
+    return res.status(500).json({ error: `Nothing was kept: ${error.message}` });
+  }
+});
+
+/**
+ * Undoes a keep: each field goes back to what it read before, unless it has
+ * changed again since (then it is left, and named); the ties it added go.
+ */
+router.post('/:id/keep/:keptId/undo', async (req, res) => {
+  const kept = await db.get(`SELECT id, payload FROM generated_drafts WHERE id = ? AND project_id = ? AND artifact_type = 'view_keep'`, req.params.keptId, req.params.id);
+  if (!kept) return res.status(404).json({ error: 'There is no such change to undo.' });
+  const payload = parseJson(kept.payload, {}) ?? {};
+  if (payload.undone) return res.json({ undone: 0, leftAsIs: payload.leftAsIs ?? [], already: true });
+  const leftAsIs = [];
+  let undone = 0;
+  try {
+    await db.transaction(async (q) => {
+      for (const f of payload.fields ?? []) {
+        if (!CHANGEABLE[f.kind]?.fields.has(f.field)) continue;
+        const row = await q.get(`SELECT ${f.field} AS value FROM ${CHANGEABLE[f.kind].table} WHERE id = ?`, f.id);
+        if (!row) continue;
+        if ((row.value ?? '') !== f.after) { leftAsIs.push(`${f.name}: ${f.label.toLowerCase()}`); continue; }
+        await writeField(q, f.kind, f.id, f.field, f.before);
+        undone += 1;
+      }
+      for (const t of payload.ties ?? []) undone += (await q.run('DELETE FROM canon_relationships WHERE id = ?', t.id)).changes;
+      await q.run(`UPDATE generated_drafts SET status = 'rejected', payload = ?::jsonb, updated_at = now() WHERE id = ?`,
+        JSON.stringify({ ...payload, undone: new Date().toISOString(), leftAsIs }), kept.id);
+    });
+  } catch (error) {
+    console.warn(`universe view undo: ${error.message}`);
+    return res.status(500).json({ error: `Nothing was undone: ${error.message}` });
+  }
+  return res.json({ undone, leftAsIs });
 });
 
 export default router;

@@ -314,10 +314,24 @@
 }
 
 .uview .uv-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-2); }
-.uview .uv-option { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: var(--editorial-space-2); padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); font-size: var(--editorial-font-size-sm); }
+.uview .uv-option { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: var(--editorial-space-2); align-items: start; padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); font-size: var(--editorial-font-size-sm); }
+.uview .uv-option__go { white-space: nowrap; }
 .uview .uv-option__letter { color: var(--editorial-accent-on-selected); font-weight: var(--editorial-weight-medium); }
 .uview .uv-option__label { font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
 .uview .uv-answer__ask { margin: 0; font-style: italic; color: var(--editorial-text-heading); }
+
+/* What an answer would change: each where it lands, the new text, what it
+   replaces; all ticked, kept in one tap, then a note with Undo. */
+.uview .uv-changes { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); }
+.uview .uv-changes__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-3); }
+.uview .uv-change { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--editorial-space-1) var(--editorial-space-2); align-items: baseline; font-size: var(--editorial-font-size-sm); }
+.uview .uv-change__where { color: var(--editorial-text-heading); }
+.uview .uv-change__note { margin: 0; color: var(--editorial-text-muted); }
+.uview .uv-change .editorial-prosediff { max-width: var(--editorial-measure-prose); font-family: var(--editorial-font-reader); color: var(--editorial-text-body); }
+.uview .uv-change__texts { grid-column: 2; display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-1); }
+.uview .uv-change__after { margin: 0; max-width: var(--editorial-measure-prose); font-family: var(--editorial-font-reader); font-size: var(--editorial-font-size-base); line-height: var(--editorial-line-height-reading); color: var(--editorial-text-heading); white-space: pre-line; }
+.uview .uv-changes__foot { display: flex; align-items: center; gap: var(--editorial-space-3); }
+.uview .uv-kept { margin: 0; max-width: var(--editorial-measure-prose); color: var(--editorial-text-heading); }
 
 .uview .uv-error { margin: 0; padding: var(--editorial-space-2) var(--editorial-space-6); color: var(--editorial-status-critical-text); font-size: var(--editorial-font-size-sm); }
 

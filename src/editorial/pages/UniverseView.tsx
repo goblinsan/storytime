@@ -90,7 +90,7 @@ export default function UniverseView() {
               <p className="uv-muted">Choose anything on the left to put it in view, or ask about the universe below.</p>
             </section>
           )}
-          <ViewConversation key={universeId} universeId={universeId} about={about} />
+          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} />
         </main>
       </div>
     </div>

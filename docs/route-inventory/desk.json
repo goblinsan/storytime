@@ -187,6 +187,8 @@
     "POST /api/technologies",
     "POST /api/timeline-events",
     "POST /api/universe-view/:id/converse",
+    "POST /api/universe-view/:id/keep",
+    "POST /api/universe-view/:id/keep/:keptId/undo",
     "PUT /api/arcs/:id",
     "PUT /api/bestiary/:id",
     "PUT /api/bestiary/:id/protection",

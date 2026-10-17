@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { editorialApi, type ViewRef } from '../api';
+import { editorialApi, type ViewChange, type ViewRef } from '../api';
 import { viewPath } from '../paths';
-import { keepViewThread, readViewThread, threadForAgent, type ViewTurn } from '../viewThread';
+import { authorWords, keepViewThread, readViewThread, threadForAgent, type ViewTurn } from '../viewThread';
+import ViewChanges from './ViewChanges';
 
 /**
  * The one conversation of the universe's new view (docs/story-shaping-plan.md):
@@ -16,6 +17,10 @@ import { keepViewThread, readViewThread, threadForAgent, type ViewTurn } from '.
  * box. A question that got no answer stays where it was asked, with Ask again.
  * After an answer, the agent's suggested next message about the thing in view
  * waits in the box for Tab, as in Claude Code; Escape puts it away.
+ *
+ * An answer's options can each be chosen with a button, which sends exactly
+ * that option, so "go with A" never means the wrong A. An answer that would
+ * change the records lists each change to keep, all at once, with Undo.
  */
 
 /** Time as a clock: 0:07, 1:42. */
@@ -36,11 +41,13 @@ interface Props {
   universeId: string;
   /** What is in view now, or null for the universe as a whole. */
   about: ViewRef | null;
+  /** Called once records have changed (kept or undone), so what is in view can be read again. */
+  onChanged?: () => void;
 }
 
 const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
 
-export default function ViewConversation({ universeId, about }: Props) {
+export default function ViewConversation({ universeId, about, onChanged }: Props) {
   const [turns, setTurnsState] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [draft, setDraft] = useState('');
   const [working, setWorking] = useState<Working | null>(null);
@@ -49,6 +56,7 @@ export default function ViewConversation({ universeId, about }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const [heard, setHeard] = useState('');
   const [putAway, setPutAway] = useState<number | null>(null);
+  const [keeping, setKeeping] = useState<number | null>(null);
   const latest = useRef(turns);
   const newest = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLDivElement>(null);
@@ -69,12 +77,13 @@ export default function ViewConversation({ universeId, about }: Props) {
   const saying = working?.text;
   useEffect(() => { if (saying) status.current?.scrollIntoView({ block: 'nearest', behavior: glide() }); }, [saying]);
 
-  async function send(text: string, askedAbout: ViewRef | null = about) {
-    const message = text.trim();
+  async function send(text: string, askedAbout: ViewRef | null = about, option?: { label: string; text: string }) {
+    const shown = option ? `Go with “${option.label}”` : text.trim();
+    const message = authorWords(option, text.trim());
     if (!message || working) return;
     const before = latest.current;
     const at = before.length;
-    setTurns([...before, { role: 'author', text: message, about: askedAbout, pending: true }]);
+    setTurns([...before, { role: 'author', text: shown, about: askedAbout, pending: true, ...(option ? { option } : {}) }]);
     setDraft('');
     setError(null);
     setNote(null);
@@ -99,7 +108,7 @@ export default function ViewConversation({ universeId, about }: Props) {
       if (stop.signal.aborted) {
         // The author stopped it: the question goes back where it was written.
         setTurns(latest.current.filter((_, i) => i !== at));
-        setDraft(message);
+        if (!option) setDraft(message);
         setNote('Stopped. Your question is back in the box.');
       } else {
         // Nothing answered: the question stays where it was asked, to ask again.
@@ -115,8 +124,41 @@ export default function ViewConversation({ universeId, about }: Props) {
     const t = latest.current[i];
     if (!t || t.role !== 'author') return;
     setTurns(latest.current.filter((_, j) => j !== i));
-    void send(t.text, t.about);
+    void send(t.text, t.about, t.option);
   };
+
+  /** Keeps the changes ticked on one answer, and notes it there, with Undo. */
+  async function keep(i: number, chosen: ViewChange[]) {
+    const t = latest.current[i];
+    if (!t || t.role !== 'agent' || keeping !== null) return;
+    setKeeping(i);
+    setError(null);
+    try {
+      const { kept } = await editorialApi.viewKeep(universeId, chosen, t.about);
+      setTurns(latest.current.map((x, j) => (j === i && x.role === 'agent' ? { ...x, kept: { id: kept.id, count: kept.count } } : x)));
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Nothing was kept.');
+    } finally {
+      setKeeping(null);
+    }
+  }
+
+  async function undo(i: number) {
+    const t = latest.current[i];
+    if (!t || t.role !== 'agent' || !t.kept || keeping !== null) return;
+    setKeeping(i);
+    setError(null);
+    try {
+      const { leftAsIs } = await editorialApi.viewUndoKeep(universeId, t.kept.id);
+      setTurns(latest.current.map((x, j) => (j === i && x.role === 'agent' && x.kept ? { ...x, kept: { ...x.kept, undone: true, leftAsIs } } : x)));
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Nothing was undone.');
+    } finally {
+      setKeeping(null);
+    }
+  }
 
   const last = turns.at(-1);
   // Only a suggestion about the thing in view, and not one the author put away.
@@ -173,10 +215,16 @@ export default function ViewConversation({ universeId, about }: Props) {
                   {t.options.length > 0 && (
                     <ol className="uv-options">{t.options.map((o, n) => (
                       <li key={n} className="uv-option"><span className="uv-option__letter">{String.fromCharCode(65 + n)}</span>
-                        <span><span className="uv-option__label">{o.label}</span> {o.text}</span></li>
+                        <span><span className="uv-option__label">{o.label}</span> {o.text}</span>
+                        <button type="button" className="editorial-button editorial-button--secondary uv-option__go" disabled={waiting}
+                          aria-label={`Go with this: ${o.label}`} onClick={() => void send('', t.about, o)}>Go with this</button></li>
                     ))}</ol>
                   )}
                   {t.ask && <p className="uv-answer__ask">{t.ask}</p>}
+                  {t.changes && t.changes.length > 0 && (
+                    <ViewChanges universeId={universeId} changes={t.changes} kept={t.kept} busy={keeping === i}
+                      onKeep={(chosen) => void keep(i, chosen)} onUndo={() => void undo(i)} />
+                  )}
                 </div>
               )}
             </div>

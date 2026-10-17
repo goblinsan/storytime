@@ -5,10 +5,18 @@ import type { ViewAnswer, ViewRef } from './api';
  * kept in this app per universe so it is there when the author comes back.
  * Each exchange records what was in view when it was asked.
  */
+/** What became of an answer's changes: kept (with what undoes them), or undone. */
+export interface Kept { id: string; count: number; undone?: boolean; leftAsIs?: string[] }
+
 export type ViewTurn =
-  // `pending` while an answer is on its way; `failed` when none came back (kept, to ask again).
-  | { role: 'author'; text: string; about: ViewRef | null; pending?: boolean; failed?: boolean }
-  | ({ role: 'agent'; about: ViewRef | null } & ViewAnswer);
+  // `pending` while an answer is on its way; `failed` when none came back (kept, to ask again);
+  // `option` when the author chose one of an answer's options rather than writing.
+  | { role: 'author'; text: string; about: ViewRef | null; pending?: boolean; failed?: boolean; option?: { label: string; text: string } }
+  | ({ role: 'agent'; about: ViewRef | null; kept?: Kept } & ViewAnswer);
+
+/** What the author said, as the agent is told it: a chosen option, in full. */
+export const authorWords = (option: { label: string; text: string } | undefined, text: string) =>
+  (option ? `Go with the option "${option.label}": ${option.text}` : text);
 
 const KEPT = 100;
 const key = (universeId: string) => `contesora.view.thread.${universeId}`;
@@ -31,7 +39,10 @@ export function threadForAgent(turns: ViewTurn[]) {
   return turns.filter((t) => !(t.role === 'author' && (t.pending || t.failed))).map((t) => ({
     role: t.role,
     about: t.about?.name,
-    text: t.role === 'author' ? t.text : [t.written, t.new, t.options.length ? `Options: ${t.options.map((o) => o.label).join('; ')}` : '', t.ask].filter(Boolean).join('\n'),
+    text: t.role === 'author' ? authorWords(t.option, t.text) : [
+      t.written, t.new, t.options.length ? `Options: ${t.options.map((o) => o.label).join('; ')}` : '', t.ask,
+      t.changes?.length ? `Proposed ${t.changes.length} changes: ${t.kept ? (t.kept.undone ? 'kept, then undone' : 'kept') : 'not kept'}` : '',
+    ].filter(Boolean).join('\n'),
   }));
 }
 
