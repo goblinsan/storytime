@@ -111,6 +111,7 @@ export const TOOLS = {
   claude: {
     label: 'Claude Code',
     command: 'claude',
+    signIn: 'claude auth login',
     prompt: 'stdin',
     answer: 'stdout',
     levels: {
@@ -123,6 +124,7 @@ export const TOOLS = {
   codex: {
     label: 'Codex',
     command: 'codex',
+    signIn: 'codex login',
     prompt: 'stdin',
     answer: 'file',
     env: ['CODEX_HOME'],
@@ -225,16 +227,43 @@ export function withPictures(name, args, prompt, pictures = []) {
   return plain;
 }
 
+/** The events in Claude Code's structured output, one JSON object a line. */
+const eventsIn = (out) => String(out).split('\n').map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter((e) => e && typeof e === 'object');
+const assistantText = (events) => events.filter((e) => e.type === 'assistant')
+  .flatMap((e) => e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+
 /** The answer in Claude Code's structured output: its result, or its last words if it gave none. */
 export function readStructuredAnswer(out) {
-  const events = String(out).split('\n').map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+  const events = eventsIn(out);
   if (!events.length) return String(out);
   const result = events.filter((e) => e.type === 'result').at(-1);
   if (result?.is_error) throw new BoundaryError(`Claude Code stopped: ${String(result.result ?? result.subtype ?? 'no message').slice(0, 300)}`, 'exit');
   if (typeof result?.result === 'string') return result.result;
-  return events.filter((e) => e.type === 'assistant')
-    .flatMap((e) => e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+  return assistantText(events);
 }
+
+/**
+ * How the agents say they are not signed in, or that their sign-in has
+ * expired: Claude Code says it failed to authenticate, Codex that it was
+ * refused as unauthorized. Read only from an agent that has failed.
+ */
+export const SIGNED_OUT = /not logged in|not signed in|\/login|log in|sign in|failed to authenticate|authentication_failed|session expired|could not be refreshed|invalid api key|401 unauthorized|missing bearer/i;
+
+/**
+ * What an agent said as it failed, from both its outputs. Claude Code says why
+ * on its standard output and nothing on its errors, inside its structured
+ * output when it was given structured input.
+ */
+export function failureWords(out, err, structured = false) {
+  const events = structured ? eventsIn(out) : [];
+  const result = events.filter((e) => e.type === 'result').at(-1);
+  const said = !structured ? String(out) : typeof result?.result === 'string' ? result.result : assistantText(events);
+  return [String(err).trim().slice(-400), said.trim().slice(-400)].filter(Boolean).join('\n');
+}
+
+/** What to tell the author when their agent is not signed in. */
+const signInAgain = (tool) => `${tool.label} is not signed in, or its sign-in has expired. ${tool.signIn
+  ? `To sign in again, run "${tool.signIn}" in a terminal.` : 'Run it once in a terminal and sign in.'}`;
 
 /** The biggest request passed as an argument; macOS limits a command line to about a megabyte. */
 export const ARGUMENT_LIMIT = 200_000;
@@ -315,9 +344,10 @@ export async function runTool(name, chosen, prompt, {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        const said = code === 0 ? '' : failureWords(out, err, run.args.includes('stream-json'));
         if (code === 0) resolve(out);
-        else if (/not logged in|\/login|log in|sign in/i.test(`${out}${err}`)) reject(new BoundaryError(`${tool.label} is not signed in. Run it once in a terminal and sign in.`, 'signin'));
-        else reject(new BoundaryError(`${tool.label} stopped with code ${code}: ${err.trim().slice(-500) || 'no message'}`, 'exit'));
+        else if (SIGNED_OUT.test(said)) reject(new BoundaryError(signInAgain(tool), 'signin'));
+        else reject(new BoundaryError(`${tool.label} stopped with code ${code}: ${said || 'no message'}`, 'exit'));
       });
       child.stdin.on('error', () => {});
       child.stdin.end(tool.prompt === 'stdin' ? run.input : '');

@@ -22,6 +22,7 @@ import path from 'node:path';
 import { env } from './env.js';
 import { isDesk, isPublic, localAgentDefault } from './profile.js';
 import { deskAgentLabel as deskLabel } from './deskAgent.js';
+import { SIGNED_OUT, failureWords, withPictures } from '../runner/boundary.js';
 import { currentRoute } from './agentRoute.js';
 
 export const CANON_REQUEST = 'character_canon_request';
@@ -287,6 +288,8 @@ export const agentTimeoutMs = () => Number(env('AGENT_TIMEOUT_MS')) || 15 * 60_0
  */
 const agentName = (bin) => path.basename(bin ?? '');
 
+const NOT_SIGNED_IN = 'the agent is not signed in, or its sign-in has expired. Sign in again in a terminal: `claude auth login`, or `codex login` for Codex.';
+
 export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs(), pictures = [] } = {}) {
   // Work that belongs to someone's runner goes to that runner, with the same
   // prompt; the answer comes back here and is handled exactly as a local one.
@@ -315,8 +318,8 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
       if (code === 0) { resolve(out); return; }
       const said = `${out}${err}`.trim();
       // The commonest failure, and it exits 1 saying nothing on stderr.
-      if (/not logged in|\/login/i.test(said)) {
-        reject(new Error('the agent is not signed in. Run `claude` once in a terminal and sign in.'));
+      if (SIGNED_OUT.test(said)) {
+        reject(new Error(NOT_SIGNED_IN));
         return;
       }
       reject(new Error(`\`${command}\` exited ${code}${said ? `: ${said.slice(0, 300)}` : ' with no output'}`));
@@ -330,7 +333,6 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
  * withPictures), and removed afterwards.
  */
 async function runShowingPictures(prompt, { command, timeoutMs, pictures }) {
-  const { withPictures } = await import('../runner/boundary.js');
   const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const folder = await mkdtemp(path.join(tmpdir(), 'contesora-pictures-'));
@@ -355,7 +357,11 @@ async function runShowingPictures(prompt, { command, timeoutMs, pictures }) {
       child.on('error', (e) => { clearTimeout(timer); reject(new Error(`could not run \`${bin}\`: ${e.message}`)); });
       child.on('close', (code) => {
         clearTimeout(timer);
-        if (code !== 0) { reject(new Error(`\`${command}\` exited ${code}: ${`${out}${err}`.trim().slice(0, 300) || 'no output'}`)); return; }
+        if (code !== 0) {
+          const said = failureWords(out, err, run.args.includes('stream-json'));
+          reject(new Error(SIGNED_OUT.test(said) ? NOT_SIGNED_IN : `\`${command}\` exited ${code}: ${said.slice(0, 300) || 'no output'}`));
+          return;
+        }
         try { resolve(run.read(out)); } catch (error) { reject(error); }
       });
     });

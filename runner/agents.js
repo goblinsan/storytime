@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CLAUDE_LOCKED } from './boundary.js';
+import { CLAUDE_LOCKED, failureWords } from './boundary.js';
 
 export { CLAUDE_LOCKED };
 
@@ -43,7 +43,7 @@ export async function runLocked(bin, args, prompt, { timeoutMs = FIFTEEN_MINUTES
       child.on('close', (code) => {
         clearTimeout(timer);
         if (code === 0) resolve(out);
-        else reject(new Error(`${bin} exited with ${code}: ${err.trim().slice(-500) || 'no message'}`));
+        else reject(new Error(`${bin} exited with ${code}: ${failureWords(out, err) || 'no message'}`));
       });
       child.stdin.end(prompt);
     });

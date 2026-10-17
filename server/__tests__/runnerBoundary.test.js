@@ -24,6 +24,13 @@ process.stdin.on('data', (c) => { prompt += c; }).on('end', () => {
   const out = argv.includes('-o') ? (text) => fs.writeFileSync(argv[argv.indexOf('-o') + 1], text)
     : structured ? (text) => process.stdout.write(JSON.stringify({ type: 'system' }) + '\\n' + JSON.stringify({ type: 'result', is_error: false, result: text }) + '\\n')
       : (text) => process.stdout.write(text);
+  // Claude Code says why it failed on its standard output, and nothing on its errors.
+  const asked = structured ? JSON.parse(prompt).message.content.at(-1).text : prompt;
+  const fail = (text) => process.stdout.write(structured ? JSON.stringify({ type: 'system' }) + '\\n' + JSON.stringify({ type: 'result', is_error: true, result: text }) + '\\n' : text, () => process.exit(1));
+  if (asked.startsWith('EXPIRED')) return fail('Failed to authenticate: OAuth session expired and could not be refreshed');
+  if (asked.startsWith('OVERLOADED')) return fail('The model is overloaded. Try again later.');
+  // As Codex says it, refused for want of a sign-in.
+  if (asked.startsWith('UNAUTHORIZED')) return process.stderr.write('ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header', () => process.exit(1));
   if (prompt.startsWith('SLEEP')) return setTimeout(() => {}, 60_000);
   if (prompt.startsWith('FLOOD')) return process.stdout.write('x'.repeat(2_000_000));
   if (prompt.startsWith('FAIL')) { process.stderr.write('something broke'); process.exit(4); }
@@ -138,6 +145,17 @@ describe('running an agent', () => {
     await expect(runTool('claude', { path: claude }, 'FLOOD', { maxOutputBytes: 1000 })).rejects.toMatchObject({ code: 'too-long' });
     await expect(runTool('claude', { path: claude }, 'FAIL')).rejects.toThrow(/stopped with code 4: something broke/);
     await expect(runTool('claude', { path: claude }, 'SIGNIN')).rejects.toThrow(/not signed in/);
+  });
+
+  it('says why an agent failed when it says so only on its standard output, and how to sign in again', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    for (const pictures of [[], [{ bytes: png, mediaType: 'image/png' }]]) {
+      await expect(runTool('claude', { path: claude }, 'EXPIRED', { pictures }))
+        .rejects.toMatchObject({ code: 'signin', message: expect.stringContaining('sign-in has expired. To sign in again, run "claude auth login" in a terminal.') });
+      await expect(runTool('claude', { path: claude }, 'OVERLOADED', { pictures }))
+        .rejects.toThrow('Claude Code stopped with code 1: The model is overloaded. Try again later.');
+    }
+    await expect(runTool('codex', { path: codex }, 'UNAUTHORIZED')).rejects.toMatchObject({ code: 'signin', message: expect.stringContaining('run "codex login"') });
   });
 
   it('checks an agent answers at the reach chosen', async () => {
