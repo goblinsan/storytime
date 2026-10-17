@@ -37,31 +37,68 @@ function snippet(body, terms) {
 const CANON_KINDS = ['event', 'society', 'place', 'technology', 'creature', 'character'];
 
 /**
+ * How a name is found in what is written: as a whole word ("Bo" in "Bo's
+ * lamp", never in "boat"), and with its capital when it is one word, so that
+ * a name like Will is not found in "will". So a name of two or three letters
+ * can be looked for as safely as a long one. In Postgres, \m and \M are where
+ * a word starts and ends; `at` finds the same place in JavaScript.
+ */
+export function nameMatch(name) {
+  const text = String(name ?? '').trim();
+  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const oneWord = !/\s/.test(text);
+  const starts = /^[\p{L}\p{N}_]/u.test(text);
+  const ends = /[\p{L}\p{N}_]$/u.test(text);
+  const found = new RegExp(`${starts ? '(?<![\\p{L}\\p{N}_])' : ''}${escaped}${ends ? '(?![\\p{L}\\p{N}_])' : ''}`, oneWord ? 'u' : 'iu');
+  return {
+    op: oneWord ? '~' : '~*',
+    pattern: `${starts ? '\\m' : ''}${escaped}${ends ? '\\M' : ''}`,
+    at: (body) => found.exec(body)?.index ?? -1,
+  };
+}
+
+/**
  * The records in a universe that mention a name, each with the passage around
  * the mention: what an agent needs to know what else is said about something
  * (the event that mentions a place, the group that disputes who did it).
  */
 export async function recordsMentioning(universeId, phrase, { exclude = null, limit = 24, around = 220 } = {}) {
   const name = String(phrase ?? '').trim();
-  if (name.length < 3) return [];
+  if (name.length < 2) return [];
+  const match = nameMatch(name);
   const found = [];
   for (const kind of CANON_KINDS) {
     const spec = SPECS[kind];
     const columns = spec.fields.map(([column]) => column);
+    const body = `concat_ws(' ', ${columns.map((c) => `${c}::text`).join(', ')})`;
+    // The records that name it soonest first: "Lyra's older brother" is about her; a passing mention is not.
     const rows = await db.all(`
-      SELECT id, ${spec.name} AS name, concat_ws(' ', ${columns.map((c) => `${c}::text`).join(', ')}) AS body
+      SELECT id, ${spec.name} AS name, ${body} AS body
       FROM ${spec.table}
-      WHERE project_id = ? AND id <> ? AND (${columns.map((c) => `${c}::text ILIKE ?`).join(' OR ')})
+      WHERE project_id = ? AND id <> ? AND (${columns.map((c) => `${c}::text ${match.op} ?`).join(' OR ')})
+      ORDER BY ${match.op === '~' ? `strpos(${body}, ?)` : `strpos(lower(${body}), lower(?))`}, ${spec.name}
       LIMIT 8
-    `, universeId, exclude ?? '', ...columns.map(() => like(name)));
+    `, universeId, exclude ?? '', ...columns.map(() => match.pattern), name);
     for (const row of rows) {
       const text = String(row.body ?? '').replace(/\s+/g, ' ');
-      const at = text.toLowerCase().indexOf(name.toLowerCase());
+      const at = Math.max(0, match.at(text));
       const start = Math.max(0, at - Math.round(around / 3));
       found.push({ kind, id: row.id, name: row.name, excerpt: `${start > 0 ? '…' : ''}${clip(text.slice(start), around)}` });
     }
   }
-  return found.slice(0, limit);
+  return fairShare(found, limit);
+}
+
+/** At most `limit` of them, taking each kind in turn, so that no kind crowds out the rest. */
+export function fairShare(found, limit) {
+  const byKind = new Map();
+  for (const m of found) byKind.set(m.kind, [...(byKind.get(m.kind) ?? []), m]);
+  const lists = [...byKind.values()];
+  const out = [];
+  for (let i = 0; out.length < limit && lists.some((list) => i < list.length); i += 1) {
+    for (const list of lists) if (i < list.length && out.length < limit) out.push(list[i]);
+  }
+  return out;
 }
 
 export function deskLookupRouter() {

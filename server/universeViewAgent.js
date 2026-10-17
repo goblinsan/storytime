@@ -44,7 +44,7 @@ function inViewLines(item, picturesShown) {
   return lines;
 }
 
-export function buildViewPrompt({ universe, index, item, picturesShown = 0, subject = null, mentions = [], thread = [], message }) {
+export function buildViewPrompt({ universe, index, item, picturesShown = 0, subject = null, mentions = [], namesakes = [], short = null, thread = [], message }) {
   return [
     'You are the author\'s collaborator on a story universe. The author is looking at something in it and talking',
     'it over with you, one conversation that follows whatever they look at. Help them see their world, find what',
@@ -62,6 +62,9 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     'the world itself (what the thing could be, what could have happened), bold and specific, not advice about the',
     'record or the picture. When records disagree with',
     'each other about it, say so in "written": it may be a twist the author wants. Use the ids exactly as given.',
+    'You are shown the thing in view, the records found that mention it, and of everything else only names (and',
+    'characters\' roles). When you find nothing, say that nothing you were shown says so, and point to any record',
+    'whose name or role suggests it holds the answer, in "sources", rather than inventing a rival to it.',
     '',
     `THE UNIVERSE: ${universe.title}`,
     ...(said(universe.description) ? [`What it is: ${clip(universe.description, 800)}`] : []),
@@ -73,16 +76,22 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
       ...universe.guardrails.map((r) => `  - ${said(r)}`),
     ] : []),
     '',
-    'EVERYTHING RECORDED, by kind, name and [kind:id]:',
-    ...index.filter(({ rows }) => rows.length).map(({ kind, rows }) => `${kind}: ${rows.map((r) => `${clip(r.name, 70)} [${kind}:${r.id}]`).join('; ')}`),
+    'EVERYTHING RECORDED, by kind, name (a character\'s role) and [kind:id]:',
+    ...index.filter(({ rows }) => rows.length).map(({ kind, rows }) => `${kind}: ${rows.map((r) => `${clip(r.name, 70)}${said(r.detail) ? ` (${clip(r.detail, 60)})` : ''} [${kind}:${r.id}]`).join('; ')}`),
     '',
     ...inViewLines(item, picturesShown),
     ...(subject ? ['', `WHAT IS RECORDED ABOUT WHAT THE PICTURE SHOWS, the ${subject.word} ${subject.name}:`, ...subject.fields.map((f) => `${f.label}: ${f.value}`)] : []),
+    ...(namesakes.length ? [
+      '',
+      `OTHERS ALSO CALLED ${short}: ${namesakes.map((n) => `${clip(n.name, 70)}${said(n.role) ? ` (${clip(n.role, 60)})` : ''} [character:${n.id}]`).join('; ')}.`,
+      `A record that says only "${short}" may mean any of them: when one bears on the question, say which you think it means`,
+      'and why, or that the records do not settle it. That is a question of continuity the author will want to decide.',
+    ] : []),
     ...(mentions.length ? [
       '',
       'OTHER RECORDS THAT MENTION IT. Read them before answering: one may hold the detail that answers the question',
       '(something said in passing about it), or contradict another record, which is worth raising.',
-      ...mentions.map((m) => `  - the ${m.kind} "${m.name}" [${m.kind}:${m.id}]: ${m.excerpt}`),
+      ...mentions.map((m) => `  - the ${m.kind} "${m.name}" [${m.kind}:${m.id}]${m.appearsIn?.length ? ` (in ${m.appearsIn.join(', ')})` : ''}${m.maybe ? ` (says only "${m.maybe}")` : ''}: ${m.excerpt}`),
     ] : []),
     ...(thread.length ? [
       '',

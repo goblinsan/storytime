@@ -122,6 +122,49 @@ describe('a thing in view', () => {
 });
 
 describe('the conversation', () => {
+  it('finds the records that call a character by a short first name, with where those people turn up', async () => {
+    const post = async (p, body) => (await request(app).post(`/api/${p}`).send(body)).body;
+    const taruc = (await post('characters', { projectId: U, name: 'Taruc', role: 'Scrapyard Mechanic & Lyra\'s Brother', background: 'Lyra\'s older brother, thrown with her into the same wreck.' })).id;
+    await request(app).patch(`/api/derivatives/surface/${ids.ch2}`).send({ content: 'Taruc kept the relay running.' });
+    writeFileSync(reply, JSON.stringify({ written: 'Taruc is recorded as her older brother.', sources: [{ kind: 'character', id: taruc }], new: '', options: [], ask: '' }));
+    const { status, body } = await request(app).post(`/api/universe-view/${U}/converse`).send({
+      inView: { kind: 'character', id: ids.lyra }, thread: [], message: 'What happened to her older brother?',
+    });
+    expect(status).toBe(200);
+    expect(body.sources).toEqual([{ kind: 'character', id: taruc, name: 'Taruc' }]);
+    const got = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(got.prompt).toMatch(new RegExp(`Taruc \\(Scrapyard Mechanic & Lyra's Brother\\) \\[character:${taruc}\\]`));
+    expect(got.prompt).toMatch(new RegExp(`  - the character "Taruc" \\[character:${taruc}\\] \\(in The Lamp-Counter\\): .*Lyra's older brother`));
+    expect(got.prompt).toMatch(/When you find nothing, say that nothing you were shown says so/);
+  });
+
+  it('names the others who share a first name, and marks what says only that name', async () => {
+    const post = async (p, body) => (await request(app).post(`/api/${p}`).send(body)).body;
+    const sunder = (await post('characters', { projectId: U, name: 'Lyra Sunder', role: 'Mara\'s ward' })).id;
+    writeFileSync(reply, JSON.stringify({ written: 'The records do not say which Lyra.', sources: [], new: '', options: [], ask: '' }));
+    const { status } = await request(app).post(`/api/universe-view/${U}/converse`).send({
+      inView: { kind: 'character', id: ids.lyra }, thread: [], message: 'What happened to her older brother?',
+    });
+    expect(status).toBe(200);
+    const { prompt } = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(prompt).toMatch(new RegExp(`OTHERS ALSO CALLED Lyra: Lyra Sunder \\(Mara's ward\\) \\[character:${sunder}\\]\\.`));
+    expect(prompt).toMatch(/  - the character "Taruc" \[character:[\w-]+\] \(in The Lamp-Counter\) \(says only "Lyra"\): /);
+    expect(prompt.split('OTHER RECORDS THAT MENTION IT')[1]).not.toContain(`[character:${sunder}]`);
+  });
+
+  it('finds a name of two letters as a whole word with its capital, and never inside another word', async () => {
+    const post = async (p, body) => (await request(app).post(`/api/${p}`).send(body)).body;
+    const bo = (await post('characters', { projectId: U, name: 'Bo Larsen', role: 'Lamp-keeper' })).id;
+    const ivo = (await post('characters', { projectId: U, name: 'Ivo', role: 'Ferryman', background: 'Taught to row by Bo, who never once came aboard.' })).id;
+    const dock = (await post('locations', { projectId: U, name: 'Bolt Quay', description: 'Where the boat ties up; both tides reach it.' })).id;
+    writeFileSync(reply, JSON.stringify({ written: 'Ivo learned from Bo.', sources: [], new: '', options: [], ask: '' }));
+    const { status } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'character', id: bo }, thread: [], message: 'Who did Bo teach?' });
+    expect(status).toBe(200);
+    const mentions = JSON.parse(readFileSync(heard, 'utf8')).prompt.split('OTHER RECORDS THAT MENTION IT')[1] ?? '';
+    expect(mentions).toContain(`[character:${ivo}]`);
+    expect(mentions).not.toContain(`[place:${dock}]`);
+  });
+
   it('hands the agent the picture in view and the records with their ids, and keeps only real sources', async () => {
     writeFileSync(reply, JSON.stringify({
       written: 'Nexus Prime is "a cluster of asteroids."', sources: [{ kind: 'place', id: ids.cluster }, { kind: 'place', id: 'made-up' }],
@@ -139,7 +182,7 @@ describe('the conversation', () => {
     expect(got.argv.indexOf(got.image)).toBeLessThan(got.argv.length - 1);
     expect(got.prompt).toMatch(/IN VIEW: the picture "The lamp-sky"/);
     expect(got.prompt).toMatch(/The picture is attached/);
-    expect(got.prompt).toMatch(new RegExp(`Mara Sunder \\[character:${ids.mara}\\]`));
+    expect(got.prompt).toMatch(new RegExp(`Mara Sunder \\(Convoy navigator\\) \\[character:${ids.mara}\\]`));
     expect(got.prompt).toMatch(/Author \(about Nexus Prime\): Earlier\./);
     expect(got.prompt).toMatch(/WHAT IS RECORDED ABOUT WHAT THE PICTURE SHOWS, the place Nexus Prime:\nWhat it is: A cluster of asteroids\./);
     expect(got.prompt).toMatch(/OTHER RECORDS THAT MENTION IT\. Read them before answering/);
@@ -154,4 +197,11 @@ describe('the conversation', () => {
 it('picture files are gone after the run', () => {
   const got = JSON.parse(readFileSync(heard, 'utf8'));
   expect(existsSync(got.image.slice(8))).toBe(false);
+});
+
+it('shares the records that mention something fairly between kinds, so none crowds out the rest', async () => {
+  const { fairShare } = await import('../deskLookup.js');
+  const found = [...Array(8)].map((_, i) => ({ kind: 'event', id: `e${i}` })).concat([{ kind: 'character', id: 'c0' }, { kind: 'character', id: 'c1' }]);
+  expect(fairShare(found, 4).map((m) => m.id)).toEqual(['e0', 'c0', 'e1', 'c1']);
+  expect(fairShare(found, 24)).toHaveLength(10);
 });

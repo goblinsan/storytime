@@ -15,7 +15,7 @@ import { agentEnabled, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { buildViewPrompt, readViewAnswer } from '../universeViewAgent.js';
-import { recordsMentioning } from '../deskLookup.js';
+import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 
 const router = Router();
 
@@ -150,21 +150,20 @@ async function tiesOf(id) {
 
 /** The stories whose chapters mention a name: where something turns up, said plainly as "mentioned in". */
 async function mentionedIn(universeId, names) {
-  const wanted = names.filter((n) => n && n.length >= 3);
+  const wanted = names.filter((n) => n && n.length >= 2).map(nameMatch);
   if (!wanted.length) return [];
-  const patterns = wanted.map((n) => `%${n}%`);
   return db.all(`
     SELECT w.id, w.title, count(p.id)::int AS chapters
     FROM derivative_works w JOIN derivative_works p ON p.parent_id = w.id
-    WHERE w.project_id = ? AND (p.content ILIKE ANY(?::text[]) OR p.description ILIKE ANY(?::text[]))
-    GROUP BY w.id, w.title ORDER BY w.title`, universeId, patterns, patterns);
+    WHERE w.project_id = ? AND (${wanted.map(({ op }) => `p.content ${op} ? OR p.description ${op} ?`).join(' OR ')})
+    GROUP BY w.id, w.title ORDER BY w.title`, universeId, ...wanted.flatMap(({ pattern }) => [pattern, pattern]));
 }
 
-/** A character's first name, when no one else in the universe shares it: how prose usually calls them. */
+/** A character's first name, when no one else in the universe has it in their name: how prose usually calls them. */
 async function firstNameOf(universeId, name) {
   const first = String(name).replace(/^(Lord|Lady|Sir|Captain|Commander)\s+/i, '').split(/\s+/)[0];
-  if (!first || first.length < 4 || first === name) return null;
-  const shared = await db.get('SELECT count(*)::int AS n FROM characters WHERE project_id = ? AND name ILIKE ?', universeId, `${first}%`);
+  if (!first || first.length < 2 || first === name) return null;
+  const shared = await db.get('SELECT count(*)::int AS n FROM characters WHERE project_id = ? AND name ~ ?', universeId, nameMatch(first).pattern);
   return shared?.n === 1 ? first : null;
 }
 
@@ -276,7 +275,9 @@ export async function pictureBytes(url) {
 async function indexWithIds(universeId) {
   const out = [];
   for (const [kind, spec] of Object.entries(RECORDS)) {
-    const rows = await db.all(`SELECT id, ${spec.name} AS name FROM ${spec.table} WHERE project_id = ? ORDER BY ${spec.name} LIMIT 200`, universeId);
+    // A character's role often says who they are to someone ("Lyra's Brother").
+    const rows = await db.all(`SELECT id, ${spec.name} AS name${kind === 'character' ? ', role AS detail' : ''}
+      FROM ${spec.table} WHERE project_id = ? ORDER BY ${spec.name} LIMIT 200`, universeId);
     out.push({ kind, rows });
   }
   const stories = await storiesOf(universeId);
@@ -287,24 +288,34 @@ async function indexWithIds(universeId) {
 
 /**
  * The records that mention a name, also by the short name prose often uses
- * ("Oakhaven" for Oakhaven Prime) when no other record name starts with it.
+ * ("Oakhaven" for Oakhaven Prime, "Lyra" for Lyra of the Outer Rim); a fair
+ * share of each kind. A character's first name is looked for even when other
+ * characters have it too: what is found only by it is marked, and the others
+ * are named, so the agent can say which of them a record means.
  */
-async function mentionsOf(universeId, name, exclude) {
-  const found = await recordsMentioning(universeId, name, { exclude });
-  const first = String(name).replace(/^(The|Lord|Lady)\s+/i, '').split(/\s+/)[0];
-  if (first && first.length >= 5 && first !== name) {
+async function mentionsOf(universeId, name, exclude, kind) {
+  const found = await recordsMentioning(universeId, name, { exclude, limit: 48 });
+  const short = String(name).replace(kind === 'character' ? /^(Lord|Lady|Sir|Captain|Commander)\s+/i : /^(The|Lord|Lady)\s+/i, '').split(/\s+/)[0];
+  // A place's or group's first word is often an ordinary one ("Old", "Iron"); a character's first name is a name.
+  if (!short || short === name || short.length < (kind === 'character' ? 2 : 5)) return { mentions: fairShare(found, 24), namesakes: [] };
+  const word = nameMatch(short).pattern;
+  let namesakes = [];
+  if (kind === 'character') {
+    namesakes = await db.all('SELECT id, name, role FROM characters WHERE project_id = ? AND id <> ? AND name ~ ? ORDER BY name', universeId, exclude ?? '', word);
+  } else {
     const sharing = await db.get(`SELECT
-        (SELECT count(*) FROM characters WHERE project_id = ? AND name ILIKE ?) +
-        (SELECT count(*) FROM locations WHERE project_id = ? AND name ILIKE ?) +
-        (SELECT count(*) FROM factions WHERE project_id = ? AND name ILIKE ?) AS n`,
-    universeId, `%${first}%`, universeId, `%${first}%`, universeId, `%${first}%`);
-    if (Number(sharing?.n) <= 1) {
-      for (const m of await recordsMentioning(universeId, first, { exclude })) {
-        if (!found.some((f) => f.kind === m.kind && f.id === m.id)) found.push(m);
-      }
-    }
+        (SELECT count(*) FROM characters WHERE project_id = ? AND name ~ ?) +
+        (SELECT count(*) FROM locations WHERE project_id = ? AND name ~ ?) +
+        (SELECT count(*) FROM factions WHERE project_id = ? AND name ~ ?) AS n`,
+    universeId, word, universeId, word, universeId, word);
+    if (Number(sharing?.n) > 1) return { mentions: fairShare(found, 24), namesakes: [] };
   }
-  return found.slice(0, 24);
+  for (const m of await recordsMentioning(universeId, short, { exclude, limit: 48 })) {
+    if (found.some((f) => f.kind === m.kind && f.id === m.id)) continue;
+    if (m.kind === 'character' && namesakes.some((n) => n.id === m.id)) continue;
+    found.push(namesakes.length ? { ...m, maybe: short } : m);
+  }
+  return { mentions: fairShare(found, 24), namesakes, short };
 }
 
 router.post('/:id/converse', async (req, res) => {
@@ -327,7 +338,11 @@ router.post('/:id/converse', async (req, res) => {
   // records that mention it, so an answer can draw on more than the one record.
   const subject = item?.subject ? await describeRecord(item.subject.kind, item.subject.id) : null;
   const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story'].includes(item?.kind) ? null : item?.name);
-  const mentions = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id) : [];
+  const { mentions = [], namesakes = [], short = null } = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id, item?.subject?.kind ?? item?.kind) : {};
+  // Where the people who mention it turn up, so a tie to another work can be raised.
+  for (const m of mentions.filter((x) => x.kind === 'character').slice(0, 8)) {
+    m.appearsIn = (await mentionedIn(universe.id, [m.name, await firstNameOf(universe.id, m.name)])).map((w) => w.title);
+  }
   const prompt = buildViewPrompt({
     universe: { ...universe, guardrails: parseJson(universe.guardrails, []) },
     index,
@@ -335,6 +350,8 @@ router.post('/:id/converse', async (req, res) => {
     picturesShown: pictures.length,
     subject,
     mentions,
+    namesakes,
+    short,
     thread: Array.isArray(thread) ? thread.filter((t) => t && typeof t.text === 'string') : [],
     message,
   });
