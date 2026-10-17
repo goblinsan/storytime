@@ -344,15 +344,19 @@
 }
 
 .uview .uv-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-2); }
-.uview .uv-option { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: var(--editorial-space-2); align-items: start; padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); font-size: var(--editorial-font-size-sm); }
+.uview .uv-option { display: grid; grid-template-columns: auto 1.25rem minmax(0, 1fr) auto; gap: var(--editorial-space-2); align-items: start; padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); font-size: var(--editorial-font-size-sm); }
+.uview .uv-option__pick { width: var(--editorial-space-4); height: var(--editorial-space-4); min-height: 0; margin: var(--editorial-space-1) 0 0; accent-color: var(--editorial-accent-primary); }
+/* Several checked: put in the box, to trim and send as the author's own words. */
+.uview .uv-options__mix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-3); padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); }
+.uview .uv-options__picked { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-heading); }
 .uview .uv-option__go { white-space: nowrap; }
 .uview .uv-option--chosen .uv-option__label { color: var(--editorial-accent-on-selected); }
 .uview .uv-option__chosen { display: inline-flex; align-items: center; gap: var(--editorial-space-1); white-space: nowrap; font-size: var(--editorial-font-size-xs); font-weight: var(--editorial-weight-medium); color: var(--editorial-accent-on-selected); }
 
 @media (max-width: 600px) {
-  .uview .uv-option { grid-template-columns: 1.25rem minmax(0, 1fr); }
+  .uview .uv-option { grid-template-columns: auto 1.25rem minmax(0, 1fr); }
   .uview .uv-option__go,
-  .uview .uv-option__chosen { grid-column: 2; justify-self: start; }
+  .uview .uv-option__chosen { grid-column: 3; justify-self: start; }
 }
 .uview .uv-option__letter { color: var(--editorial-accent-on-selected); font-weight: var(--editorial-weight-medium); }
 .uview .uv-option__label { font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }

@@ -22,7 +22,8 @@ import ViewChanges from './ViewChanges';
  *
  * An answer's options can each be chosen with a button, which sends exactly
  * that option, so "go with A" never means the wrong A; the one chosen is
- * marked. An answer that would change the records lists each change to keep,
+ * marked. Or several can be checked and put in the box, labeled, as words the
+ * author edits (the first part of A, all of C and D) before sending. An answer that would change the records lists each change to keep,
  * all at once, with Undo; a field kept from one answer is marked as changed in
  * the others, which were written against what it said before.
  */
@@ -52,10 +53,17 @@ interface Props {
 }
 
 const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
+/** Options' letters as words: "A", "A and C", "A, C and D". */
+const listedLetters = (picked: number[]) => {
+  const letters = picked.map((n) => String.fromCharCode(65 + n));
+  return letters.length > 1 ? `${letters.slice(0, -1).join(', ')} and ${letters.at(-1)}` : letters[0] ?? '';
+};
 
 export default function ViewConversation({ universeId, about, onChanged, onThread }: Props) {
   const [turns, setTurnsState] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [draft, setDraft] = useState('');
+  const [mixing, setMixing] = useState<{ turn: number; picked: number[] } | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const [working, setWorking] = useState<Working | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
@@ -183,6 +191,25 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
     }
   }
 
+  /** Checks or unchecks one option of one answer, for mixing; another answer's start afresh. */
+  const pick = (turn: number, n: number) => setMixing((m) => {
+    const picked = m?.turn === turn ? m.picked : [];
+    const next = picked.includes(n) ? picked.filter((x) => x !== n) : [...picked, n].sort((a, b) => a - b);
+    return next.length ? { turn, picked: next } : null;
+  });
+
+  /** Puts the checked options in the box, labeled, as the author's own words to trim or add to. */
+  const putInBox = (turn: number) => {
+    const t = latest.current[turn];
+    if (!t || t.role !== 'agent' || mixing?.turn !== turn) return;
+    const lines = mixing.picked.map((n) => `${String.fromCharCode(65 + n)}. ${t.options[n].label}: ${t.options[n].text}`);
+    const text = `Go with these, as I have them here:\n\n${lines.join('\n\n')}`;
+    setDraft(text);
+    setMixing(null);
+    // After the box has the words: the keyboard there, at their end.
+    window.setTimeout(() => { box.current?.focus(); box.current?.setSelectionRange(text.length, text.length); }, 0);
+  };
+
   const last = turns.at(-1);
   // Only a suggestion about the thing in view, and not one the author put away.
   const suggestion = !working && !draft && last?.role === 'agent' && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
@@ -238,8 +265,12 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                   {t.options.length > 0 && (
                     <ol className="uv-options">{t.options.map((o, n) => {
                       const chosen = t.chosen?.includes(o.label);
+                      const letter = String.fromCharCode(65 + n);
                       return (
-                        <li key={n} className={chosen ? 'uv-option uv-option--chosen' : 'uv-option'}><span className="uv-option__letter">{String.fromCharCode(65 + n)}</span>
+                        <li key={n} className={chosen ? 'uv-option uv-option--chosen' : 'uv-option'}>
+                          <input type="checkbox" className="uv-option__pick" checked={mixing?.turn === i && mixing.picked.includes(n)}
+                            aria-label={`Check ${letter}, ${o.label}, to mix it with others`} onChange={() => pick(i, n)} />
+                          <span className="uv-option__letter">{letter}</span>
                           <span><span className="uv-option__label">{o.label}</span> {o.text}</span>
                           {chosen
                             ? <span className="uv-option__chosen"><FontAwesomeIcon icon={faCheck} aria-hidden="true" />Chosen</span>
@@ -250,6 +281,12 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                         </li>
                       );
                     })}</ol>
+                  )}
+                  {mixing?.turn === i && (
+                    <div className="uv-options__mix">
+                      <span className="uv-options__picked">{listedLetters(mixing.picked)} checked</span>
+                      <button type="button" className="editorial-button" onClick={() => putInBox(i)}>Put them in the box</button>
+                    </div>
                   )}
                   {t.ask && <p className="uv-answer__ask">{t.ask}</p>}
                   {t.changes && t.changes.length > 0 && (
@@ -282,6 +319,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
         {suggestion && <span id={hint} className="uv-hidden">Press Tab to use the suggested message.</span>}
         <div className="uv-composer__field">
           <textarea
+            ref={box}
             className={suggestion ? 'uv-composer__input uv-composer__input--hinted' : 'uv-composer__input'}
             rows={2}
             value={draft}
