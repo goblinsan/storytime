@@ -7,10 +7,21 @@
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
+  /* The view is the window: only its parts scroll, never the page. */
+  overflow: hidden;
   background: var(--editorial-canvas);
   color: var(--editorial-text-body);
   font-family: var(--editorial-font-body);
 }
+
+/* Each part that scrolls holds what is placed inside it, hidden words for a
+   screen reader included: otherwise those take the page as their frame and
+   stretch it past the window, into empty space. */
+.uview .uv-nav,
+.uview .uv-focus,
+.uview .uv-conversation,
+.uview .uv-thread,
+.uview .uv-composer { position: relative; }
 
 .uview .uv-hidden {
   position: absolute;
