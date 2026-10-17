@@ -170,6 +170,19 @@ agent can say which most needs refining next and why, when asked.
   themes (bands where each is in play). Undecided items are drawn as
   suggestions until the author keeps them.
 
+- **Options and keeping (2026-10-16):** options arrive in the conversation as
+  short lines labeled new; words always work (pick, change, merge, keep) and
+  buttons are shortcuts; a change or merge is shown back with the author's
+  change marked, and only what is missing is asked. A single change is kept
+  with one tap; when several would change, a list shows each and where it
+  lands, to untick or keep in one tap. A note links to what was kept, with
+  undo; the story's movement updates. Options not chosen stay in the
+  conversation.
+- **Open questions (2026-10-16):** what is not decided or not canon yet (a
+  possible twist, a continuity conflict, an unanswered fact) is kept in an
+  open-questions list for each story, which the collaborator brings back at
+  the moment it matters.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the
