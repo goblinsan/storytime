@@ -77,9 +77,9 @@ describe('one surface masthead', () => {
     'Account.tsx',
     // A published work, read by anyone: it has the reader's own bar.
     'PublicReader.tsx',
-    // Shaping a story: full viewport with its own bar (universe, story, focus)
-    // and its own rails, outside the shell like the board.
-    'Shape.tsx',
+    // The universe's new view: full viewport with its own bar, the universe as a
+    // tree and one conversation, outside the shell like the board.
+    'UniverseView.tsx',
   ]);
 
   it('titles the universe rather than itself', () => {

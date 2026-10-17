@@ -191,6 +191,51 @@ export function lockedEnv(toolPath, { home = homedir(), from = process.env, allo
   return env;
 }
 
+/**
+ * Pictures handed to an agent with its request, so it can see what the author
+ * is looking at. Codex attaches image files (--image=, one value each, so the
+ * trailing "-" stays the prompt). Claude Code takes them as image blocks in
+ * structured input and then answers in structured output, from which the
+ * answer is read. Each picture is { path, bytes, mediaType }.
+ */
+export function withPictures(name, args, prompt, pictures = []) {
+  const plain = { args, input: prompt, read: (out) => out };
+  if (!pictures.length) return plain;
+  if (name === 'codex') {
+    const images = pictures.map((p) => `--image=${p.path}`);
+    const at = args.lastIndexOf('-');
+    return { ...plain, args: at >= 0 ? [...args.slice(0, at), ...images, ...args.slice(at)] : [...args, ...images] };
+  }
+  if (name === 'claude') {
+    const kept = [];
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === '--output-format' || args[i] === '--input-format') { i += 1; continue; }
+      if (args[i] !== '--verbose') kept.push(args[i]);
+    }
+    const content = [
+      ...pictures.map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.bytes.toString('base64') } })),
+      { type: 'text', text: prompt },
+    ];
+    return {
+      args: [...kept, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+      input: `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`,
+      read: readStructuredAnswer,
+    };
+  }
+  return plain;
+}
+
+/** The answer in Claude Code's structured output: its result, or its last words if it gave none. */
+export function readStructuredAnswer(out) {
+  const events = String(out).split('\n').map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+  if (!events.length) return String(out);
+  const result = events.filter((e) => e.type === 'result').at(-1);
+  if (result?.is_error) throw new BoundaryError(`Claude Code stopped: ${String(result.result ?? result.subtype ?? 'no message').slice(0, 300)}`, 'exit');
+  if (typeof result?.result === 'string') return result.result;
+  return events.filter((e) => e.type === 'assistant')
+    .flatMap((e) => e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+}
+
 /** The biggest request passed as an argument; macOS limits a command line to about a megabyte. */
 export const ARGUMENT_LIMIT = 200_000;
 const FIFTEEN_MINUTES = 15 * 60_000;
@@ -203,6 +248,7 @@ const ONE_MEGABYTE = 1024 * 1024;
  */
 export async function runTool(name, chosen, prompt, {
   reach = 'answer', model, lookup = null, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
+  pictures = [],
 } = {}) {
   const tool = TOOLS[name];
   if (!tool) throw new BoundaryError(`No agent called "${name}".`, 'unknown');
@@ -235,8 +281,16 @@ export async function runTool(name, chosen, prompt, {
       await writeFile(claudeFile, JSON.stringify({ mcpServers: { [LOOKUP_SERVER]: { type: 'stdio', command: lookup.command, args, env: lookup.env ?? {} } } }), { mode: 0o600 });
       mcp = { command: lookup.command, script: lookup.script, tokenFile, claudeFile, env: lookup.env ?? {} };
     }
+    // What the author is looking at, copied into the tool's own folder.
+    const shown = [];
+    for (const [i, picture] of pictures.entries()) {
+      const file = path.join(scratch, `picture-${i + 1}.${/png/.test(picture.mediaType) ? 'png' : /webp/.test(picture.mediaType) ? 'webp' : 'jpg'}`);
+      await writeFile(file, picture.bytes);
+      shown.push({ ...picture, path: file });
+    }
+    const run = withPictures(name, argsFor({ scratch, answerFile, model, prompt, mcp }), prompt, shown);
     const stdout = await new Promise((resolve, reject) => {
-      const child = spawnImpl(chosen.path, argsFor({ scratch, answerFile, model, prompt, mcp }), {
+      const child = spawnImpl(chosen.path, run.args, {
         cwd: scratch, env: lockedEnv(chosen.path, { from, allow: tool.env ?? [] }), shell: false, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let out = '';
@@ -266,9 +320,9 @@ export async function runTool(name, chosen, prompt, {
         else reject(new BoundaryError(`${tool.label} stopped with code ${code}: ${err.trim().slice(-500) || 'no message'}`, 'exit'));
       });
       child.stdin.on('error', () => {});
-      child.stdin.end(tool.prompt === 'stdin' ? prompt : '');
+      child.stdin.end(tool.prompt === 'stdin' ? run.input : '');
     });
-    const answer = tool.answer === 'file' ? await readFile(answerFile, 'utf8').catch(() => '') : stdout;
+    const answer = tool.answer === 'file' ? await readFile(answerFile, 'utf8').catch(() => '') : run.read(stdout);
     if (Buffer.byteLength(answer) > maxOutputBytes) throw new BoundaryError(`${tool.label} wrote more than an answer may be.`, 'too-long');
     if (!answer.trim()) throw new BoundaryError(`${tool.label} answered with nothing.`, 'empty');
     return answer.trim();

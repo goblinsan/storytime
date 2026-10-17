@@ -28,7 +28,7 @@ import Media from './pages/Media';
 import UniverseSettings from './pages/UniverseSettings';
 import Reader from './pages/Reader';
 import Print from './pages/Print';
-import Shape from './pages/Shape';
+import UniverseView from './pages/UniverseView';
 import Board from './pages/Board';
 import Account from './pages/Account';
 import PublicReader from './pages/PublicReader';
@@ -76,15 +76,15 @@ export default function EditorialApp() {
         element={<SurfaceBoundary key={location.pathname}><Board /></SurfaceBoundary>}
       />
 
-      {/* Shaping a story with the agent: its own frame (the bar, the universe
-          rail, the story navigator), so it sits outside the shell. A trial. */}
+      {/* The universe's new view: its own frame (the universe as a tree, what is
+          in view, one conversation), so it sits outside the shell. */}
       <Route
-        path="universes/:id/shape"
-        element={<SurfaceBoundary key={location.pathname}><Shape /></SurfaceBoundary>}
+        path="universes/:id/view"
+        element={<SurfaceBoundary key={location.pathname}><UniverseView /></SurfaceBoundary>}
       />
       <Route
-        path="universes/:id/shape/:storyId"
-        element={<SurfaceBoundary key={location.pathname}><Shape /></SurfaceBoundary>}
+        path="universes/:id/view/:kind/:itemId"
+        element={<SurfaceBoundary><UniverseView /></SurfaceBoundary>}
       />
 
       <Route element={<SurfaceBoundary key={location.pathname}><EditorialShell /></SurfaceBoundary>}>

@@ -19,7 +19,11 @@ let prompt = '';
 process.stdin.on('data', (c) => { prompt += c; }).on('end', () => {
   const argv = process.argv.slice(2);
   const report = JSON.stringify({ argv, env: process.env, cwd: process.cwd(), files: fs.readdirSync('.'), prompt });
-  const out = argv.includes('-o') ? (text) => fs.writeFileSync(argv[argv.indexOf('-o') + 1], text) : (text) => process.stdout.write(text);
+  // Structured output, as Claude Code gives it when handed structured input.
+  const structured = argv.includes('--input-format');
+  const out = argv.includes('-o') ? (text) => fs.writeFileSync(argv[argv.indexOf('-o') + 1], text)
+    : structured ? (text) => process.stdout.write(JSON.stringify({ type: 'system' }) + '\\n' + JSON.stringify({ type: 'result', is_error: false, result: text }) + '\\n')
+      : (text) => process.stdout.write(text);
   if (prompt.startsWith('SLEEP')) return setTimeout(() => {}, 60_000);
   if (prompt.startsWith('FLOOD')) return process.stdout.write('x'.repeat(2_000_000));
   if (prompt.startsWith('FAIL')) { process.stderr.write('something broke'); process.exit(4); }
@@ -140,6 +144,27 @@ describe('running an agent', () => {
     await expect(check('claude', { path: claude }, { reach: 'lookup' })).resolves.toMatchObject({ ok: true });
     const silent = await makeTool('silent', `#!${process.execPath}\nprocess.stdin.resume().on('end', () => process.stdout.write('hmm'));`);
     await expect(check('claude', { path: silent })).resolves.toMatchObject({ ok: false, reason: expect.stringMatching(/instead of "ready"/) });
+  });
+
+  it('shows Codex a picture as a file in its folder, attached before the prompt', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const seen = await report('What is this?', 'codex', { pictures: [{ bytes: png, mediaType: 'image/png' }] });
+    expect(seen.files).toContain('picture-1.png');
+    const at = seen.argv.indexOf(`--image=${path.join(seen.cwd, 'picture-1.png')}`);
+    expect(at).toBeGreaterThan(-1);
+    expect(seen.argv.at(-1)).toBe('-');
+    expect(at).toBeLessThan(seen.argv.length - 1);
+    expect(seen.prompt).toBe('What is this?');
+  });
+
+  it('shows Claude Code a picture as an image in structured input, and reads its structured answer', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const seen = await report('What is this?', 'claude', { pictures: [{ bytes: png, mediaType: 'image/png' }] });
+    expect(seen.argv).toEqual(expect.arrayContaining(['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']));
+    expect(seen.argv).not.toContain('text');
+    const sent = JSON.parse(seen.prompt);
+    expect(sent.message.content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } });
+    expect(sent.message.content.at(-1)).toEqual({ type: 'text', text: 'What is this?' });
   });
 
   it('hands the universe\'s tools to an agent that may look things up, and never to one that may only answer', async () => {

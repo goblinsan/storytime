@@ -2582,66 +2582,26 @@ export const editorialApi = {
     );
   },
 
-  /** Shape (docs/story-shaping-intent.md): where the author is in a universe. */
-  async getShapeUniverse(universeId: string, signal?: AbortSignal): Promise<ShapeUniverse> {
-    return request<ShapeUniverse>('GET', `/shape/universe/${encodeURIComponent(universeId)}`, { signal });
+  /** The universe's new view (docs/story-shaping-plan.md): the tree the left navigation shows. */
+  async getUniverseTree(universeId: string, signal?: AbortSignal): Promise<UniverseTree> {
+    return request<UniverseTree>('GET', `/universe-view/${encodeURIComponent(universeId)}/tree`, { signal });
   },
 
-  /** One story's shape, read from any of its tellings. */
-  async getShapeStory(workId: string, signal?: AbortSignal): Promise<ShapeStory> {
-    return request<ShapeStory>('GET', `/shape/story/${encodeURIComponent(workId)}`, { signal });
+  /** One thing in view, as it is recorded. */
+  async getViewItem(universeId: string, kind: string, itemId: string, signal?: AbortSignal): Promise<ViewItem> {
+    return request<ViewItem>('GET', `/universe-view/${encodeURIComponent(universeId)}/item/${encodeURIComponent(kind)}/${encodeURIComponent(itemId)}`, { signal });
   },
 
-  /** Talk about a story, or the part of it in focus. */
-  async shapeConverse(
-    body: { storyId: string; focus: ShapeFocus; thread: Array<{ role: 'author' | 'agent'; text: string }>; message: string },
+  /** Talk about what is in view; pictures in view are shown to the agent. */
+  async viewConverse(
+    universeId: string,
+    body: { inView: { kind: string; id: string } | null; thread: Array<{ role: 'author' | 'agent'; text: string; about?: string }>; message: string },
     signal?: AbortSignal,
-  ): Promise<ShapeAnswer> {
-    return request<ShapeAnswer>('POST', '/shape/converse', { signal, body, details: true });
-  },
-
-  /** Save an option where it belongs; undoable. */
-  async shapeTake(
-    body: { storyId: string; for: ShapeOptionKind; targetId?: string | null; text: string; label?: string },
-    signal?: AbortSignal,
-  ): Promise<{ story: ShapeStory; took: string }> {
-    return request<{ story: ShapeStory; took: string }>('POST', '/shape/take', { signal, body, details: true });
-  },
-
-  async shapeUndo(storyId: string, signal?: AbortSignal): Promise<{ story: ShapeStory; undid: string }> {
-    return request<{ story: ShapeStory; undid: string }>('POST', '/shape/undo', { signal, body: { storyId }, details: true });
+  ): Promise<ViewAnswer> {
+    return request<ViewAnswer>('POST', `/universe-view/${encodeURIComponent(universeId)}/converse`, { signal, body, details: true });
   },
 };
 
-export type ShapeOptionKind = 'seed' | 'premise' | 'themes' | 'arc' | 'act' | 'chapter-summary' | 'chapter-prose' | 'none';
-export type ShapeFocus =
-  | { kind: 'story' | 'seed' | 'premise' | 'themes' | 'outline' }
-  | { kind: 'arc' | 'act' | 'chapter'; id: string };
-export interface ShapeOption { label: string; gist: string; text: string }
-export interface ShapeOptionSet { title: string; for: ShapeOptionKind; targetId: string | null; items: ShapeOption[] }
-export interface ShapeAnswer { reply: string; options: ShapeOptionSet | null }
-export interface ShapeAct { id: string; actNumber: number; title: string; summary: string; beats: string[] }
-export interface ShapeArc { id: string; title: string; description: string; throughline: string; acts: ShapeAct[] }
-export interface ShapeChapter {
-  id: string; partNumber: number; title: string; description: string; actId: string | null;
-  actLabel: string | null; proseLength: number; opening: string;
-}
-export interface ShapeStory {
-  id: string; projectId: string; title: string; type: string; description: string;
-  shape: { seed: string; premise: string; themes: string[] };
-  canUndo: boolean;
-  arcs: ShapeArc[];
-  outline: ShapeChapter[];
-  tellings: Array<{ id: string; title: string; type: string }>;
-  maps: Array<{ id: string; title: string | null; url: string }>;
-}
-export interface ShapeUniverse {
-  universe: { id: string; title: string };
-  universes: Array<{ id: string; title: string }>;
-  stories: Array<{ id: string; title: string; type: string; tellings: Array<{ id: string; title: string; type: string }> }>;
-  ideas: Array<{ id: string; title: string }>;
-  dimensions: Record<'characters' | 'places' | 'timeline' | 'societies' | 'creatures' | 'technologies' | 'maps' | 'pictures', number>;
-}
 
 const SEARCHABLE_GROUPS: Partial<Record<keyof EncyclopediaCatalog, EditorialEntityType>> = {
   characters: 'character',
@@ -2654,3 +2614,50 @@ const SEARCHABLE_GROUPS: Partial<Record<keyof EncyclopediaCatalog, EditorialEnti
 };
 
 export default editorialApi;
+
+export interface TreeNode { id: string; name: string; detail?: string | null; children?: TreeNode[] }
+export interface TreeGroup { kind: string; label: string; count: number; items: TreeNode[] }
+export interface TreeStory {
+  id: string; title: string; type: string;
+  chapters: Array<{ id: string; title: string; number: number | null }>;
+  tellings: Array<{ id: string; title: string; type: string }>;
+}
+export interface UniverseTree {
+  universe: { id: string; title: string };
+  universes: Array<{ id: string; title: string }>;
+  stories: TreeStory[];
+  groups: TreeGroup[];
+}
+export interface ViewRef { kind: string; id: string; name: string }
+export interface ViewPicture { id: string; url: string; title: string; caption?: string | null; width?: number | null; height?: number | null }
+export interface ViewItem {
+  kind: string; id: string; name: string; detail?: string | null;
+  written?: Array<{ label: string; value: string }>;
+  pictures?: ViewPicture[];
+  ties?: Array<{ type: string; outward: boolean; notes: string; other: ViewRef }>;
+  mentionedIn?: Array<{ id: string; title: string; chapters: number }>;
+  parent?: { id: string; name: string } | null;
+  inside?: Array<{ id: string; name: string; detail?: string | null }>;
+  events?: Array<{ id: string; name: string; detail?: string | null }>;
+  place?: { id: string; name: string } | null;
+  picture?: { url: string; width?: number | null; height?: number | null };
+  caption?: string;
+  subject?: ViewRef | null;
+  seed?: string; premise?: string; decisions?: string[];
+  openQuestions?: Array<{ text: string; raised?: string }>;
+  startedFrom?: Array<{ kind: string; id: string; name: string }>;
+  chapters?: Array<{ id: string; number: number | null; title: string; description: string; proseLength: number }>;
+  tellings?: Array<{ id: string; title: string; type: string }>;
+  summary?: string; prose?: string;
+  story?: { id: string; name: string };
+  act?: string | null;
+  previous?: { id: string; title: string } | null;
+  next?: { id: string; title: string } | null;
+}
+export interface ViewAnswer {
+  written: string;
+  sources: ViewRef[];
+  new: string;
+  options: Array<{ label: string; text: string }>;
+  ask: string;
+}

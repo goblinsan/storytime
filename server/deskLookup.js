@@ -33,6 +33,37 @@ function snippet(body, terms) {
   return `${start > 0 ? '…' : ''}${clip(text.slice(start), 200)}`;
 }
 
+/** The kinds of record that hold canon, as against stories and arcs: what happened and who did it first. */
+const CANON_KINDS = ['event', 'society', 'place', 'technology', 'creature', 'character'];
+
+/**
+ * The records in a universe that mention a name, each with the passage around
+ * the mention: what an agent needs to know what else is said about something
+ * (the event that mentions a place, the group that disputes who did it).
+ */
+export async function recordsMentioning(universeId, phrase, { exclude = null, limit = 24, around = 220 } = {}) {
+  const name = String(phrase ?? '').trim();
+  if (name.length < 3) return [];
+  const found = [];
+  for (const kind of CANON_KINDS) {
+    const spec = SPECS[kind];
+    const columns = spec.fields.map(([column]) => column);
+    const rows = await db.all(`
+      SELECT id, ${spec.name} AS name, concat_ws(' ', ${columns.map((c) => `${c}::text`).join(', ')}) AS body
+      FROM ${spec.table}
+      WHERE project_id = ? AND id <> ? AND (${columns.map((c) => `${c}::text ILIKE ?`).join(' OR ')})
+      LIMIT 8
+    `, universeId, exclude ?? '', ...columns.map(() => like(name)));
+    for (const row of rows) {
+      const text = String(row.body ?? '').replace(/\s+/g, ' ');
+      const at = text.toLowerCase().indexOf(name.toLowerCase());
+      const start = Math.max(0, at - Math.round(around / 3));
+      found.push({ kind, id: row.id, name: row.name, excerpt: `${start > 0 ? '…' : ''}${clip(text.slice(start), around)}` });
+    }
+  }
+  return found.slice(0, limit);
+}
+
 export function deskLookupRouter() {
   const router = Router();
 

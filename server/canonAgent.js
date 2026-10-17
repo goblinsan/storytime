@@ -281,14 +281,21 @@ export function agentArgs(command = agentCommand()) {
  */
 export const agentTimeoutMs = () => Number(env('AGENT_TIMEOUT_MS')) || 15 * 60_000;
 
-export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs() } = {}) {
+/**
+ * The agent's name, from its command, for the things only some agents can be
+ * given (pictures).
+ */
+const agentName = (bin) => path.basename(bin ?? '');
+
+export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs(), pictures = [] } = {}) {
   // Work that belongs to someone's runner goes to that runner, with the same
   // prompt; the answer comes back here and is handled exactly as a local one.
   const route = currentRoute();
   // Loaded on demand: the runner needs the database, and this module is used without one.
   if (route?.remote) return import('./runner.js').then(({ remoteAgent }) => remoteAgent(prompt, route));
   // In Contesora Desk the agent is the one the author chose, at the reach they chose (server/deskAgent.js).
-  if (isDesk()) return import('./deskAgent.js').then(({ runDeskAgent }) => runDeskAgent(prompt, { timeoutMs }));
+  if (isDesk()) return import('./deskAgent.js').then(({ runDeskAgent }) => runDeskAgent(prompt, { timeoutMs, pictures }));
+  if (pictures.length) return runShowingPictures(prompt, { command, timeoutMs, pictures });
   return new Promise((resolve, reject) => {
     const [bin, args] = agentArgs(command);
     const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -315,6 +322,46 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
       reject(new Error(`\`${command}\` exited ${code}${said ? `: ${said.slice(0, 300)}` : ' with no output'}`));
     });
   });
+}
+
+/**
+ * The workstation's agent, shown pictures: written to a folder of their own for
+ * the run, handed over as the agent takes them (runner/boundary.js
+ * withPictures), and removed afterwards.
+ */
+async function runShowingPictures(prompt, { command, timeoutMs, pictures }) {
+  const { withPictures } = await import('../runner/boundary.js');
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const folder = await mkdtemp(path.join(tmpdir(), 'contesora-pictures-'));
+  try {
+    const shown = [];
+    for (const [i, picture] of pictures.entries()) {
+      const file = path.join(folder, `picture-${i + 1}.${/png/.test(picture.mediaType) ? 'png' : /webp/.test(picture.mediaType) ? 'webp' : 'jpg'}`);
+      await writeFile(file, picture.bytes);
+      shown.push({ ...picture, path: file });
+    }
+    const [bin, args] = agentArgs(command);
+    const run = withPictures(agentName(bin), args, prompt, shown);
+    return await new Promise((resolve, reject) => {
+      const child = spawn(bin, run.args, { stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`\`${command}\` timed out after ${Math.round(timeoutMs / 1000)}s`)); }, timeoutMs);
+      child.stdin.on('error', () => { /* the child may exit before reading */ });
+      child.stdin.end(run.input);
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('error', (e) => { clearTimeout(timer); reject(new Error(`could not run \`${bin}\`: ${e.message}`)); });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code !== 0) { reject(new Error(`\`${command}\` exited ${code}: ${`${out}${err}`.trim().slice(0, 300) || 'no output'}`)); return; }
+        try { resolve(run.read(out)); } catch (error) { reject(error); }
+      });
+    });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 }
 
 /** On unless it is turned off, so the button works without a second process. */

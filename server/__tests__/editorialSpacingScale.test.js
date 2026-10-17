@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const SHEETS = ['tokens.css', 'workspace.css', 'reader.css', 'shape.css'];
+const SHEETS = ['tokens.css', 'workspace.css', 'reader.css', 'universe-view.css'];
 
 const read = (name) =>
   readFileSync(fileURLToPath(new URL(`../../src/editorial/styles/${name}`, import.meta.url)), 'utf8');

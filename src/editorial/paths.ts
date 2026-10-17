@@ -46,7 +46,7 @@ export type UniverseSection =
   | 'technologies'
   | 'works'
   | 'media'
-  | 'shape'
+  | 'view'
   | 'settings';
 
 const join = (...segments: string[]): string => {
@@ -91,6 +91,12 @@ export const universePath = (universeId: string): string =>
 
 export const universeSectionPath = (universeId: string, section: UniverseSection): string =>
   join(universePath(universeId), section);
+
+/** The universe's new view, with something in view or nothing (docs/story-shaping-plan.md). */
+export const viewPath = (universeId: string, kind?: string, itemId?: string): string =>
+  kind && itemId
+    ? join(universePath(universeId), 'view', encodeURIComponent(kind), encodeURIComponent(itemId))
+    : join(universePath(universeId), 'view');
 
 export const readerPath = (universeId: string, workId: string): string =>
   join(universePath(universeId), 'read', encodeURIComponent(workId));
