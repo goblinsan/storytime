@@ -1,21 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EditorialApiError, editorialApi, type ViewRef } from '../api';
-import InView from '../components/InView';
+import FocusPanel from '../components/FocusPanel';
 import UniverseTree from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { universePath, viewPath } from '../paths';
 import { themeStyle } from '../themes';
 import { useAsync } from '../useAsync';
-import { lastInView, rememberInView } from '../viewThread';
+import { lastInView, readViewThread, rememberInView, type ViewTurn } from '../viewThread';
 import '../styles/universe-view.css';
 
 /**
- * The universe's new view (docs/story-shaping-plan.md, step 1): the universe
- * as a tree on the left, whatever is chosen in view, and the one conversation
- * that follows it. What is in view is in the address, so the browser's Back
- * steps back through it, and opening the view lands on what was in view last.
+ * The universe's new view (docs/story-shaping-plan.md): the universe as a tree
+ * on the left, the one conversation in the middle, and whatever is in view in a
+ * panel beside it (components/FocusPanel.tsx), as its record or arranged
+ * around the latest answer about it. What is in view is in the address, so the
+ * browser's Back steps back through it, and opening the view lands on what was
+ * in view last.
  */
 
 const appearanceNow = (): 'light' | 'dark' => {
@@ -35,6 +37,7 @@ export default function UniverseView() {
     (signal) => (kind && itemId ? editorialApi.getViewItem(universeId, kind, itemId, signal) : Promise.resolve(null)),
     [universeId, kind, itemId],
   );
+  const [thread, setThread] = useState<ViewTurn[]>(() => readViewThread(universeId));
 
   // Land where the author left off.
   useEffect(() => {
@@ -70,28 +73,23 @@ export default function UniverseView() {
       <div className="uv-body">
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
         <main className="uv-main">
-          {kind && itemId && item.error && (
-            <ErrorState
-              title="That could not be opened"
-              error={item.error instanceof EditorialApiError && item.error.status === 404
-                ? new Error('It is not in this universe any more: it may have been renamed or removed. Choose something else on the left.')
-                : item.error}
-              onRetry={item.retry}
-            />
-          )}
-          {kind && itemId && !item.data && !item.error && <LoadingState label="Opening it" />}
-          {item.data && <InView key={`${item.data.kind}:${item.data.id}`} item={item.data} universeId={universeId} />}
-          {!kind && (
-            <section className="uv-inview" aria-label={tree.data.universe.title}>
-              <header className="uv-inview__head"><div>
-                <span className="uv-kind">Universe</span>
-                <h1 className="uv-inview__title">{tree.data.universe.title}</h1>
-              </div></header>
-              <p className="uv-muted">Choose anything on the left to put it in view, or ask about the universe below.</p>
-            </section>
-          )}
-          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} />
+          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} />
         </main>
+        {kind && itemId && !item.data ? (
+          <aside className="uv-focus" aria-label="In view">
+            {item.error ? (
+              <ErrorState
+                title="That could not be opened"
+                error={item.error instanceof EditorialApiError && item.error.status === 404
+                  ? new Error('It is not in this universe any more: it may have been renamed or removed. Choose something else on the left.')
+                  : item.error}
+                onRetry={item.retry}
+              />
+            ) : <LoadingState label="Opening it" />}
+          </aside>
+        ) : (
+          <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread} />
+        )}
       </div>
     </div>
   );

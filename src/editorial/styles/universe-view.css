@@ -1,6 +1,6 @@
 /* The universe's new view (docs/story-shaping-plan.md): a bar, the universe as
-   a tree on the left, and in the middle whatever is in view above the one
-   conversation that follows it. Full viewport, outside the shell. */
+   a tree on the left, the one conversation in the middle, and whatever is in
+   view in a panel on the right. Full viewport, outside the shell. */
 
 .editorial-app.uview {
   display: flex;
@@ -50,7 +50,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) minmax(20rem, 26rem);
 }
 
 /* The tree. */
@@ -184,29 +184,59 @@
 .uview .uv-group { flex: 1; color: var(--editorial-text-heading); }
 .uview .uv-count { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; padding-right: var(--editorial-space-2); }
 
-/* The middle: what is in view, then the conversation. */
+/* The middle: the conversation, with all the height. */
 .uview .uv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
-.uview .uv-inview {
-  flex: none;
-  max-height: 52%;
+/* The right: what is in view, as its record or arranged around the latest
+   answer; it scrolls on its own, beside the conversation. */
+.uview .uv-focus {
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--editorial-space-4) var(--editorial-space-6);
-  border-bottom: 1px solid var(--editorial-border-subtle);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--editorial-border-subtle);
   background: var(--editorial-surface);
 }
 
-.uview .uv-inview--folded { max-height: none; }
-.uview .uv-inview__head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--editorial-space-4); }
+.uview .uv-focus__head { display: flex; align-items: center; gap: var(--editorial-space-3); padding: var(--editorial-space-4) var(--editorial-space-5) var(--editorial-space-3); }
+.uview .uv-focus__who { display: flex; flex-direction: column; gap: var(--editorial-space-1); min-width: 0; }
+/* The picture whole, at its own shape, small. */
+.uview .uv-focus__thumb { flex: none; width: var(--editorial-space-12); height: auto; border-radius: var(--editorial-radius-md); }
 .uview .uv-kind { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 
-.uview .uv-inview__title {
-  margin: var(--editorial-space-1) 0 var(--editorial-space-3);
+.uview .uv-focus__title {
+  margin: 0;
   font-family: var(--editorial-font-heading);
-  font-size: var(--editorial-font-size-2xl);
+  font-size: var(--editorial-font-size-xl);
   font-weight: var(--editorial-weight-normal);
+  line-height: var(--editorial-line-height-tight);
   color: var(--editorial-text-heading);
+  text-wrap: balance;
 }
+
+.uview .uv-focus__switch { display: flex; gap: var(--editorial-space-4); padding: 0 var(--editorial-space-5); border-bottom: 1px solid var(--editorial-border-hairline); }
+.uview .uv-focus__fresh { display: inline-block; width: var(--editorial-space-2); height: var(--editorial-space-2); margin-left: var(--editorial-space-1); border-radius: 50%; background: var(--editorial-accent-primary); vertical-align: middle; }
+.uview .uv-focus__hint { margin: 0; padding: 0 var(--editorial-space-5) var(--editorial-space-3); max-width: var(--editorial-measure-prose); color: var(--editorial-text-muted); font-size: var(--editorial-font-size-sm); border-bottom: 1px solid var(--editorial-border-hairline); }
+.uview .uv-focus__body { padding: var(--editorial-space-4) var(--editorial-space-5) var(--editorial-space-6); }
+
+/* Arranged around the latest answer. */
+.uview .uv-arranged { display: flex; flex-direction: column; gap: var(--editorial-space-5); }
+.uview .uv-arranged__why { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-accent-on-selected); }
+.uview .uv-arranged__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.uview .uv-arranged__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--editorial-space-1) var(--editorial-space-2); padding: var(--editorial-space-2) 0; border-top: 1px solid var(--editorial-border-hairline); }
+.uview .uv-arranged__row:first-child { border-top: 0; }
+.uview .uv-arranged__name { font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); }
+.uview .uv-arranged__name--link { text-decoration: none; }
+.uview .uv-arranged__name--link:hover { text-decoration: underline; }
+.uview .uv-arranged__rel { flex: 1; min-width: 0; color: var(--editorial-text-muted); font-size: var(--editorial-font-size-sm); }
+.uview .uv-arranged__flag { padding: 0 var(--editorial-space-2); border-radius: var(--editorial-radius-control); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-xs); }
+.uview .uv-arranged__summary { flex-basis: 100%; margin: 0; max-width: var(--editorial-measure-prose); color: var(--editorial-text-body); font-size: var(--editorial-font-size-sm); }
+.uview .uv-arranged__open { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3); border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface-subtle); }
+.uview .uv-arranged__field { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
+.uview .uv-arranged__label { color: var(--editorial-text-muted); }
+.uview .uv-arranged__acts { flex-basis: 100%; display: flex; gap: var(--editorial-space-3); font-size: var(--editorial-font-size-sm); }
+.uview .uv-quote { padding: 0 var(--editorial-space-1); border-radius: var(--editorial-radius-control); background: var(--editorial-accent-primary-subtle); color: var(--editorial-text-heading); }
 
 .uview .uv-inview__body { display: flex; flex-direction: column; gap: var(--editorial-space-4); }
 .uview .uv-section__label { margin: 0 0 var(--editorial-space-1); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); font-weight: var(--editorial-weight-medium); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -489,9 +519,20 @@
   .uview .uv-suggest__touch { display: inline; }
 }
 
-/* Narrow windows: the tree above, shorter, never gone. */
+/* Not room for three columns: the panel sits above the conversation. */
+@media (max-width: 1180px) {
+  .uview .uv-body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+  .uview .uv-nav { grid-row: 1 / span 2; }
+  .uview .uv-focus { grid-column: 2; grid-row: 1; border-left: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
+  .uview .uv-main { grid-column: 2; grid-row: 2; }
+}
+
+/* Narrow windows: the tree above, shorter, never gone; then the panel; then the conversation. */
 @media (max-width: 900px) {
-  .uview .uv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .uview .uv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .uview .uv-nav { grid-row: 1; grid-column: 1; }
+  .uview .uv-focus { grid-row: 2; grid-column: 1; max-height: 35vh; }
+  .uview .uv-main { grid-row: 3; grid-column: 1; }
   .uview .uv-nav { width: auto; max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
   .uview .uv-nav--rail { flex-direction: row; flex-wrap: wrap; padding: var(--editorial-space-2) var(--editorial-space-4); }
   .uview .uv-nav--rail .uv-nav__top,
@@ -501,5 +542,5 @@
   .uview .uv-nav__toggle svg { transform: rotate(90deg); }
   .uview .uv-composer { flex-wrap: wrap; justify-content: flex-end; }
   .uview .uv-composer__field { flex-basis: 100%; }
-  .uview .uv-inview, .uview .uv-thread, .uview .uv-composer { padding-left: var(--editorial-space-4); padding-right: var(--editorial-space-4); }
+  .uview .uv-thread, .uview .uv-composer { padding-left: var(--editorial-space-4); padding-right: var(--editorial-space-4); }
 }

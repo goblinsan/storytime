@@ -206,6 +206,13 @@ describe('the conversation', () => {
     expect(got.prompt).toMatch(new RegExp(`  - the event "The Burning of the Warrens" \\[event:${ids.burning}\\]: The sky over Nexus Prime went white\\.`));
   });
 
+  it('counts a record the answer names as drawn on, though it did not list it', () => {
+    const known = new Map([['character:c1', 'Mara Sunder'], ['character:c2', 'Lyra of the Outer Rim'], ['chapter:x', 'The Lamp-Counter: Two']]);
+    const answer = readViewAnswer(JSON.stringify({ written: 'Mara Sunder keeps her.', new: '', sources: [], options: [{ label: 'Keep her', text: 'Mara keeps her.' }] }), known);
+    expect(answer.sources).toEqual([{ kind: 'character', id: 'c1', name: 'Mara Sunder' }]);
+    expect(answer.options).toEqual([{ label: 'Keep her', text: 'Mara keeps her.' }]);
+  });
+
   it('takes an answer that is not the JSON asked for as something new it said', () => {
     expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '', next: '', changes: [] });
   });

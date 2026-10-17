@@ -168,6 +168,13 @@ async function firstNameOf(universeId, name) {
   return shared?.n === 1 ? first : null;
 }
 
+/** The first sentence of a passage, for a summary in brief. */
+const firstSentence = (text) => {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^.+?[.!?](?=\s|$)/);
+  return (m ? m[0] : t).slice(0, 200);
+};
+
 /** A stored kind ("asteroid_cluster") as words ("asteroid cluster"). */
 const words = (value) => (value == null || value === '' ? null : String(value).replace(/_/g, ' '));
 
@@ -200,6 +207,13 @@ export async function viewItem(universeId, kind, itemId) {
       item.events = await db.all(`SELECT id, title AS name, date AS detail FROM timeline_events
         WHERE project_id = ? AND (characters::text ILIKE ? OR characters::text ILIKE ?) ORDER BY year NULLS LAST, title`,
       universeId, `%${row.id}%`, `%${row.name}%`);
+      // Others with the same first name, in brief: a record that says only "Lyra" may mean any of them.
+      const first = String(row.name).replace(/^(Lord|Lady|Sir|Captain|Commander)\s+/i, '').split(/\s+/)[0];
+      item.namesakes = first && first.length >= 2 && first !== row.name
+        ? (await db.all(`SELECT id, name, role AS detail, left(background, 240) AS summary FROM characters
+            WHERE project_id = ? AND id <> ? AND name ~ ? ORDER BY name`, universeId, row.id, nameMatch(first).pattern))
+          .map((n) => ({ kind: 'character', ...n, summary: firstSentence(n.summary) }))
+        : [];
     }
     return item;
   }

@@ -47,11 +47,13 @@ interface Props {
   about: ViewRef | null;
   /** Called once records have changed (kept or undone), so what is in view can be read again. */
   onChanged?: () => void;
+  /** Hears the conversation as it changes, for the panel arranged around the latest answer. */
+  onThread?: (turns: ViewTurn[]) => void;
 }
 
 const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
 
-export default function ViewConversation({ universeId, about, onChanged }: Props) {
+export default function ViewConversation({ universeId, about, onChanged, onThread }: Props) {
   const [turns, setTurnsState] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [draft, setDraft] = useState('');
   const [working, setWorking] = useState<Working | null>(null);
@@ -68,6 +70,8 @@ export default function ViewConversation({ universeId, about, onChanged }: Props
   const hint = useId();
   const waiting = working !== null;
   const setTurns = (next: ViewTurn[]) => { latest.current = next; setTurnsState(next); keepViewThread(universeId, next); };
+
+  useEffect(() => { onThread?.(turns); }, [turns, onThread]);
 
   // A new answer is read from its first line, not its last.
   useEffect(() => { newest.current?.scrollIntoView({ block: 'start', behavior: glide() }); }, [turns.length]);

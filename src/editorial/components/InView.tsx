@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ViewItem } from '../api';
 import { mediaUrl } from '../mediaUrl';
@@ -6,21 +6,18 @@ import { viewPath } from '../paths';
 import { toParagraphs } from '../readerText';
 
 /**
- * Whatever is in view in the universe's new view (docs/story-shaping-plan.md),
- * shown for what it is: a character, a place, an event, a group, a creature, a
- * technology, a picture or map, a story, a chapter. Pictures are shown whole
- * at their own shape. Anything it names can be put in view in turn.
+ * The record of whatever is in view in the universe's new view
+ * (docs/story-shaping-plan.md), as it is recorded: a character, a place, an
+ * event, a group, a creature, a technology, a picture or map, a story, a
+ * chapter. Pictures are shown whole at their own shape. Anything it names can
+ * be put in view in turn. It is "The record" in the panel beside the
+ * conversation (components/FocusPanel.tsx), which gives it its heading.
  */
 
-const KIND_WORD: Record<string, string> = {
-  character: 'Character', place: 'Place', event: 'Event', society: 'Society', creature: 'Creature',
-  technology: 'Technology', picture: 'Picture', map: 'Map', story: 'Story', chapter: 'Chapter',
-};
 
 interface Props { item: ViewItem; universeId: string }
 
 export default function InView({ item, universeId }: Props) {
-  const [folded, setFolded] = useState(false);
   const to = (kind: string, id: string) => viewPath(universeId, kind, id);
   const chips = (refs: Array<{ kind: string; id: string; name: string; note?: string }>) => (
     <div className="uv-chips">
@@ -99,16 +96,5 @@ export default function InView({ item, universeId }: Props) {
     );
   }
 
-  return (
-    <section className={`uv-inview${folded ? ' uv-inview--folded' : ''}`} aria-label={`In view: ${item.name}`}>
-      <header className="uv-inview__head">
-        <div>
-          <span className="uv-kind">{KIND_WORD[item.kind] ?? item.kind}{item.detail ? ` · ${item.detail}` : ''}</span>
-          <h1 className="uv-inview__title">{item.name}</h1>
-        </div>
-        <button type="button" className="editorial-button editorial-button--ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? 'Show' : 'Fold'}</button>
-      </header>
-      {!folded && <div className="uv-inview__body">{body}</div>}
-    </section>
-  );
+  return <div className="uv-inview__body">{body}</div>;
 }

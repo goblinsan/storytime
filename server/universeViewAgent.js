@@ -15,6 +15,7 @@
  */
 import { extractJson } from './canonAgent.js';
 import { TIE_KINDS, TIED_KINDS } from './conversationAgent.js';
+import { nameMatch } from './nameMatch.js';
 import { SPECS } from './recordSpecs.js';
 import { readEdge } from './tieWords.js';
 
@@ -32,6 +33,8 @@ export const CHANGEABLE = Object.fromEntries(Object.entries(WRITABLE).map(([kind
   fields: new Map(SPECS[kind].fields.filter(([column]) => columns.includes(column))),
 }]));
 const MOST_CHANGES = 20;
+/** The kinds of record an answer can be found to name: the universe's parts and its stories. */
+const NAMED_KINDS = new Set(['character', 'place', 'event', 'society', 'creature', 'technology', 'story']);
 const LONGEST_VALUE = 20_000;
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -196,6 +199,17 @@ export function readViewAnswer(text, known = new Map()) {
     .map((s) => ({ kind: String(s?.kind ?? ''), id: String(s?.id ?? '') }))
     .filter((s) => known.has(`${s.kind}:${s.id}`) && !seen.has(`${s.kind}:${s.id}`) && seen.add(`${s.kind}:${s.id}`))
     .map((s) => ({ ...s, name: known.get(`${s.kind}:${s.id}`) }));
+  // A record the answer names in what it wrote, though it did not list it, was drawn on too.
+  const wrote = `${typeof parsed.written === 'string' ? parsed.written : ''} ${typeof parsed.new === 'string' ? parsed.new : ''}`;
+  for (const [key, name] of known) {
+    const at = key.indexOf(':');
+    const kind = key.slice(0, at);
+    if (seen.has(key) || !NAMED_KINDS.has(kind) || String(name ?? '').trim().length < 2) continue;
+    if (nameMatch(name).at(wrote) >= 0) {
+      seen.add(key);
+      sources.push({ kind, id: key.slice(at + 1), name });
+    }
+  }
   const options = (Array.isArray(parsed.options) ? parsed.options : [])
     .filter((o) => o && typeof o.text === 'string' && o.text.trim()).slice(0, 4)
     .map((o, i) => ({ label: said(o.label) || `Option ${String.fromCharCode(65 + i)}`, text: o.text.trim() }));

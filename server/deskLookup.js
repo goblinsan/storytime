@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import db from './db.js';
 import { SPECS, canonIndex, clip, describeRecord } from './recordContext.js';
+import { nameMatch } from './nameMatch.js';
 
 /**
  * Reading the universe, for the author's agent (docs/desk-first-version-plan.md,
@@ -36,26 +37,7 @@ function snippet(body, terms) {
 /** The kinds of record that hold canon, as against stories and arcs: what happened and who did it first. */
 const CANON_KINDS = ['event', 'society', 'place', 'technology', 'creature', 'character'];
 
-/**
- * How a name is found in what is written: as a whole word ("Bo" in "Bo's
- * lamp", never in "boat"), and with its capital when it is one word, so that
- * a name like Will is not found in "will". So a name of two or three letters
- * can be looked for as safely as a long one. In Postgres, \m and \M are where
- * a word starts and ends; `at` finds the same place in JavaScript.
- */
-export function nameMatch(name) {
-  const text = String(name ?? '').trim();
-  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const oneWord = !/\s/.test(text);
-  const starts = /^[\p{L}\p{N}_]/u.test(text);
-  const ends = /[\p{L}\p{N}_]$/u.test(text);
-  const found = new RegExp(`${starts ? '(?<![\\p{L}\\p{N}_])' : ''}${escaped}${ends ? '(?![\\p{L}\\p{N}_])' : ''}`, oneWord ? 'u' : 'iu');
-  return {
-    op: oneWord ? '~' : '~*',
-    pattern: `${starts ? '\\m' : ''}${escaped}${ends ? '\\M' : ''}`,
-    at: (body) => found.exec(body)?.index ?? -1,
-  };
-}
+export { nameMatch };
 
 /**
  * The records in a universe that mention a name, each with the passage around

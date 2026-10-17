@@ -2682,6 +2682,8 @@ export interface ViewRef { kind: string; id: string; name: string }
 export interface ViewPicture { id: string; url: string; title: string; caption?: string | null; width?: number | null; height?: number | null }
 export interface ViewItem {
   kind: string; id: string; name: string; detail?: string | null;
+  /** Others with the same first name, in brief (a character's). */
+  namesakes?: Array<{ kind: string; id: string; name: string; detail?: string | null; summary?: string }>;
   written?: Array<{ label: string; value: string }>;
   pictures?: ViewPicture[];
   ties?: Array<{ type: string; outward: boolean; notes: string; other: ViewRef }>;
