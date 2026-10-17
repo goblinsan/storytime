@@ -27,7 +27,7 @@ export function deskAgent() {
   }
 }
 
-export async function runDeskAgent(prompt, { timeoutMs, pictures = [] } = {}) {
+export async function runDeskAgent(prompt, { timeoutMs, pictures = [], signal = null } = {}) {
   const agent = deskAgent();
   if (!agent) throw new Error('No agent is chosen in Contesora Desk: choose one in Desk settings.');
   // An agent that may look things up gets the universe as tools (server/mcpUniverse.js),
@@ -39,7 +39,7 @@ export async function runDeskAgent(prompt, { timeoutMs, pictures = [] } = {}) {
     token: env('DESK_TOKEN'),
     env: { ELECTRON_RUN_AS_NODE: '1' },
   } : null;
-  return runTool(agent.name, { path: agent.path }, prompt, { reach: agent.reach, model: agent.model ?? undefined, timeoutMs, lookup, pictures });
+  return runTool(agent.name, { path: agent.path }, prompt, { reach: agent.reach, model: agent.model ?? undefined, timeoutMs, lookup, pictures, signal });
 }
 
 /** How a draft records what answered it: "Codex (look things up)". */

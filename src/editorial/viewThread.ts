@@ -6,7 +6,8 @@ import type { ViewAnswer, ViewRef } from './api';
  * Each exchange records what was in view when it was asked.
  */
 export type ViewTurn =
-  | { role: 'author'; text: string; about: ViewRef | null }
+  // `pending` while an answer is on its way; `failed` when none came back (kept, to ask again).
+  | { role: 'author'; text: string; about: ViewRef | null; pending?: boolean; failed?: boolean }
   | ({ role: 'agent'; about: ViewRef | null } & ViewAnswer);
 
 const KEPT = 100;
@@ -15,7 +16,9 @@ const key = (universeId: string) => `contesora.view.thread.${universeId}`;
 export function readViewThread(universeId: string): ViewTurn[] {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(key(universeId)) ?? '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // A question still waiting when the page closed never got its answer.
+    return parsed.map((t: ViewTurn) => (t.role === 'author' && t.pending ? { ...t, pending: false, failed: true } : t));
   } catch { return []; }
 }
 
@@ -25,7 +28,7 @@ export function keepViewThread(universeId: string, turns: ViewTurn[]) {
 
 /** What the agent is told of the conversation so far: its words, and what each exchange was about. */
 export function threadForAgent(turns: ViewTurn[]) {
-  return turns.map((t) => ({
+  return turns.filter((t) => !(t.role === 'author' && (t.pending || t.failed))).map((t) => ({
     role: t.role,
     about: t.about?.name,
     text: t.role === 'author' ? t.text : [t.written, t.new, t.options.length ? `Options: ${t.options.map((o) => o.label).join('; ')}` : '', t.ask].filter(Boolean).join('\n'),

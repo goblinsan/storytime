@@ -24,11 +24,12 @@ export default function InView({ item, universeId }: Props) {
   const to = (kind: string, id: string) => viewPath(universeId, kind, id);
   const chips = (refs: Array<{ kind: string; id: string; name: string; note?: string }>) => (
     <div className="uv-chips">
-      {refs.map((r) => <Link key={`${r.kind}:${r.id}`} className="uv-chip" to={to(r.kind, r.id)} title={r.note || undefined}>{r.name}</Link>)}
+      {/* The same person can be tied twice (family, and guardian of), so the place in the list keeps keys apart. */}
+      {refs.map((r, i) => <Link key={`${r.kind}:${r.id}:${i}`} className="uv-chip" to={to(r.kind, r.id)} title={r.note || undefined}>{r.name}</Link>)}
     </div>
   );
   const section = (label: string, body: ReactNode) => (
-    <section className="uv-section"><h3 className="uv-section__label">{label}</h3>{body}</section>
+    <section className="uv-section"><h2 className="uv-section__label">{label}</h2>{body}</section>
   );
 
   let body: ReactNode = null;

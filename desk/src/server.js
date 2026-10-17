@@ -6,8 +6,10 @@ import path from 'node:path';
 /**
  * The Contesora server, run by Desk (docs/desk-first-version-plan.md, 2.1):
  * the staged server (desk/scripts/stage-server.mjs) in a child process on
- * 127.0.0.1 and a port the system picks, in the desk profile, with a token
- * made for this launch. Desk's window proves the token once; the server
+ * 127.0.0.1, in the desk profile, with a token made for this launch. The port
+ * is the one asked for (Desk asks for the one it had last time, so the app's
+ * own address, and what the app keeps for that address, stays the same from
+ * one launch to the next), or one the system picks. Desk's window proves the token once; the server
  * answers nothing and nobody else (server/deskGuard.js).
  *
  * The child gets a clean environment: nothing Contesora-shaped is inherited
@@ -33,7 +35,7 @@ export function localStorage(userData) {
  * listens, or rejects with what it said when it would not start.
  */
 export function startServer({
-  root, databaseDir, databaseUrl, picturesDir, logFile, extraEnv = {}, startTimeoutMs = 60_000, onMessage = null,
+  root, databaseDir, databaseUrl, picturesDir, logFile, port = 0, extraEnv = {}, startTimeoutMs = 60_000, onMessage = null,
 }) {
   const token = randomBytes(32).toString('base64url');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.test(key)));
@@ -41,7 +43,7 @@ export function startServer({
     ELECTRON_RUN_AS_NODE: '1',
     NODE_ENV: 'production',
     CONTESORA_PROFILE: 'desk',
-    PORT: '0',
+    PORT: String(port),
     CONTESORA_DESK_TOKEN: token,
     ...(databaseUrl ? { CONTESORA_DATABASE_URL: databaseUrl } : { CONTESORA_DATABASE_DIR: databaseDir }),
     ...(picturesDir ? { CONTESORA_MEDIA_DIR: picturesDir } : {}),
@@ -97,7 +99,10 @@ export function startServer({
       log.write(`--- the server stopped (${signal ?? `code ${code}`})\n`);
       // What it said last is why, when it refused to start (a newer database, say).
       const why = said.trim().split('\n').filter((line) => !/^\s*at /.test(line)).slice(-3).join(' ');
-      reject(new Error(why || `The Contesora server stopped (${signal ?? `code ${code}`}).`));
+      const error = new Error(why || `The Contesora server stopped (${signal ?? `code ${code}`}).`);
+      // The port asked for was taken: said early in a crash, so not in its last lines.
+      if (/EADDRINUSE/.test(said)) error.code = 'EADDRINUSE';
+      reject(error);
       if (!stopping) for (const fn of listeners) fn({ code, signal, why });
     });
   });

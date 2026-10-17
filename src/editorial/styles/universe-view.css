@@ -50,11 +50,12 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 17rem minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 /* The tree. */
 .uview .uv-nav {
+  width: 17rem;
   overflow-y: auto;
   padding: var(--editorial-space-3);
   border-right: 1px solid var(--editorial-border-subtle);
@@ -62,8 +63,11 @@
   font-size: var(--editorial-font-size-sm);
 }
 
+.uview .uv-nav__top { display: flex; align-items: center; gap: var(--editorial-space-1); margin-bottom: var(--editorial-space-3); }
+
 .uview .uv-find {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: var(--editorial-control-height);
   padding: 0 var(--editorial-control-pad-x);
   border: 1px solid var(--editorial-border-subtle);
@@ -71,8 +75,76 @@
   background: var(--editorial-surface);
   color: var(--editorial-text-heading);
   font: inherit;
-  margin-bottom: var(--editorial-space-3);
 }
+
+/* A placeholder reads as a hint, never as text already typed: the browser's
+   grey measured 3.8:1 on the dark ground (as .editorial-field__input found). */
+.uview .uv-find::placeholder,
+.uview .uv-composer textarea::placeholder {
+  color: var(--editorial-text-muted);
+  font-style: italic;
+  opacity: 1;
+}
+
+/* Folded to icons: the fold button and Find, then Stories, then the parts of
+   the universe, each run apart; the one holding what is in view marked by
+   ground, ink and a ring, so it never rests on hue alone. */
+.uview .uv-nav--rail {
+  width: var(--editorial-sidebar-width-collapsed);
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--editorial-space-3);
+  padding: var(--editorial-space-3) 0;
+}
+
+.uview .uv-nav--rail .uv-nav__top { flex-direction: column; margin-bottom: 0; }
+
+.uview .uv-rail__run {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--editorial-space-1);
+  padding-top: var(--editorial-space-3);
+  border-top: 1px solid var(--editorial-border-subtle);
+}
+
+.uview .uv-nav--rail .editorial-button { flex: none; }
+
+.uview .uv-nav--rail [aria-current='location'] {
+  background: var(--editorial-row-selected);
+  color: var(--editorial-accent-on-selected);
+  box-shadow: inset 0 0 0 1px var(--editorial-accent-on-selected);
+}
+
+/* Each icon's name, on hover and on keyboard focus alike. */
+.uview .uv-rail__button { position: relative; }
+
+.uview .uv-rail__label {
+  position: absolute;
+  left: calc(100% + var(--editorial-space-2));
+  top: 50%;
+  z-index: 2;
+  transform: translateY(-50%);
+  padding: var(--editorial-space-1) var(--editorial-space-2);
+  border: 1px solid var(--editorial-border-subtle);
+  border-radius: var(--editorial-radius-control);
+  background: var(--editorial-surface);
+  color: var(--editorial-text-heading);
+  font-size: var(--editorial-font-size-xs);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.uview .uv-rail__button:hover .uv-rail__label,
+.uview .uv-rail__button:focus-visible .uv-rail__label { opacity: 1; }
+
+/* The open tree shows the same icons, so the rail's are already known. */
+.uview .uv-heading__icon,
+.uview .uv-group__icon { margin-right: var(--editorial-space-2); color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
 
 .uview .uv-heading {
   margin: var(--editorial-space-3) 0 var(--editorial-space-1);
@@ -269,9 +341,101 @@
   font: inherit;
 }
 
+/* While an answer is on its way: what is happening, and for how long. */
+.uview .uv-working {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--editorial-space-3);
+  max-width: var(--editorial-measure-prose);
+  padding: var(--editorial-space-3) var(--editorial-space-4);
+  border: 1px solid var(--editorial-border-subtle);
+  border-radius: var(--editorial-radius-md);
+  background: var(--editorial-surface);
+  scroll-margin-bottom: var(--editorial-space-3);
+}
+
+.uview .uv-working__pulse {
+  flex: none;
+  width: var(--editorial-space-3);
+  height: var(--editorial-space-3);
+  margin-top: var(--editorial-space-1);
+  border-radius: 50%;
+  background: var(--editorial-accent-primary);
+  animation: uv-pulse 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+}
+
+@keyframes uv-pulse {
+  from { transform: scale(0.7); opacity: 1; }
+  to { transform: scale(1.15); opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uview .uv-working__pulse { animation: none; }
+}
+
+.uview .uv-working--quiet .uv-working__pulse { animation: none; background: var(--editorial-text-muted); }
+.uview .uv-working--quiet .uv-working__what { color: var(--editorial-status-warning-text); }
+
+.uview .uv-working__words { display: flex; flex-direction: column; gap: var(--editorial-space-1); min-width: 0; }
+.uview .uv-working__what { margin: 0; max-width: var(--editorial-measure-prose); color: var(--editorial-text-heading); }
+.uview .uv-working__long { margin: 0; max-width: var(--editorial-measure-prose); color: var(--editorial-text-heading); }
+.uview .uv-working__clock { margin: 0; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
+
+/* A question that got no answer stays where it was asked, with Ask again. */
+.uview .uv-unanswered {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: var(--editorial-space-2);
+  margin: 0;
+  font-size: var(--editorial-font-size-sm);
+  color: var(--editorial-status-warning-text);
+}
+
+.uview .uv-note { margin: 0; padding: var(--editorial-space-2) var(--editorial-space-6); color: var(--editorial-text-muted); font-size: var(--editorial-font-size-sm); }
+
+/* The agent's suggested next message: in the box, taken with Tab. The hint
+   sits inside the field, so the box keeps its width as the hint comes and goes. */
+.uview .uv-composer__field { position: relative; flex: 1; min-width: 0; display: flex; }
+.uview .uv-composer__input--hinted { padding-right: calc(var(--editorial-space-16) + var(--editorial-space-12)); }
+
+.uview .uv-suggest {
+  position: absolute;
+  right: var(--editorial-space-1);
+  bottom: var(--editorial-space-1);
+  gap: var(--editorial-space-1);
+  font-size: var(--editorial-font-size-sm);
+  color: var(--editorial-text-muted);
+}
+
+.uview .uv-kbd {
+  padding: 0 var(--editorial-space-1);
+  border: 1px solid var(--editorial-border-strong);
+  border-radius: var(--editorial-radius-control);
+  font-family: var(--editorial-font-mono);
+  font-size: var(--editorial-font-size-xs);
+  color: var(--editorial-text-heading);
+}
+
+/* There is no Tab key on a touch screen: the button says what it does instead. */
+.uview .uv-suggest__touch { display: none; }
+
+@media (pointer: coarse) {
+  .uview .uv-suggest__keys { display: none; }
+  .uview .uv-suggest__touch { display: inline; }
+}
+
 /* Narrow windows: the tree above, shorter, never gone. */
 @media (max-width: 900px) {
   .uview .uv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .uview .uv-nav { max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
+  .uview .uv-nav { width: auto; max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
+  .uview .uv-nav--rail { flex-direction: row; flex-wrap: wrap; padding: var(--editorial-space-2) var(--editorial-space-4); }
+  .uview .uv-nav--rail .uv-nav__top,
+  .uview .uv-rail__run { flex-direction: row; flex-wrap: wrap; padding-top: 0; border-top: 0; }
+  .uview .uv-rail__label { display: none; }
+  /* The tree sits above here, so it folds up and opens down. */
+  .uview .uv-nav__toggle svg { transform: rotate(90deg); }
+  .uview .uv-composer { flex-wrap: wrap; justify-content: flex-end; }
+  .uview .uv-composer__field { flex-basis: 100%; }
   .uview .uv-inview, .uview .uv-thread, .uview .uv-composer { padding-left: var(--editorial-space-4); padding-right: var(--editorial-space-4); }
 }

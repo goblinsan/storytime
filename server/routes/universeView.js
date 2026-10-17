@@ -11,7 +11,7 @@
  */
 import { Router } from 'express';
 import db from '../db.js';
-import { agentEnabled, runAgent } from '../canonAgent.js';
+import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { buildViewPrompt, readViewAnswer } from '../universeViewAgent.js';
@@ -318,6 +318,16 @@ async function mentionsOf(universeId, name, exclude, kind) {
   return { mentions: fairShare(found, 24), namesakes, short };
 }
 
+/** A list in words: "a, b and c". */
+const listed = (parts) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '');
+
+/**
+ * Talk about what is in view. Asked for as a stream (text/event-stream), it
+ * says what it is doing as it goes, and every few seconds that it is still
+ * waiting on the agent, so the author can see that something is happening
+ * and that it has not stopped; the answer comes last. Otherwise it answers
+ * once, as JSON.
+ */
 router.post('/:id/converse', async (req, res) => {
   const { inView = null, thread = [], message } = req.body ?? {};
   if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'Say something first.' });
@@ -325,43 +335,77 @@ router.post('/:id/converse', async (req, res) => {
   if (!universe) return res.status(404).json({ error: 'There is no such universe.' });
   if (!agentEnabled()) return res.status(503).json({ error: 'No agent is answering. Choose one in Desk settings, or start the workstation\'s.' });
 
-  const item = inView?.kind && inView?.id ? await viewItem(universe.id, inView.kind, inView.id) : null;
-  // What the author is looking at, when it is a picture or has one: shown, not described.
-  const urls = item?.picture ? [item.picture.url] : (item?.pictures ?? []).slice(0, 2).map((p) => p.url);
-  const pictures = [];
-  for (const url of urls) {
-    const got = await pictureBytes(url);
-    if (got) pictures.push(got);
+  const streaming = /text\/event-stream/.test(req.get('accept') ?? '');
+  const say = (event) => { if (streaming && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+  if (streaming) {
+    res.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
   }
-  const index = await indexWithIds(universe.id);
-  // What else the universe says about it: the subject a picture shows, and the
-  // records that mention it, so an answer can draw on more than the one record.
-  const subject = item?.subject ? await describeRecord(item.subject.kind, item.subject.id) : null;
-  const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story'].includes(item?.kind) ? null : item?.name);
-  const { mentions = [], namesakes = [], short = null } = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id, item?.subject?.kind ?? item?.kind) : {};
-  // Where the people who mention it turn up, so a tie to another work can be raised.
-  for (const m of mentions.filter((x) => x.kind === 'character').slice(0, 8)) {
-    m.appearsIn = (await mentionedIn(universe.id, [m.name, await firstNameOf(universe.id, m.name)])).map((w) => w.title);
-  }
-  const prompt = buildViewPrompt({
-    universe: { ...universe, guardrails: parseJson(universe.guardrails, []) },
-    index,
-    item,
-    picturesShown: pictures.length,
-    subject,
-    mentions,
-    namesakes,
-    short,
-    thread: Array.isArray(thread) ? thread.filter((t) => t && typeof t.text === 'string') : [],
-    message,
-  });
-  try {
-    const raw = await runAgent(prompt, { pictures });
+  // The author stopped waiting (Stop, or the page closed): the agent stops too.
+  const stopped = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) stopped.abort(); });
+  let beat = null;
+  // Everything from here can take a while; it says where it has got to as it goes.
+  const converse = async () => {
+    const item = inView?.kind && inView?.id ? await viewItem(universe.id, inView.kind, inView.id) : null;
+    say({ stage: 'reading', text: `Reading what is recorded about ${item?.name ?? universe.title}` });
+    // What the author is looking at, when it is a picture or has one: shown, not described.
+    const urls = item?.picture ? [item.picture.url] : (item?.pictures ?? []).slice(0, 2).map((p) => p.url);
+    const pictures = [];
+    for (const url of urls) {
+      const got = await pictureBytes(url);
+      if (got) pictures.push(got);
+    }
+    const index = await indexWithIds(universe.id);
+    // What else the universe says about it: the subject a picture shows, and the
+    // records that mention it, so an answer can draw on more than the one record.
+    const subject = item?.subject ? await describeRecord(item.subject.kind, item.subject.id) : null;
+    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story'].includes(item?.kind) ? null : item?.name);
+    const { mentions = [], namesakes = [], short = null } = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id, item?.subject?.kind ?? item?.kind) : {};
+    // Where the people who mention it turn up, so a tie to another work can be raised.
+    for (const m of mentions.filter((x) => x.kind === 'character').slice(0, 8)) {
+      m.appearsIn = (await mentionedIn(universe.id, [m.name, await firstNameOf(universe.id, m.name)])).map((w) => w.title);
+    }
+    const prompt = buildViewPrompt({
+      universe: { ...universe, guardrails: parseJson(universe.guardrails, []) },
+      index,
+      item,
+      picturesShown: pictures.length,
+      subject,
+      mentions,
+      namesakes,
+      short,
+      thread: Array.isArray(thread) ? thread.filter((t) => t && typeof t.text === 'string') : [],
+      message,
+    });
+    const reading = listed([
+      item ? item.name : `the universe ${universe.title}`,
+      ...(pictures.length ? [pictures.length === 1 ? 'the picture' : `${pictures.length} pictures`] : []),
+      ...(mentions.length ? [`${mentions.length} ${mentions.length === 1 ? 'record that mentions' : 'records that mention'} ${short ?? named}`] : []),
+    ]);
+    say({ stage: 'asking', text: `${agentLabel()} is reading ${reading}` });
+    const started = Date.now();
+    beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
+    const raw = await runAgent(prompt, { pictures, signal: stopped.signal });
     const known = new Map(index.flatMap(({ kind, rows }) => rows.map((r) => [`${kind}:${r.id}`, r.name])));
-    return res.json(readViewAnswer(raw, known));
+    const answer = readViewAnswer(raw, known);
+    if (!streaming) return res.json(answer);
+    say({ stage: 'answer', answer });
+    return res.end();
+  };
+  try {
+    return await converse();
   } catch (error) {
+    if (stopped.signal.aborted) {
+      console.info('universe view converse: stopped by the author');
+      return res.destroyed ? undefined : res.end();
+    }
     console.warn(`universe view converse: ${error.message}`);
-    return res.status(502).json({ error: error.message });
+    if (!streaming) return res.status(502).json({ error: error.message });
+    say({ stage: 'error', error: error.message });
+    return res.end();
+  } finally {
+    clearInterval(beat);
   }
 });
 

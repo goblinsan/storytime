@@ -251,6 +251,12 @@ export function agentModel(command = agentCommand()) {
   return flagged ? flagged[1].replace(/^['"]|['"]$/g, '') : 'the CLI default';
 }
 
+/** What the author calls the agent that answers, in words they know: "Claude Code", "Codex". */
+export function agentLabel(command = agentCommand()) {
+  if (isDesk() && env('DESK_AGENT')) return (deskLabel() ?? '').replace(/\s*\([^)]*\)$/, '') || 'The agent';
+  return { claude: 'Claude Code', codex: 'Codex' }[path.basename(agentArgs(command)[0] ?? '')] ?? 'The agent';
+}
+
 /**
  * How Claude Code is started when it answers for Contesora.
  *
@@ -288,17 +294,26 @@ export const agentTimeoutMs = () => Number(env('AGENT_TIMEOUT_MS')) || 15 * 60_0
  */
 const agentName = (bin) => path.basename(bin ?? '');
 
+/** Stops a child when whoever asked stops waiting; returns how to let go of the signal. */
+function stopWith(signal, child, fail) {
+  if (!signal) return () => {};
+  const abort = () => { child.kill('SIGTERM'); fail(new Error('the agent was stopped before it answered')); };
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  return () => signal.removeEventListener('abort', abort);
+}
+
 const NOT_SIGNED_IN = 'the agent is not signed in, or its sign-in has expired. Sign in again in a terminal: `claude auth login`, or `codex login` for Codex.';
 
-export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs(), pictures = [] } = {}) {
+export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTimeoutMs(), pictures = [], signal = null } = {}) {
   // Work that belongs to someone's runner goes to that runner, with the same
   // prompt; the answer comes back here and is handled exactly as a local one.
   const route = currentRoute();
   // Loaded on demand: the runner needs the database, and this module is used without one.
   if (route?.remote) return import('./runner.js').then(({ remoteAgent }) => remoteAgent(prompt, route));
   // In Contesora Desk the agent is the one the author chose, at the reach they chose (server/deskAgent.js).
-  if (isDesk()) return import('./deskAgent.js').then(({ runDeskAgent }) => runDeskAgent(prompt, { timeoutMs, pictures }));
-  if (pictures.length) return runShowingPictures(prompt, { command, timeoutMs, pictures });
+  if (isDesk()) return import('./deskAgent.js').then(({ runDeskAgent }) => runDeskAgent(prompt, { timeoutMs, pictures, signal }));
+  if (pictures.length) return runShowingPictures(prompt, { command, timeoutMs, pictures, signal });
   return new Promise((resolve, reject) => {
     const [bin, args] = agentArgs(command);
     const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -308,6 +323,7 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
       child.kill('SIGKILL');
       reject(new Error(`\`${command}\` timed out after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
+    const letGo = stopWith(signal, child, (e) => { clearTimeout(timer); reject(e); });
     child.stdin.on('error', () => { /* the child may exit before reading */ });
     child.stdin.end(prompt);
     child.stdout.on('data', (d) => { out += d; });
@@ -315,6 +331,7 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
     child.on('error', (e) => { clearTimeout(timer); reject(new Error(`could not run \`${bin}\`: ${e.message}`)); });
     child.on('close', (code) => {
       clearTimeout(timer);
+      letGo();
       if (code === 0) { resolve(out); return; }
       const said = `${out}${err}`.trim();
       // The commonest failure, and it exits 1 saying nothing on stderr.
@@ -332,7 +349,7 @@ export function runAgent(prompt, { command = agentCommand(), timeoutMs = agentTi
  * the run, handed over as the agent takes them (runner/boundary.js
  * withPictures), and removed afterwards.
  */
-async function runShowingPictures(prompt, { command, timeoutMs, pictures }) {
+async function runShowingPictures(prompt, { command, timeoutMs, pictures, signal = null }) {
   const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const folder = await mkdtemp(path.join(tmpdir(), 'contesora-pictures-'));
@@ -350,6 +367,7 @@ async function runShowingPictures(prompt, { command, timeoutMs, pictures }) {
       let out = '';
       let err = '';
       const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`\`${command}\` timed out after ${Math.round(timeoutMs / 1000)}s`)); }, timeoutMs);
+      const letGo = stopWith(signal, child, (e) => { clearTimeout(timer); reject(e); });
       child.stdin.on('error', () => { /* the child may exit before reading */ });
       child.stdin.end(run.input);
       child.stdout.on('data', (d) => { out += d; });
@@ -357,6 +375,7 @@ async function runShowingPictures(prompt, { command, timeoutMs, pictures }) {
       child.on('error', (e) => { clearTimeout(timer); reject(new Error(`could not run \`${bin}\`: ${e.message}`)); });
       child.on('close', (code) => {
         clearTimeout(timer);
+        letGo();
         if (code !== 0) {
           const said = failureWords(out, err, run.args.includes('stream-json'));
           reject(new Error(SIGNED_OUT.test(said) ? NOT_SIGNED_IN : `\`${command}\` exited ${code}: ${said.slice(0, 300) || 'no output'}`));

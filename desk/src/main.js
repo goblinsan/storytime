@@ -437,13 +437,29 @@ async function startLocal() {
     }
   }
   try {
-    local = await startServer({
+    const start = async (port) => startServer({
       root: serverRoot(),
       ...settings,
+      port,
       extraEnv: { ...settings.extraEnv, ...(await agentEnv()) },
       logFile: path.join(app.getPath('logs'), 'server.log'),
       onMessage: serverAsks,
     });
+    // The address it had last time, so what the app keeps for its address (the
+    // new view's conversation, where the author left off, how the window was
+    // laid out) is still there; another, only when something else has that port.
+    const last = Number(store.get().port) || 0;
+    const taken = (error) => error.code === 'EADDRINUSE';
+    local = await start(last)
+      .catch(async (error) => {
+        if (!last || !taken(error)) throw error;
+        // A server Desk has just stopped can hold the port for a moment.
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        return start(last);
+      })
+      .catch((error) => (last && taken(error) ? start(0) : Promise.reject(error)));
+    const port = Number(new URL(local.origin).port);
+    if (port !== last) await store.update({ port });
     localError = null;
     local.onExit(({ why }) => {
       local = null;

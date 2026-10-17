@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { editorialApi, type ViewRef } from '../api';
 import { viewPath } from '../paths';
@@ -9,7 +9,28 @@ import { keepViewThread, readViewThread, threadForAgent, type ViewTurn } from '.
  * it follows whatever is in view. The author asks in plain words; the answer
  * keeps what the records say, with where it was found, apart from what is new.
  * Each exchange notes what it was about, and the whole conversation stays.
+ *
+ * While an answer is on its way it says what is happening and for how long,
+ * from what the server reports, and when it is taking long or has gone quiet;
+ * Stop ends the wait (and the agent with it) and puts the question back in the
+ * box. A question that got no answer stays where it was asked, with Ask again.
+ * After an answer, the agent's suggested next message about the thing in view
+ * waits in the box for Tab, as in Claude Code; Escape puts it away.
  */
+
+/** Time as a clock: 0:07, 1:42. */
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+/** The server says it is still waiting every five seconds; this long without a word is worth saying. */
+const QUIET_MS = 20_000;
+/** Most answers come back within a minute and a half; past that, it is worth saying so. */
+const LONG_MS = 90_000;
+/** Scrolling glides, unless the author has asked for less motion. */
+const glide = (): ScrollBehavior => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+
+interface Working { text: string; started: number; heard: number; stop: AbortController }
 
 interface Props {
   universeId: string;
@@ -22,43 +43,92 @@ const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
 export default function ViewConversation({ universeId, about }: Props) {
   const [turns, setTurnsState] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [draft, setDraft] = useState('');
-  const [thinking, setThinking] = useState<string | null>(null);
+  const [working, setWorking] = useState<Working | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [heard, setHeard] = useState('');
+  const [putAway, setPutAway] = useState<number | null>(null);
   const latest = useRef(turns);
   const newest = useRef<HTMLDivElement>(null);
+  const status = useRef<HTMLDivElement>(null);
+  const hint = useId();
+  const waiting = working !== null;
   const setTurns = (next: ViewTurn[]) => { latest.current = next; setTurnsState(next); keepViewThread(universeId, next); };
 
   // A new answer is read from its first line, not its last.
-  useEffect(() => { newest.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [turns.length]);
+  useEffect(() => { newest.current?.scrollIntoView({ block: 'start', behavior: glide() }); }, [turns.length]);
 
-  async function send(text: string) {
+  // While an answer is on its way the clock runs: the wait is never a blank.
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
+  // And the card stays in sight as what it says grows.
+  const saying = working?.text;
+  useEffect(() => { if (saying) status.current?.scrollIntoView({ block: 'nearest', behavior: glide() }); }, [saying]);
+
+  async function send(text: string, askedAbout: ViewRef | null = about) {
     const message = text.trim();
-    if (!message || thinking) return;
-    const asked: ViewTurn[] = [...latest.current, { role: 'author', text: message, about }];
-    setTurns(asked);
+    if (!message || working) return;
+    const before = latest.current;
+    const at = before.length;
+    setTurns([...before, { role: 'author', text: message, about: askedAbout, pending: true }]);
     setDraft('');
     setError(null);
-    setThinking(about?.name ?? 'the universe');
+    setNote(null);
+    setHeard('');
+    const stop = new AbortController();
+    const started = Date.now();
+    setNow(started);
+    setWorking({ text: `Sending your question about ${askedAbout?.name ?? 'the universe'}`, started, heard: started, stop });
+    const settle = (patch: { pending: false; failed?: boolean }) => latest.current.map((t, i) => (i === at && t.role === 'author' ? { ...t, ...patch } : t));
     try {
       const answer = await editorialApi.viewConverse(universeId, {
-        inView: about ? { kind: about.kind, id: about.id } : null,
-        thread: threadForAgent(asked.slice(0, -1)),
+        inView: askedAbout ? { kind: askedAbout.kind, id: askedAbout.id } : null,
+        thread: threadForAgent(before),
         message,
+      }, {
+        signal: stop.signal,
+        onStage: (stage) => setWorking((w) => (w ? { ...w, heard: Date.now(), ...('text' in stage ? { text: stage.text } : {}) } : w)),
       });
-      setTurns([...latest.current, { role: 'agent', about, ...answer }]);
+      setTurns([...settle({ pending: false }), { role: 'agent', about: askedAbout, ...answer }]);
+      setHeard('The answer is in.');
     } catch (e) {
-      // Nothing answered, so the question goes back where it was written.
-      setTurns(latest.current.slice(0, -1));
-      setDraft(message);
-      setError(e instanceof Error ? e.message : 'The agent could not be reached.');
+      if (stop.signal.aborted) {
+        // The author stopped it: the question goes back where it was written.
+        setTurns(latest.current.filter((_, i) => i !== at));
+        setDraft(message);
+        setNote('Stopped. Your question is back in the box.');
+      } else {
+        // Nothing answered: the question stays where it was asked, to ask again.
+        setTurns(settle({ pending: false, failed: true }));
+        setError(e instanceof Error ? e.message : 'The agent could not be reached.');
+      }
     } finally {
-      setThinking(null);
+      setWorking(null);
     }
   }
 
+  const askAgain = (i: number) => {
+    const t = latest.current[i];
+    if (!t || t.role !== 'author') return;
+    setTurns(latest.current.filter((_, j) => j !== i));
+    void send(t.text, t.about);
+  };
+
+  const last = turns.at(-1);
+  // Only a suggestion about the thing in view, and not one the author put away.
+  const suggestion = !working && !draft && last?.role === 'agent' && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
+    ? (last.next ?? '').trim() : '';
+  // Gone quiet: the dot stops and the words say so, plainly, where the eye already is.
+  const quiet = working !== null && now - working.heard > QUIET_MS;
+  const long = working !== null && !quiet && now - working.started > LONG_MS;
+
   return (
     <section className="uv-conversation" aria-label="Conversation">
-      <div className="uv-thread" aria-live="polite">
+      <div className="uv-thread">
         {turns.length === 0 && (
           <p className="uv-muted uv-thread__empty">Ask about {about ? about.name : 'anything in this universe'} in your own words.</p>
         )}
@@ -72,7 +142,15 @@ export default function ViewConversation({ universeId, about }: Props) {
                   : 'the universe'}</div>
               )}
               {t.role === 'author' ? (
-                <p className="uv-turn uv-turn--author">{t.text}</p>
+                <>
+                  <p className="uv-turn uv-turn--author">{t.text}</p>
+                  {t.failed && (
+                    <p className="uv-unanswered">
+                      No answer came back.
+                      <button type="button" className="editorial-button editorial-button--ghost" disabled={waiting} onClick={() => askAgain(i)}>Ask again</button>
+                    </p>
+                  )}
+                </>
               ) : (
                 <div className="uv-turn uv-turn--agent">
                   {t.written && (
@@ -104,19 +182,50 @@ export default function ViewConversation({ universeId, about }: Props) {
             </div>
           );
         })}
-        {thinking && <p className="uv-turn uv-turn--agent uv-muted">Looking at {thinking}…</p>}
+        {working && (
+          <div className={quiet ? 'uv-working uv-working--quiet' : 'uv-working'} ref={status}>
+            <span className="uv-working__pulse" aria-hidden="true" />
+            <div className="uv-working__words">
+              <p className="uv-working__what" role="status">
+                {quiet ? 'Nothing has come back for a while, so it may have stopped. Stop it and ask again.' : working.text}
+              </p>
+              {long && <p className="uv-working__long" role="status">This is taking longer than usual. You can stop it and ask again.</p>}
+              <p className="uv-working__clock" aria-hidden="true">{clock(now - working.started)}</p>
+            </div>
+          </div>
+        )}
       </div>
+      <p className="uv-hidden" role="status">{heard}</p>
       {error && <p className="uv-error" role="alert">{error}</p>}
+      {note && <p className="uv-note" role="status">{note}</p>}
       <form className="uv-composer" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
-        <textarea
-          rows={2}
-          value={draft}
-          aria-label={`Ask about ${about ? about.name : 'the universe'}`}
-          placeholder={`Ask about ${about ? about.name : 'anything in this universe'}`}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(draft); } }}
-        />
-        <button type="submit" className="editorial-button" disabled={Boolean(thinking) || !draft.trim()}>Send</button>
+        {suggestion && <span id={hint} className="uv-hidden">Press Tab to use the suggested message.</span>}
+        <div className="uv-composer__field">
+          <textarea
+            className={suggestion ? 'uv-composer__input uv-composer__input--hinted' : 'uv-composer__input'}
+            rows={2}
+            value={draft}
+            aria-label={`Ask about ${about ? about.name : 'the universe'}`}
+            aria-describedby={suggestion ? hint : undefined}
+            placeholder={suggestion || `Ask about ${about ? about.name : 'anything in this universe'}`}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // The suggestion is taken with Tab, as in Claude Code; with nothing suggested, Tab moves on as usual.
+              if (e.key === 'Tab' && !e.shiftKey && suggestion) { e.preventDefault(); setDraft(suggestion); return; }
+              if (e.key === 'Escape' && suggestion) { e.preventDefault(); setPutAway(turns.length); return; }
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(draft); }
+            }}
+          />
+          {suggestion && (
+            <button type="button" className="editorial-button editorial-button--ghost uv-suggest" onClick={() => setDraft(suggestion)}>
+              <span className="uv-suggest__keys"><kbd className="uv-kbd">Tab</kbd> to use</span>
+              <span className="uv-suggest__touch">Use it</span>
+            </button>
+          )}
+        </div>
+        {waiting
+          ? <button type="button" className="editorial-button" onClick={() => working?.stop.abort()}>Stop</button>
+          : <button type="submit" className="editorial-button" disabled={!draft.trim()}>Send</button>}
       </form>
     </section>
   );

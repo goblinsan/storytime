@@ -183,6 +183,26 @@ agent can say which most needs refining next and why, when asked.
   open-questions list for each story, which the collaborator brings back at
   the moment it matters.
 
+- **The focus beside the conversation (2026-10-17):** the thing in view sits
+  in a panel to the right of the conversation, not above it, with no Fold or
+  Show to manage (of three sketches, the operator chose this one). The panel
+  has two views of the subject, and a switch between them: "For your
+  question", arranged around the latest answer (what it drew on comes first,
+  a related record such as Taruc's opens in place, a shared name brings a
+  short summary of the others who have it, the rest of the record waits
+  below), and "The record", the subject's normal record. Choosing something
+  new opens its record; asking moves the panel to the arranged view, unless
+  the author chose the record, in which case it stays and the switch shows
+  there is something new. The panel never rearranges while the author reads.
+- **Seeing that it is working (2026-10-17):** while an answer is on its way,
+  the conversation shows what is happening, as the server reports it, and for
+  how long; it says so when it has heard nothing for a while.
+- **A suggested next message (2026-10-17):** after an answer, the agent's
+  suggestion for what to send next waits in the box, taken with Tab, as in
+  Claude Code.
+- **The left side folds to icons (2026-10-17),** one for each part of the
+  universe, still marking where the thing in view lives.
+
 ## Not decided yet
 
 - Where the overview and the conversation sit on the page, and how the

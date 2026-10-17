@@ -2592,13 +2592,44 @@ export const editorialApi = {
     return request<ViewItem>('GET', `/universe-view/${encodeURIComponent(universeId)}/item/${encodeURIComponent(kind)}/${encodeURIComponent(itemId)}`, { signal });
   },
 
-  /** Talk about what is in view; pictures in view are shown to the agent. */
+  /**
+   * Talk about what is in view; pictures in view are shown to the agent. The
+   * answer comes as a stream, so `onStage` hears where it has got to (and
+   * that the server is still waiting on the agent) before it arrives.
+   */
   async viewConverse(
     universeId: string,
     body: { inView: { kind: string; id: string } | null; thread: Array<{ role: 'author' | 'agent'; text: string; about?: string }>; message: string },
-    signal?: AbortSignal,
+    { signal, onStage }: { signal?: AbortSignal; onStage?: (stage: ViewStage) => void } = {},
   ): Promise<ViewAnswer> {
-    return request<ViewAnswer>('POST', `/universe-view/${encodeURIComponent(universeId)}/converse`, { signal, body, details: true });
+    const response = await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/converse`, {
+      method: 'POST',
+      signal,
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.error === 'string' ? error.error : `The conversation could not be reached (${response.status}).`);
+    }
+    if (!response.body || !(response.headers.get('content-type') ?? '').includes('text/event-stream')) return response.json();
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      for (let at = buffer.indexOf('\n\n'); at >= 0; at = buffer.indexOf('\n\n')) {
+        const data = buffer.slice(0, at).split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('');
+        buffer = buffer.slice(at + 2);
+        if (!data) continue;
+        const stage = JSON.parse(data) as ViewStage;
+        if (stage.stage === 'answer') return stage.answer;
+        if (stage.stage === 'error') throw new Error(stage.error);
+        onStage?.(stage);
+      }
+    }
+    throw new Error('The answer stopped before it arrived. Ask again.');
   },
 };
 
@@ -2660,4 +2691,12 @@ export interface ViewAnswer {
   new: string;
   options: Array<{ label: string; text: string }>;
   ask: string;
+  /** The message the author is most likely to send next, offered in the box for Tab to take. */
+  next?: string;
 }
+/** Where an answer has got to, as the server says it: reading, asking the agent, still waiting on it. */
+export type ViewStage =
+  | { stage: 'reading' | 'asking'; text: string }
+  | { stage: 'waiting'; seconds: number }
+  | { stage: 'answer'; answer: ViewAnswer }
+  | { stage: 'error'; error: string };

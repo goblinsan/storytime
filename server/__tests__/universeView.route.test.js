@@ -165,6 +165,20 @@ describe('the conversation', () => {
     expect(mentions).not.toContain(`[place:${dock}]`);
   });
 
+  it('says where an answer has got to as it goes, when asked for a stream, and ends with the answer and a next message', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'She is recorded.', sources: [], new: '', options: [], ask: '', next: 'Show me what Mara knows about her' }));
+    const res = await request(app).post(`/api/universe-view/${U}/converse`).set('Accept', 'text/event-stream')
+      .send({ inView: { kind: 'character', id: ids.lyra }, thread: [], message: 'Who is she?' })
+      .buffer(true).parse((r, done) => { let text = ''; r.on('data', (c) => { text += c; }); r.on('end', () => done(null, text)); });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/text\/event-stream/);
+    const events = String(res.body).split('\n\n').filter(Boolean).map((chunk) => JSON.parse(chunk.replace(/^data: /, '')));
+    expect(events.map((e) => e.stage)).toEqual(['reading', 'asking', 'answer']);
+    expect(events[0].text).toBe('Reading what is recorded about Lyra of the Outer Rim');
+    expect(events[1].text).toMatch(/^Codex is reading Lyra of the Outer Rim(,| and) \d+ records? that mentions? Lyra/);
+    expect(events[2].answer).toMatchObject({ written: 'She is recorded.', next: 'Show me what Mara knows about her' });
+  });
+
   it('hands the agent the picture in view and the records with their ids, and keeps only real sources', async () => {
     writeFileSync(reply, JSON.stringify({
       written: 'Nexus Prime is "a cluster of asteroids."', sources: [{ kind: 'place', id: ids.cluster }, { kind: 'place', id: 'made-up' }],
@@ -190,7 +204,7 @@ describe('the conversation', () => {
   });
 
   it('takes an answer that is not the JSON asked for as something new it said', () => {
-    expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '' });
+    expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '', next: '' });
   });
 });
 

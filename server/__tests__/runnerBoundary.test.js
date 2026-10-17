@@ -147,6 +147,15 @@ describe('running an agent', () => {
     await expect(runTool('claude', { path: claude }, 'SIGNIN')).rejects.toThrow(/not signed in/);
   });
 
+  it('stops an agent when whoever asked stops waiting, and says it was stopped', async () => {
+    const stop = new AbortController();
+    const started = Date.now();
+    const running = runTool('claude', { path: claude }, 'SLEEP', { signal: stop.signal, timeoutMs: 30_000 });
+    setTimeout(() => stop.abort(), 200);
+    await expect(running).rejects.toMatchObject({ code: 'stopped', message: 'Claude Code was stopped before it answered.' });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
   it('says why an agent failed when it says so only on its standard output, and how to sign in again', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     for (const pictures of [[], [{ bytes: png, mediaType: 'image/png' }]]) {

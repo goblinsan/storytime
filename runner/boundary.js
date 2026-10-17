@@ -277,7 +277,7 @@ const ONE_MEGABYTE = 1024 * 1024;
  */
 export async function runTool(name, chosen, prompt, {
   reach = 'answer', model, lookup = null, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
-  pictures = [],
+  pictures = [], signal = null,
 } = {}) {
   const tool = TOOLS[name];
   if (!tool) throw new BoundaryError(`No agent called "${name}".`, 'unknown');
@@ -334,6 +334,10 @@ export async function runTool(name, chosen, prompt, {
         reject(error);
       };
       const timer = setTimeout(() => stop(new BoundaryError(`${tool.label} took longer than ${Math.round(timeoutMs / 60_000)} minutes.`, 'timeout')), timeoutMs);
+      // Whoever asked has stopped waiting: the tool stops too, rather than answering nobody.
+      const abort = () => stop(new BoundaryError(`${tool.label} was stopped before it answered.`, 'stopped'));
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort, { once: true });
       child.stdout.on('data', (chunk) => {
         out += chunk;
         if (Buffer.byteLength(out) > maxOutputBytes) stop(new BoundaryError(`${tool.label} wrote more than an answer may be.`, 'too-long'));
@@ -341,6 +345,7 @@ export async function runTool(name, chosen, prompt, {
       child.stderr.on('data', (chunk) => { if (err.length < 64_000) err += chunk; });
       child.on('error', (error) => stop(error));
       child.on('close', (code) => {
+        signal?.removeEventListener('abort', abort);
         if (done) return;
         done = true;
         clearTimeout(timer);

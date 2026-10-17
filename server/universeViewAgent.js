@@ -55,7 +55,8 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     ' "sources": [{"kind": "place", "id": "the id in square brackets below"}],',
     ' "new": "your own ideas, inferences and suggestions: everything that is not in the records; empty if none",',
     ' "options": [{"label": "a short name", "text": "one or two sentences"}],',
-    ' "ask": "a question back, only when you cannot tell what the author means; otherwise empty"}',
+    ' "ask": "a question back, only when you cannot tell what the author means; otherwise empty",',
+    ' "next": "the message the author is most likely to want to send next, in their own voice, under 15 words; empty if nothing stands out"}',
     'Never put an invented detail in "written". When the records do not answer what the author asks about their',
     'world, say so in "written", then offer two to four genuinely different possibilities in "options", each built',
     'on something that is recorded (say what), unless the author only wanted the facts. Options are possibilities in',
@@ -113,7 +114,7 @@ export function readViewAnswer(text, known = new Map()) {
   let parsed = null;
   try { parsed = extractJson(raw); } catch { parsed = null; }
   if (!parsed || typeof parsed !== 'object' || (typeof parsed.written !== 'string' && typeof parsed.new !== 'string')) {
-    return { written: '', sources: [], new: raw, options: [], ask: '' };
+    return { written: '', sources: [], new: raw, options: [], ask: '', next: '' };
   }
   const seen = new Set();
   const sources = (Array.isArray(parsed.sources) ? parsed.sources : [])
@@ -129,5 +130,6 @@ export function readViewAnswer(text, known = new Map()) {
     new: typeof parsed.new === 'string' ? parsed.new.trim() : '',
     options,
     ask: typeof parsed.ask === 'string' ? parsed.ask.trim() : '',
+    next: typeof parsed.next === 'string' ? clip(parsed.next, 160) : '',
   };
 }
