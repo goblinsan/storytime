@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { editorialApi, type ViewRef } from '../api';
+import { EditorialApiError, editorialApi, type ViewRef } from '../api';
 import InView from '../components/InView';
 import UniverseTree from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
@@ -70,7 +70,15 @@ export default function UniverseView() {
       <div className="uv-body">
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
         <main className="uv-main">
-          {kind && itemId && item.error && <ErrorState title="That could not be opened" error={item.error} onRetry={item.retry} />}
+          {kind && itemId && item.error && (
+            <ErrorState
+              title="That could not be opened"
+              error={item.error instanceof EditorialApiError && item.error.status === 404
+                ? new Error('It is not in this universe any more: it may have been renamed or removed. Choose something else on the left.')
+                : item.error}
+              onRetry={item.retry}
+            />
+          )}
           {kind && itemId && !item.data && !item.error && <LoadingState label="Opening it" />}
           {item.data && <InView key={`${item.data.kind}:${item.data.id}`} item={item.data} universeId={universeId} />}
           {!kind && (

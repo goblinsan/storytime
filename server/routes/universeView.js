@@ -74,7 +74,7 @@ router.get('/:id/tree', async (req, res) => {
     db.all('SELECT id, title FROM stories WHERE type = \'universe\' ORDER BY title'),
     storiesOf(u),
     db.all('SELECT id, name, role AS detail FROM characters WHERE project_id = ? ORDER BY name', u),
-    db.all('SELECT id, name, region_type AS detail, parent_id AS "parentId" FROM locations WHERE project_id = ? ORDER BY name', u),
+    db.all('SELECT id, name, replace(region_type, \'_\', \' \') AS detail, parent_id AS "parentId" FROM locations WHERE project_id = ? ORDER BY name', u),
     db.all('SELECT id, title AS name, date AS detail, parent_id AS "parentId" FROM timeline_events WHERE project_id = ? ORDER BY year NULLS LAST, title', u),
     db.all('SELECT id, name FROM factions WHERE project_id = ? ORDER BY name', u),
     db.all('SELECT id, name, category AS detail FROM bestiary WHERE project_id = ? ORDER BY name', u),
@@ -168,6 +168,9 @@ async function firstNameOf(universeId, name) {
   return shared?.n === 1 ? first : null;
 }
 
+/** A stored kind ("asteroid_cluster") as words ("asteroid cluster"). */
+const words = (value) => (value == null || value === '' ? null : String(value).replace(/_/g, ' '));
+
 /** One thing in view, as it is recorded: what is written, its pictures, ties, where it turns up. */
 export async function viewItem(universeId, kind, itemId) {
   if (RECORDS[kind]) {
@@ -177,8 +180,8 @@ export async function viewItem(universeId, kind, itemId) {
     const record = await describeRecord(kind, itemId);
     const names = [row.name, kind === 'character' ? await firstNameOf(universeId, row.name) : null];
     const item = {
-      kind, id: row.id, name: row.name, detail: row.detail ?? null,
-      written: record?.fields ?? [],
+      kind, id: row.id, name: row.name, detail: words(row.detail),
+      written: (record?.fields ?? []).map((f) => (f.label === 'Kind' ? { ...f, value: words(f.value) } : f)),
       pictures: await picturesOf(universeId, spec.pictures, row.id),
       ties: await tiesOf(row.id),
       mentionedIn: await mentionedIn(universeId, names),
