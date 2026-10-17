@@ -41,7 +41,7 @@ export function threadForAgent(turns: ViewTurn[]) {
     role: t.role,
     about: t.about?.name,
     text: t.role === 'author' ? authorWords(t.option, t.text) : [
-      t.written, t.new, t.options.length ? `Options: ${t.options.map((o) => o.label).join('; ')}` : '', t.ask,
+      t.written, t.new, t.options.length ? `Options: ${t.options.map((o, n) => `${String.fromCharCode(65 + n)}. ${o.label}`).join('; ')}` : '', t.ask,
       t.changes?.length ? `Proposed ${t.changes.length} changes: ${t.kept ? (t.kept.undone ? 'kept, then undone' : 'kept') : 'not kept'}` : '',
     ].filter(Boolean).join('\n'),
   }));

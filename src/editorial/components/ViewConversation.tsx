@@ -53,6 +53,8 @@ interface Props {
 }
 
 const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
+/** Command on a Mac, Control elsewhere. */
+const onMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Options' letters as words: "A", "A and C", "A, C and D". */
 const listedLetters = (picked: number[]) => {
   const letters = picked.map((n) => String.fromCharCode(65 + n));
@@ -64,6 +66,8 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   const [draft, setDraft] = useState('');
   const [mixing, setMixing] = useState<{ turn: number; picked: number[] } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Which answer's options are in the box, so the ones still there when it is sent can be marked chosen.
+  const mixedFrom = useRef<{ turn: number; picked: number[] } | null>(null);
   const [working, setWorking] = useState<Working | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +84,14 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   const setTurns = (next: ViewTurn[]) => { latest.current = next; setTurnsState(next); keepViewThread(universeId, next); };
 
   useEffect(() => { onThread?.(turns); }, [turns, onThread]);
+
+  // The box grows with what is in it (up to a good part of the window), so a long draft can be read and trimmed.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 2, Math.max(120, window.innerHeight * 0.45))}px`;
+  }, [draft]);
 
   // A new answer is read from its first line, not its last.
   useEffect(() => { newest.current?.scrollIntoView({ block: 'start', behavior: glide() }); }, [turns.length]);
@@ -101,7 +113,16 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
     const before = latest.current;
     const at = before.length;
     setTurns([...before, { role: 'author', text: shown, about: askedAbout, pending: true, ...(option ? { option } : {}) }]);
-    setDraft('');
+    // The box is emptied only when it is what was sent; an option sent with a button leaves the author's draft alone.
+    if (!option) setDraft('');
+    setMixing(null);
+    // Options put in the box and still in what was sent are the ones gone with.
+    const mixed = !option && mixedFrom.current ? mixedFrom.current : null;
+    const t0 = mixed ? before[mixed.turn] : null;
+    const kept = t0 && t0.role === 'agent' && mixed
+      ? mixed.picked.filter((n) => t0.options[n] && message.includes(`${String.fromCharCode(65 + n)}. ${t0.options[n].label}`)).map((n) => t0.options[n].label)
+      : [];
+    if (!option) mixedFrom.current = null;
     setError(null);
     setNote(null);
     setHeard('');
@@ -120,16 +141,18 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
         onStage: (stage) => setWorking((w) => (w ? { ...w, heard: Date.now(), ...('text' in stage ? { text: stage.text } : {}) } : w)),
       });
       const answered: ViewTurn[] = [...settle({ pending: false }), { role: 'agent', about: askedAbout, ...answer }];
-      // The option gone with is marked on the answer that offered it.
-      setTurns(option && from !== undefined
-        ? answered.map((x, j) => (j === from && x.role === 'agent' ? { ...x, chosen: [...(x.chosen ?? []), option.label] } : x))
+      // The option gone with, or the ones mixed, are marked on the answer that offered them.
+      const marking = option && from !== undefined ? { turn: from, labels: [option.label] } : mixed && kept.length ? { turn: mixed.turn, labels: kept } : null;
+      setTurns(marking
+        ? answered.map((x, j) => (j === marking.turn && x.role === 'agent' ? { ...x, chosen: [...new Set([...(x.chosen ?? []), ...marking.labels])] } : x))
         : answered);
       setHeard('The answer is in.');
     } catch (e) {
       if (stop.signal.aborted) {
         // The author stopped it: the question goes back where it was written.
         setTurns(latest.current.filter((_, i) => i !== at));
-        if (!option) setDraft(message);
+        // Back in the box, unless the author has started something else there meanwhile.
+        if (!option) setDraft((d) => (d.trim() ? d : message));
         setNote(option ? "Stopped. Choose it again when you're ready." : 'Stopped. Your question is back in the box.');
       } else {
         // Nothing answered: the question stays where it was asked, to ask again.
@@ -198,18 +221,31 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
     return next.length ? { turn, picked: next } : null;
   });
 
-  /** Puts the checked options in the box, labeled, as the author's own words to trim or add to. */
+  /**
+   * Puts the checked options in the box, labeled, as the author's own words to trim or add to.
+   * Whatever is in the box already stays: the options go after it.
+   */
   const putInBox = (turn: number) => {
     const t = latest.current[turn];
     if (!t || t.role !== 'agent' || mixing?.turn !== turn) return;
     const lines = mixing.picked.map((n) => `${String.fromCharCode(65 + n)}. ${t.options[n].label}: ${t.options[n].text}`);
-    const text = `Go with these, as I have them here:\n\n${lines.join('\n\n')}`;
+    const text = draft.trim()
+      ? `${draft.replace(/\s+$/, '')}\n\n${lines.join('\n\n')}`
+      : `Go with these, as I have them here:\n\n${lines.join('\n\n')}`;
+    mixedFrom.current = { turn, picked: [...new Set([...(mixedFrom.current?.turn === turn ? mixedFrom.current.picked : []), ...mixing.picked])] };
     setDraft(text);
     setMixing(null);
-    // After the box has the words: the keyboard there, at their end.
-    window.setTimeout(() => { box.current?.focus(); box.current?.setSelectionRange(text.length, text.length); }, 0);
+    // After the box has the words: the keyboard there, at their end, in sight.
+    window.setTimeout(() => {
+      const el = box.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(text.length, text.length);
+      el.scrollTop = el.scrollHeight;
+    }, 0);
   };
 
+  const longDraft = draft.includes('\n');
   const last = turns.at(-1);
   // Only a suggestion about the thing in view, and not one the author put away.
   const suggestion = !working && !draft && last?.role === 'agent' && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
@@ -263,29 +299,37 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                     </div>
                   )}
                   {t.options.length > 0 && (
-                    <ol className="uv-options">{t.options.map((o, n) => {
+                    <>
+                    <span id={`${hint}-mix-${i}`} className="uv-hidden">Check options to put several in the box together.</span>
+                    <ol className="uv-options" aria-describedby={`${hint}-mix-${i}`}>{t.options.map((o, n) => {
                       const chosen = t.chosen?.includes(o.label);
                       const letter = String.fromCharCode(65 + n);
+                      const mixingHere = mixing?.turn === i;
+                      const picked = mixingHere && mixing.picked.includes(n);
                       return (
-                        <li key={n} className={chosen ? 'uv-option uv-option--chosen' : 'uv-option'}>
-                          <input type="checkbox" className="uv-option__pick" checked={mixing?.turn === i && mixing.picked.includes(n)}
-                            aria-label={`Check ${letter}, ${o.label}, to mix it with others`} onChange={() => pick(i, n)} />
-                          <span className="uv-option__letter">{letter}</span>
+                        <li key={n} className={`uv-option${chosen ? ' uv-option--chosen' : ''}${picked ? ' uv-option--picked' : ''}`}>
+                          <label className="uv-option__pickwrap">
+                            <input type="checkbox" className="uv-option__pick" checked={picked} aria-label={`${letter}, ${o.label}`} onChange={() => pick(i, n)} />
+                            <span className="uv-option__letter">{letter}</span>
+                          </label>
                           <span><span className="uv-option__label">{o.label}</span> {o.text}</span>
                           {chosen
                             ? <span className="uv-option__chosen"><FontAwesomeIcon icon={faCheck} aria-hidden="true" />Chosen</span>
-                            : (
+                            : mixingHere ? <span /> : (
+                              // While options are being checked, the box is the one way on, so nothing is sent by surprise.
                               <button type="button" className="editorial-button editorial-button--secondary uv-option__go" aria-disabled={waiting}
                                 aria-label={`Go with this: ${o.label}`} onClick={() => { if (!waiting) void send('', t.about, o, i); }}>Go with this</button>
                             )}
                         </li>
                       );
                     })}</ol>
+                    </>
                   )}
                   {mixing?.turn === i && (
                     <div className="uv-options__mix">
-                      <span className="uv-options__picked">{listedLetters(mixing.picked)} checked</span>
-                      <button type="button" className="editorial-button" onClick={() => putInBox(i)}>Put them in the box</button>
+                      <span className="uv-hidden" role="status">{listedLetters(mixing.picked)} checked</span>
+                      <button type="button" className="editorial-button" onClick={() => putInBox(i)}>Put {listedLetters(mixing.picked)} in the box</button>
+                      <button type="button" className="editorial-button editorial-button--ghost" onClick={() => setMixing(null)}>Clear</button>
                     </div>
                   )}
                   {t.ask && <p className="uv-answer__ask">{t.ask}</p>}
@@ -320,7 +364,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
         <div className="uv-composer__field">
           <textarea
             ref={box}
-            className={suggestion ? 'uv-composer__input uv-composer__input--hinted' : 'uv-composer__input'}
+            className={suggestion || longDraft ? 'uv-composer__input uv-composer__input--hinted' : 'uv-composer__input'}
             rows={2}
             value={draft}
             aria-label={`Ask about ${about ? about.name : 'the universe'}`}
@@ -331,9 +375,14 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
               // The suggestion is taken with Tab, as in Claude Code; with nothing suggested, Tab moves on as usual.
               if (e.key === 'Tab' && !e.shiftKey && suggestion) { e.preventDefault(); setDraft(suggestion); return; }
               if (e.key === 'Escape' && suggestion) { e.preventDefault(); setPutAway(turns.length); return; }
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(draft); }
+              // A draft of several lines is being edited: Enter makes a new line, and Command-Enter sends it.
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(draft); return; }
+              if (e.key === 'Enter' && !e.shiftKey && !longDraft) { e.preventDefault(); void send(draft); }
             }}
           />
+          {longDraft && !suggestion && (
+            <span className="uv-sendhint"><kbd className="uv-kbd">{onMac ? '⌘' : 'Ctrl'} Enter</kbd> to send</span>
+          )}
           {suggestion && (
             <button type="button" className="editorial-button editorial-button--ghost uv-suggest" onClick={() => setDraft(suggestion)}>
               <span className="uv-suggest__keys"><kbd className="uv-kbd">Tab</kbd> to use</span>

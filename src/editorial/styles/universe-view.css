@@ -314,6 +314,7 @@
 
 .uview .uv-turn--author {
   align-self: flex-end;
+  white-space: pre-line;
   padding: var(--editorial-space-2) var(--editorial-space-3);
   border-radius: var(--editorial-radius-md);
   background: var(--editorial-accent-primary-subtle);
@@ -344,19 +345,22 @@
 }
 
 .uview .uv-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-2); }
-.uview .uv-option { display: grid; grid-template-columns: auto 1.25rem minmax(0, 1fr) auto; gap: var(--editorial-space-2); align-items: start; padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); font-size: var(--editorial-font-size-sm); }
+.uview .uv-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--editorial-space-2); align-items: start; padding: var(--editorial-space-2) var(--editorial-space-1); border-top: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-control); font-size: var(--editorial-font-size-sm); }
+/* The checkbox and its letter are one target: clicking the letter checks it too. */
+.uview .uv-option__pickwrap { display: inline-flex; align-items: flex-start; gap: var(--editorial-space-2); cursor: pointer; }
 .uview .uv-option__pick { width: var(--editorial-space-4); height: var(--editorial-space-4); min-height: 0; margin: var(--editorial-space-1) 0 0; accent-color: var(--editorial-accent-primary); }
-/* Several checked: put in the box, to trim and send as the author's own words. */
-.uview .uv-options__mix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-3); padding-top: var(--editorial-space-2); border-top: 1px solid var(--editorial-border-hairline); }
-.uview .uv-options__picked { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-heading); }
+/* Checked: a ground, so the set reads at a glance. */
+.uview .uv-option--picked { background: var(--editorial-row-selected); }
+/* Several checked: put in the box, to trim and send as the author's own words; in sight while scrolling. */
+.uview .uv-options__mix { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-3); padding: var(--editorial-space-2) 0; border-top: 1px solid var(--editorial-border-hairline); background: var(--editorial-surface); }
 .uview .uv-option__go { white-space: nowrap; }
 .uview .uv-option--chosen .uv-option__label { color: var(--editorial-accent-on-selected); }
 .uview .uv-option__chosen { display: inline-flex; align-items: center; gap: var(--editorial-space-1); white-space: nowrap; font-size: var(--editorial-font-size-xs); font-weight: var(--editorial-weight-medium); color: var(--editorial-accent-on-selected); }
 
 @media (max-width: 600px) {
-  .uview .uv-option { grid-template-columns: auto 1.25rem minmax(0, 1fr); }
+  .uview .uv-option { grid-template-columns: auto minmax(0, 1fr); }
   .uview .uv-option__go,
-  .uview .uv-option__chosen { grid-column: 3; justify-self: start; }
+  .uview .uv-option__chosen { grid-column: 2; justify-self: start; }
 }
 .uview .uv-option__letter { color: var(--editorial-accent-on-selected); font-weight: var(--editorial-weight-medium); }
 .uview .uv-option__label { font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
@@ -496,6 +500,19 @@
    sits inside the field, so the box keeps its width as the hint comes and goes. */
 .uview .uv-composer__field { position: relative; flex: 1; min-width: 0; display: flex; }
 .uview .uv-composer__input--hinted { padding-right: calc(var(--editorial-space-16) + var(--editorial-space-12)); }
+
+/* Sending a draft of several lines: Command-Enter, shown where the Tab hint goes. */
+.uview .uv-sendhint {
+  position: absolute;
+  right: var(--editorial-space-2);
+  bottom: var(--editorial-space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--editorial-space-1);
+  font-size: var(--editorial-font-size-sm);
+  color: var(--editorial-text-muted);
+  pointer-events: none;
+}
 
 .uview .uv-suggest {
   position: absolute;
