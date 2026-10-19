@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { EditorialApiError, editorialApi, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import StoryMovement, { type PickedChapter } from '../components/StoryMovement';
@@ -10,7 +10,7 @@ import { ErrorState, LoadingState } from '../components/StateViews';
 import { universePath, viewPath } from '../paths';
 import { themeStyle } from '../themes';
 import { useAsync } from '../useAsync';
-import { lastInView, readViewThread, rememberInView, type ViewTurn } from '../viewThread';
+import { landOn, readViewThread, rememberInView, type ViewTurn } from '../viewThread';
 import '../styles/universe-view.css';
 
 /**
@@ -21,6 +21,9 @@ import '../styles/universe-view.css';
  * browser's Back steps back through it, and opening the view lands on what was
  * in view last.
  */
+
+/** Carried by the link to the universe as a whole, so choosing it is not mistaken for arriving. */
+const WHOLE = { whole: true };
 
 const appearanceNow = (): 'light' | 'dark' => {
   try {
@@ -33,6 +36,7 @@ const appearanceNow = (): 'light' | 'dark' => {
 export default function UniverseView() {
   const { id: universeId = '', kind, itemId } = useParams();
   const navigate = useNavigate();
+  const choseWhole = (useLocation().state as { whole?: boolean } | null)?.whole === true;
   const tree = useAsync((signal) => editorialApi.getUniverseTree(universeId, signal), [universeId]);
   const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
   const item = useAsync(
@@ -44,12 +48,14 @@ export default function UniverseView() {
   const [picked, setPicked] = useState<{ storyId: string; value: PickedChapter } | null>(null);
   const pickedHere = kind === 'story' && picked && picked.storyId === itemId ? picked.value : null;
 
-  // Land where the author left off.
+  // Land where the author left off, unless they chose the universe as a whole.
   useEffect(() => {
     if (kind && itemId) return;
-    const last = lastInView(universeId);
+    const last = landOn(universeId, choseWhole);
     if (last) navigate(viewPath(universeId, last.kind, last.id), { replace: true });
-  }, [universeId, kind, itemId, navigate]);
+    // Staying on the whole: mark this place as chosen, so coming Back to it stays too.
+    else if (!choseWhole) navigate(viewPath(universeId), { replace: true, state: WHOLE });
+  }, [universeId, kind, itemId, navigate, choseWhole]);
   useEffect(() => {
     if (kind && itemId && item.data) rememberInView(universeId, { kind, id: itemId });
   }, [universeId, kind, itemId, item.data]);
@@ -71,7 +77,7 @@ export default function UniverseView() {
         </label>
         {about && <span className="uv-bar__inview">In view: <strong>{about.name}</strong></span>}
         <span className="uv-bar__end">
-          {about && <Link className="editorial-link" to={viewPath(universeId)}>The universe as a whole</Link>}
+          {about && <Link className="editorial-link" to={viewPath(universeId)} state={WHOLE}>The universe as a whole</Link>}
           <Link className="editorial-link" to={universePath(universeId)}>Today's pages</Link>
         </span>
       </header>

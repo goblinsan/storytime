@@ -61,3 +61,15 @@ export function rememberInView(universeId: string, item: { kind: string; id: str
     window.localStorage.setItem(LAST, JSON.stringify({ ...all, [universeId]: item }));
   } catch { /* not kept */ }
 }
+/**
+ * Where the view of the universe itself goes. Arriving, it goes back to what was
+ * in view last; when the author chose the universe as a whole, it stays, and the
+ * whole is what is remembered, so coming back lands there too.
+ */
+export function landOn(universeId: string, choseWhole: boolean): { kind: string; id: string } | null {
+  if (choseWhole) {
+    rememberInView(universeId, null);
+    return null;
+  }
+  return lastInView(universeId);
+}
