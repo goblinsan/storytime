@@ -181,6 +181,28 @@ function agentRow(a, s) {
     settingUp === a.name ? reachPanel(a, s) : null);
 }
 
+// ── Pictures made by: ChatGPT, through Codex, whatever agent answers ──
+
+function drawingRow(d) {
+  const codex = d.codex;
+  const using = d.by === 'codex';
+  const signedOut = codex.signIn === 'signed-out' || codex.signIn === 'api-key';
+  const [tone, word] = !codex.found ? ['muted', 'Not installed']
+    : codex.signIn === 'signed-out' ? ['warn', 'Not signed in']
+      : codex.signIn === 'api-key' ? ['warn', 'Signed in with an API key']
+        : using ? ['good', 'Making pictures'] : ['muted', 'Ready'];
+  const actions = [];
+  if (codex.found && !signedOut && !using) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.picturesBy('codex')) }, 'Use this'));
+  if (using) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: () => act(() => window.desk.picturesBy(null)) }, 'Stop'));
+  const note = !codex.found ? 'Install Codex and sign in with ChatGPT, and it appears here.'
+    : signedOut ? 'Run "codex login" in a terminal and sign in with ChatGPT.'
+      : 'Draws with your ChatGPT plan: Codex uses its image tool and nothing else. It also gives pictures depth in Inspiration, whether or not it is chosen here.';
+  return el('li', { class: 'row' },
+    el('span', { class: 'row-name' }, 'ChatGPT, through Codex', el('span', { class: 'chip', dataset: { tone } }, word)),
+    el('span', { class: 'row-actions' }, ...actions),
+    el('p', { class: 'row-note' }, note));
+}
+
 function universeRow(u) {
   const id = `u-${u.id}`;
   return el('li', { class: 'row' },
@@ -230,6 +252,9 @@ function render() {
   // Numbered only while setting up, where the order is real: connect, then approve.
   $('agents-title').replaceChildren(...(ready || s.storage.chosen ? [] : [el('span', { class: 'step' }, '2')]), 'Your agent');
   $('agent-list').replaceChildren(...s.agents.map((a) => agentRow(a, s)));
+
+  $('drawing').hidden = !s.drawing;
+  if (s.drawing) $('drawing-list').replaceChildren(drawingRow(s.drawing));
 
   $('universes').hidden = !s.connected;
   $('universe-list').replaceChildren(...(s.universes.length

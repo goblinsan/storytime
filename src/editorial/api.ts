@@ -2637,10 +2637,11 @@ export const editorialApi = {
 
   /**
    * The universe's pictures for Inspiration, each with whether it has depth, and whether depth can be given here:
-   * by the author's ChatGPT, through Codex ('chatgpt'), not with the agent chosen ('needs-chatgpt'), or not at all.
+   * by the author's ChatGPT, through Codex, whatever agent answers ('chatgpt'), not yet (`depthNote` says why), or
+   * not at all.
    */
-  async getInspiration(universeId: string, signal?: AbortSignal): Promise<{ pictures: InspirationPicture[]; depth: InspirationDepth }> {
-    return request<{ pictures: InspirationPicture[]; depth: InspirationDepth }>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
+  async getInspiration(universeId: string, signal?: AbortSignal): Promise<{ pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null }> {
+    return request<{ pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null }>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
   },
 
   /** A picture, the outline of what is near in it, or its far scene, from this server, so the browser can read their pixels. */

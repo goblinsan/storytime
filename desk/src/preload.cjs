@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('desk', {
   setupAgent: (name, reach) => ask('desk:setup-agent', name, reach),
   agentOff: () => ask('desk:agent-off'),
   use: (name) => ask('desk:use', name),
+  picturesBy: (by) => ask('desk:pictures-by', by),
   universe: (id, answer) => ask('desk:universe', id, answer),
   pause: (paused) => ask('desk:pause', paused),
   login: (open) => ask('desk:login', open),

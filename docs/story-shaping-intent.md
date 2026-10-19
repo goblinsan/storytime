@@ -235,13 +235,19 @@ agent can say which most needs refining next and why, when asked.
   own ChatGPT, through Codex as their agent, for two pictures, once: the
   outline of what is near (the subject and whatever it stands, sits or leans
   on), and the far scene with that taken out and painted in. The near layer
-  is the picture's own pixels inside the outline. What is near and reaches
-  the picture's edges holds still while the far scene drifts behind it; what
-  floats free drifts twice as far ("Lyra is sitting on the Railing so she
-  should be moving with the railing"; "yes, build it that way"). With another
-  agent it says it needs ChatGPT. Setting the subject apart on its own
+  is the picture's own pixels inside the outline; the far layer is the
+  painting, laid where it matches the picture and brought to its colors
+  (ChatGPT moves and repaints a scene), and without motion the picture itself
+  is shown. What is near and reaches the picture's edges holds still while
+  the far scene drifts behind it; what floats free drifts twice as far ("Lyra
+  is sitting on the Railing so she should be moving with the railing"; "yes,
+  build it that way"). Codex draws whatever agent answers ("why can't i just
+  use Codex as what serves pictures?"). Setting the subject apart on its own
   (BiRefNet, then macOS) left a smudge and a subject sliding off its seat, and
-  was dropped.
+  was dropped. The gallery has Close, and buttons under the picture rather
+  than text links in the corner ("it was unclear how to get out of the
+  inspiration mode"; "I'm not a big fan of the text links in the top
+  right").
 
 ## Not decided yet
 

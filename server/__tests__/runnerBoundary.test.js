@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  CLAUDE_LOCKED, CLAUDE_LOOKUP, CLAUDE_LOOKUP_TOOLS, CODEX_DRAW, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, discover, levelsOf, lockedEnv, runTool,
+  CLAUDE_LOCKED, CLAUDE_LOOKUP, CLAUDE_LOOKUP_TOOLS, CODEX_DRAW, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, codexSignIn, discover, levelsOf, lockedEnv, runTool,
 } from '../../runner/boundary.js';
+import { standInCodex } from './support/standInCodex.js';
 
 const STAND_IN = `#!${process.execPath}
 const fs = require('fs');
@@ -98,7 +99,9 @@ describe('what each agent offers', () => {
 describe('drawing, for Inspiration', () => {
   it('gives Codex its image tool and the code mode it runs through, and nothing more than answer only gives it', async () => {
     const pairs = (args) => args.flatMap((a, i) => (a === '--disable' ? [] : args[i - 1] === '--disable' ? [`--disable ${a}`] : [a]));
-    expect(pairs(CODEX_DRAW)).toEqual(pairs(CODEX_LOCKED).filter((a) => a !== '--disable image_generation' && a !== '--disable code_mode_host'));
+    // Its events as JSON, so the run's name can be read: that is all it adds.
+    expect(pairs(CODEX_DRAW).filter((a) => a !== '--json')).toEqual(pairs(CODEX_LOCKED).filter((a) => a !== '--disable image_generation' && a !== '--disable code_mode_host'));
+    expect(CODEX_DRAW).toContain('--json');
     const seen = await report('draw', 'codex', { reach: 'draw' });
     expect(seen.argv.slice(0, CODEX_DRAW.length)).toEqual(CODEX_DRAW);
   });
@@ -106,6 +109,15 @@ describe('drawing, for Inspiration', () => {
   it('is not a reach the author chooses, and no other agent can be asked to draw', async () => {
     expect(levelsOf('codex')).not.toContain('draw');
     await expect(runTool('claude', { path: claude }, 'draw', { reach: 'draw' })).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('tells how Codex is signed in without asking a model, and passes on nothing it printed', async () => {
+    const said = async (signin) => codexSignIn({ path: standInCodex(path.join(dir, `signin-${signin}`), { signin }).path });
+    expect(await said('chatgpt')).toBe('chatgpt');
+    expect(await said('api-key')).toBe('api-key');
+    expect(await said('signed-out')).toBe('signed-out');
+    expect(await codexSignIn({ path: path.join(dir, 'no-such-codex') })).toBe('unknown');
+    expect(await codexSignIn(null)).toBe('unknown');
   });
 });
 

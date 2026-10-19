@@ -32,7 +32,10 @@ type Shown = { key: string; far: string; near: string | null; ratio: number; sub
 const forget = (shown: Shown | null) => { if (shown) [shown.far, shown.near].forEach((u) => { if (u) URL.revokeObjectURL(u); }); };
 
 export default function Drift({ universeId, picture, fit = 'cover', sweep = false, className = '' }: Props) {
-  const key = `${picture.id}:${picture.layered}`;
+  // Without motion there is nothing for depth to do: the picture itself, as the author made it.
+  const still = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const layered = picture.layered && !still;
+  const key = `${picture.id}:${layered}`;
   const [shown, setShown] = useState<Shown | null>(null);
   const [leaving, setLeaving] = useState<Shown | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -48,7 +51,7 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
     (async () => {
       const whole = await load('picture');
       // Without its depth (not kept here, say), the picture still drifts, whole.
-      const depth = picture.layered
+      const depth = layered
         ? await Promise.all([load('outline'), load('far')]).then(([outline, far]) => ({ outline, far })).catch(() => null)
         : null;
       const layers = await layersOf(whole, depth);
@@ -57,15 +60,18 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
         ratio: layers.width / layers.height, subject: layers.subject, anchored: layers.anchored,
       };
       if (stop.signal.aborted) { forget(next); return; }
-      // The picture before stays under the new one while it fades in.
+      // Another picture fades in over the one before. The same picture given depth takes its place at once: faded,
+      // the flat picture, zoomed and still drifting, shows through the still layer as a double image.
       const before = current.current;
       current.current = next;
-      setLeaving(before);
+      const same = before?.key.split(':')[0] === picture.id;
+      if (same) forget(before);
+      setLeaving(same ? null : before);
       setShown(next);
       setFailed(null);
     })().catch(() => { if (!stop.signal.aborted) setFailed(key); });
     return () => stop.abort();
-  }, [universeId, picture.id, picture.layered, key]);
+  }, [universeId, picture.id, layered, key]);
 
   // Once the new picture has faded in, the one before is let go.
   useEffect(() => {
@@ -76,19 +82,26 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
   useEffect(() => () => forget(current.current), []);
 
   const ratio = shown?.ratio ?? (picture.width && picture.height ? picture.width / picture.height : 1.5);
+  // A portrait behind the universe page shows its upper part, where a face usually is, not its middle.
+  const tall = ratio < 1;
   // The new frame is put before the one leaving, which keeps its place (and its motion) while it is covered.
   const frame = (s: Shown, gone: boolean) => (
     <div key={s.key} aria-hidden="true"
-      className={`uv-drift__frame${s.near && s.anchored ? ' uv-drift__frame--anchored' : ''}${gone ? ' uv-drift__frame--leaving' : ''}`}
+      className={`uv-drift__frame${s.near && s.anchored ? ' uv-drift__frame--anchored' : ''}${s.near && sweep ? ' uv-drift__frame--sweep' : ''}${gone ? ' uv-drift__frame--leaving' : ''}`}
       style={s.subject ? { '--uv-subject-x': s.subject.x, '--uv-subject-y': s.subject.y } as CSSProperties : undefined}>
       <img className="uv-drift__layer uv-drift__back" src={mediaUrl(s.far)} alt="" />
       {s.near && <img className="uv-drift__layer uv-drift__front" src={mediaUrl(s.near)} alt="" />}
     </div>
   );
   return (
-    <div className={`uv-drift uv-drift--${fit}${sweep ? ' uv-drift--sweep' : ''}${shown?.subject ? ' uv-drift--placed' : ''} ${className}`}
+    <div className={`uv-drift uv-drift--${fit}${shown?.subject ? ' uv-drift--placed' : ''}${tall ? ' uv-drift--tall' : ''} ${className}`}
       style={{ '--uv-drift-ratio': ratio } as CSSProperties}>
-      {shown && frame(shown, false)}
+      {shown ? frame(shown, false) : (
+        // The picture itself, still, while its layers are made, so the stage is never empty.
+        <div aria-hidden="true" className="uv-drift__frame uv-drift__frame--waiting">
+          <img className="uv-drift__layer uv-drift__still" src={mediaUrl(picture.url)} alt="" />
+        </div>
+      )}
       {leaving && leaving.key !== shown?.key && frame(leaving, true)}
       {failed === key && <p className="uv-drift__failed" role="alert">This picture could not be opened.</p>}
     </div>

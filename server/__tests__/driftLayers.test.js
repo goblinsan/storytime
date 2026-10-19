@@ -1,12 +1,14 @@
 /**
  * A drifting picture's layers, made in the browser (src/editorial/drift.ts)
- * from the picture and the outline of what is near in it: the near layer cut
- * out by the outline, where it is, and whether it reaches the picture's
- * edges, which decides how it moves ("Lyra is sitting on the Railing so she
- * should be moving with the railing").
+ * from the picture, the outline of what is near in it, and the far scene
+ * ChatGPT painted: the near layer cut out by the outline, where it is, and
+ * whether it reaches the picture's edges, which decides how it moves ("Lyra
+ * is sitting on the Railing so she should be moving with the railing"); the
+ * painting laid where it matches the picture (ChatGPT raised Slipway 9's
+ * horizon by a seventh of the picture) and brought to its colors.
  */
 import { describe, expect, it } from 'vitest';
-import { anchoredOf, cutOut, subjectOf } from '../../src/editorial/drift.ts';
+import { alignOf, anchoredOf, colorShiftOf, cutOut, subjectOf } from '../../src/editorial/drift.ts';
 
 /** A picture as RGBA, every pixel `color`. */
 const picture = (width, height, color) => {
@@ -53,5 +55,49 @@ describe('how the near layer moves', () => {
     expect(anchoredOf(outline(100, 60, [0, 59, 100, 60]), 100, 60)).toBe(false);
     // A speck at an edge, smaller than a hundredth of it.
     expect(anchoredOf(outline(400, 300, [0, 100, 4, 102]), 400, 300)).toBe(false);
+  });
+});
+
+describe('laying the painting on the picture', () => {
+  /** A scene as luminance, with texture enough to be told apart from itself moved; `up` moves it up by that many rows. */
+  const scene = (width, height, up = 0) => {
+    const luma = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const v = y + up;
+        luma[y * width + x] = 128 + 40 * Math.sin(x * 0.21 + v * 0.07) + 30 * Math.sin(x * 0.05 - v * 0.17) + 25 * Math.sin((x + v) * 0.11);
+      }
+    }
+    return luma;
+  };
+  const everywhere = (width, height) => new Uint8Array(width * height).fill(1);
+
+  it('finds how far ChatGPT moved the scene, and lays it back', () => {
+    const width = 96; const height = 64;
+    const fit = alignOf(scene(width, height), scene(width, height, 8), everywhere(width, height), width, height);
+    expect(fit.scale).toBe(1);
+    expect(fit.dy).toBeCloseTo(8, 5);
+    expect(fit.dx).toBeCloseTo(0, 5);
+    expect(fit.apart).toBeLessThan(0.1);
+  });
+
+  it('leaves a painting that already lines up where it is', () => {
+    const picture = scene(96, 64);
+    const fit = alignOf(picture, Float32Array.from(picture), everywhere(96, 64), 96, 64);
+    expect([fit.scale, fit.dx, fit.dy]).toEqual([1, 0, 0]);
+    expect(fit.apart).toBeCloseTo(0, 5);
+  });
+
+  it('brings the painting to the picture\'s colors, across what is near too', () => {
+    const width = 40; const height = 20;
+    const rgba = (r, g, b) => { const a = new Uint8ClampedArray(width * height * 4); for (let i = 0; i < width * height; i += 1) a.set([r, g, b, 255], i * 4); return a; };
+    const far = everywhere(width, height);
+    for (let y = 5; y < 15; y += 1) for (let x = 15; x < 25; x += 1) far[y * width + x] = 0;
+    const shift = colorShiftOf(rgba(150, 120, 90), rgba(110, 120, 130), far, width, height, 4);
+    for (const i of [0, 10 * width + 20, height * width - 1]) {
+      expect(shift[i * 3]).toBeCloseTo(40, 3);
+      expect(shift[i * 3 + 1]).toBeCloseTo(0, 3);
+      expect(shift[i * 3 + 2]).toBeCloseTo(-40, 3);
+    }
   });
 });

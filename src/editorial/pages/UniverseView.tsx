@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faEarthAmericas, faNewspaper, faPanorama } from '@fortawesome/free-solid-svg-icons';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import type { Layers } from '../components/MovementChart';
@@ -173,10 +175,19 @@ export default function UniverseView() {
             <strong aria-current="page">{about.name}</strong>
           </nav>
         )}
+        {/* Ways elsewhere, as buttons rather than text links ("I'm not a big fan of the text links in the top right"). */}
         <span className="uv-bar__end">
-          {about && <Link className="editorial-link" to={viewPath(universeId)} state={WHOLE}>The universe as a whole</Link>}
-          <Link className="editorial-link" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)}>Inspiration</Link>
-          <Link className="editorial-link" to={universePath(universeId)}>Today's pages</Link>
+          {about && (
+            <Link className="editorial-button editorial-button--ghost" to={viewPath(universeId)} state={WHOLE}>
+              <FontAwesomeIcon icon={faEarthAmericas} aria-hidden="true" />The universe as a whole
+            </Link>
+          )}
+          <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)}>
+            <FontAwesomeIcon icon={faPanorama} aria-hidden="true" />Inspiration
+          </Link>
+          <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)}>
+            <FontAwesomeIcon icon={faNewspaper} aria-hidden="true" />Today's pages
+          </Link>
         </span>
       </header>
       <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes[panelKey]), '--uv-panel-tall': px(sizes.panelTall) } as CSSProperties}>

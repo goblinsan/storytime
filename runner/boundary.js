@@ -76,14 +76,15 @@ export const CODEX_LOCKED = [
 export const CODEX_LOOKUP = [...CODEX_ALWAYS, '--sandbox', 'read-only'];
 
 /**
- * Codex drawing a picture for Inspiration (server/pictureLayers.js): a read-only sandbox,
- * its image tool and nothing else: no shell, apps, browser, plugins, hooks or web search.
- * Code mode stays on, because the image tool runs through it (with it off, Codex reports
- * the tool as disabled; found 2026-10-19). The picture it makes is kept where Codex keeps
- * the pictures it draws, and the answer names it.
+ * Codex drawing pictures (server/codexDraw.js): a read-only sandbox, its image tool and
+ * nothing else: no shell, apps, browser, plugins, hooks or web search. Code mode stays on,
+ * because the image tool runs through it (with it off, Codex reports the tool as disabled;
+ * found 2026-10-19). Its events come out as JSON, the first naming the run, and the
+ * pictures it draws are kept in a folder named after the run.
  */
 export const CODEX_DRAW = [
   ...CODEX_ALWAYS,
+  '--json',
   '--sandbox', 'read-only',
   '-c', 'web_search=disabled',
   ...['shell_tool', 'apps', 'browser_use', 'browser_use_external', 'computer_use',
@@ -148,7 +149,7 @@ export const TOOLS = {
       answer: (ctx) => [...CODEX_LOCKED, ...codexTail(ctx)],
       lookup: (ctx) => [...CODEX_LOOKUP, ...codexMcp(ctx.mcp), ...codexTail(ctx)],
       full: null,
-      // Not a reach the author chooses: what Inspiration uses to have a picture drawn.
+      // Not a reach the author chooses: how Codex draws pictures, whatever agent answers.
       draw: (ctx) => [...CODEX_DRAW, ...codexTail(ctx)],
     },
     install: 'https://developers.openai.com/codex/cli',
@@ -295,7 +296,7 @@ const ONE_MEGABYTE = 1024 * 1024;
  */
 export async function runTool(name, chosen, prompt, {
   reach = 'answer', model, lookup = null, timeoutMs = FIFTEEN_MINUTES, maxOutputBytes = ONE_MEGABYTE, spawnImpl = spawn, env: from = process.env,
-  pictures = [], signal = null,
+  pictures = [], signal = null, onOutput = null,
 } = {}) {
   const tool = TOOLS[name];
   if (!tool) throw new BoundaryError(`No agent called "${name}".`, 'unknown');
@@ -375,6 +376,8 @@ export async function runTool(name, chosen, prompt, {
       child.stdin.on('error', () => {});
       child.stdin.end(tool.prompt === 'stdin' ? run.input : '');
     });
+    // What the tool wrote as it worked, for a caller that reads its events (Codex drawing names its run there).
+    onOutput?.(stdout);
     const answer = tool.answer === 'file' ? await readFile(answerFile, 'utf8').catch(() => '') : run.read(stdout);
     if (Buffer.byteLength(answer) > maxOutputBytes) throw new BoundaryError(`${tool.label} wrote more than an answer may be.`, 'too-long');
     if (!answer.trim()) throw new BoundaryError(`${tool.label} answered with nothing.`, 'empty');
@@ -383,6 +386,38 @@ export async function runTool(name, chosen, prompt, {
     await rm(scratch, { recursive: true, force: true });
     await rm(answers, { recursive: true, force: true });
   }
+}
+
+/**
+ * How Codex is signed in, from `codex login status`, which asks no model: "chatgpt",
+ * "api-key", "signed-out", or "unknown" when it cannot be told. Nothing it prints is
+ * passed on, so no account detail or key leaves here.
+ */
+export async function codexSignIn(chosen, { spawnImpl = spawn, env: from = process.env, timeoutMs = 15_000 } = {}) {
+  if (!chosen?.path) return 'unknown';
+  return new Promise((resolve) => {
+    let said = '';
+    let settled = false;
+    const done = (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+    let child;
+    try {
+      child = spawnImpl(chosen.path, ['login', 'status'], { env: lockedEnv(chosen.path, { from, allow: TOOLS.codex.env }), shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch {
+      done('unknown');
+      return;
+    }
+    const timer = setTimeout(() => { child.kill('SIGKILL'); done('unknown'); }, timeoutMs);
+    const hear = (chunk) => { if (said.length < 4_000) said += chunk; };
+    child.stdout.on('data', hear);
+    child.stderr.on('data', hear);
+    child.on('error', () => done('unknown'));
+    child.on('close', (code) => {
+      if (/not logged in|not signed in/i.test(said)) done('signed-out');
+      else if (code === 0 && /chatgpt/i.test(said)) done('chatgpt');
+      else if (code === 0 && /api key/i.test(said)) done('api-key');
+      else done(code === 0 ? 'unknown' : 'signed-out');
+    });
+  });
 }
 
 /** Whether a tool answers at all at that reach: signed in, working, and printing its answer. */

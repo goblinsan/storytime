@@ -18,6 +18,8 @@ const EMPTY = {
   // No agent until the author chooses one (docs/contesora-desk-intent.md).
   agent: null,
   agents: {},
+  // Pictures made by: null (each universe's own picture service) or 'codex' (ChatGPT, through Codex).
+  picturesBy: null,
   approved: {},
   universes: {},
   paused: false,

@@ -13,8 +13,10 @@
  * site and the workstation share and whose servers cannot use a key kept in
  * this Mac's Keychain.
  */
+import { cannotDraw, codexReady, drawWithCodex, pictureRequest } from './codexDraw.js';
 import { env } from './env.js';
 import { generateWithComfy } from './imageAgent.js';
+import { keepBytes } from './mediaStore.js';
 import { isDesk } from './profile.js';
 
 export const parseSourceOptions = (options) => (typeof options === 'string' ? JSON.parse(options) : (options ?? {}));
@@ -23,6 +25,10 @@ export const parseSourceOptions = (options) => (typeof options === 'string' ? JS
  * The picture service chosen in Desk settings, as a source, or null.
  *
  *   CONTESORA_DESK_PICTURES={"kind":"comfyui","endpoint":"http://...","model":"...","options":{...}}
+ *   CONTESORA_DESK_PICTURES={"kind":"codex","label":"ChatGPT, through Codex"}
+ *
+ * Codex needs no key: it draws with the author's own ChatGPT sign-in
+ * (server/codexDraw.js), whatever agent answers.
  *
  * A hosted service's key is in CONTESORA_PICTURES_KEY, put there by Desk from
  * the Keychain, and named rather than carried, as a universe's source names
@@ -45,7 +51,7 @@ export function deskPictureSource() {
     kind: chosen.kind,
     endpoint: chosen.endpoint ?? '',
     model: chosen.model ?? '',
-    credential_env: chosen.kind === 'comfyui' ? '' : 'CONTESORA_PICTURES_KEY',
+    credential_env: chosen.kind === 'comfyui' || chosen.kind === 'codex' ? '' : 'CONTESORA_PICTURES_KEY',
     options: chosen.options ?? {},
     fromDesk: true,
   };
@@ -83,7 +89,28 @@ export async function drawPictures(source, { positive, negative = '', options = 
   switch (source.kind) {
     case 'comfyui':
       return generateWithComfy({ endpoint: source.endpoint, model: source.model, positive, negative, options, seed });
+    case 'codex':
+      return drawWithChatGPT({ positive, negative, options });
     default:
       throw new Error(`${source.kind} pictures are not wired up yet`);
   }
+}
+
+/**
+ * One picture from the author's ChatGPT, through Codex, kept the moment it
+ * arrives (it comes as bytes, not as a link), so the draft proposes a kept
+ * picture and keeping it is only a lookup (server/mediaStore.js keepImage).
+ */
+async function drawWithChatGPT({ positive, negative, options }) {
+  const ready = await codexReady();
+  const why = cannotDraw(ready);
+  if (why) throw new Error(`ChatGPT is chosen to make pictures. ${why}`);
+  const drawn = await drawWithCodex(ready.here, pictureRequest({ positive, negative, options }));
+  const urls = [];
+  for (const picture of drawn) {
+    const kept = await keepBytes(picture.bytes, picture.contentType);
+    if (!kept.stored) throw new Error(`The picture ChatGPT drew could not be kept: ${kept.detail}`);
+    urls.push(kept.url);
+  }
+  return urls;
 }

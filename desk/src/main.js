@@ -8,7 +8,7 @@ import * as store from './store.js';
 import { localStorage, runServerCommand, startServer } from './server.js';
 import { createRunner, pair } from './shared/core.js';
 import {
-  REACH, TOOLS, check, discover, levelsOf, runTool,
+  REACH, TOOLS, check, codexSignIn, discover, levelsOf, runTool,
 } from './shared/boundary.js';
 
 /**
@@ -281,6 +281,7 @@ async function view() {
     error: live.error || (localError ? `Contesora could not start: ${localError}` : null),
     agent: s.agent,
     agents,
+    drawing: { codex: await codexState().then(({ found, signIn }) => ({ found, signIn })), by: s.picturesBy ?? null },
     universes: Object.entries(s.universes).map(([id, u]) => ({ id, ...u })).sort((a, b) => a.title.localeCompare(b.title)),
     activity: s.activity.slice(0, 12),
     openAtLogin: app.getLoginItemSettings().openAtLogin,
@@ -398,6 +399,33 @@ function serverSettings() {
   return { ...database, ...pictures };
 }
 
+// ── Pictures: Codex draws with the author's ChatGPT, whatever agent answers ──
+//
+// "why can't i just use Codex as what serves pictures? why do i have to select it as the
+// agent as well?" (2026-10-19). store.picturesBy: null or 'codex'.
+
+let codexSeen = { at: 0, path: null, signIn: null };
+
+/** Codex on this Mac and how it is signed in, asked of Codex at most once a minute (or now, when `fresh`). */
+async function codexState(fresh = false) {
+  const found = await discover('codex', { paths: toolPaths() });
+  if (!found) return { found: false, path: null, signIn: null };
+  if (fresh || codexSeen.path !== found || Date.now() - codexSeen.at > 60_000) {
+    codexSeen = { at: Date.now(), path: found, signIn: await codexSignIn({ path: found }) };
+  }
+  return { found: true, path: found, signIn: codexSeen.signIn };
+}
+
+/** Where the server finds Codex to draw with (server/codexDraw.js), and the picture service chosen. */
+async function drawingEnv() {
+  const codex = await codexState();
+  if (!codex.path) return {};
+  return {
+    CONTESORA_DESK_CODEX: JSON.stringify({ path: codex.path }),
+    ...(store.get().picturesBy === 'codex' ? { CONTESORA_DESK_PICTURES: JSON.stringify({ kind: 'codex', label: 'ChatGPT, through Codex' }) } : {}),
+  };
+}
+
 /** The agent the server runs (server/deskAgent.js), when one is chosen. */
 async function agentEnv() {
   if (store.get().paused) return {};
@@ -441,7 +469,7 @@ async function startLocal() {
       root: serverRoot(),
       ...settings,
       port,
-      extraEnv: { ...settings.extraEnv, ...(await agentEnv()) },
+      extraEnv: { ...settings.extraEnv, ...(await agentEnv()), ...(await drawingEnv()) },
       logFile: path.join(app.getPath('logs'), 'server.log'),
       onMessage: serverAsks,
     });
@@ -764,6 +792,16 @@ function registerIpc() {
     await store.update({ agent: null });
     await agentChanged();
   });
+  handle('desk:pictures-by', async (by) => {
+    if (by !== null && by !== 'codex') throw new Error('Desk does not know that picture service.');
+    if (by === 'codex') {
+      const codex = await codexState(true);
+      if (!codex.found) throw new Error('Codex is not on this Mac. Install it and sign in with ChatGPT.');
+      if (codex.signIn === 'signed-out' || codex.signIn === 'api-key') throw new Error('Codex is not signed in with ChatGPT. Run "codex login" in a terminal and sign in with ChatGPT.');
+    }
+    await store.update({ picturesBy: by });
+    await restartLocal();
+  });
   handle('desk:universe', async (id, answer) => {
     const universes = store.get().universes;
     if (!universes[id]) throw new Error('No such universe.');
@@ -941,8 +979,10 @@ async function smoke() {
     bridge: typeof window.desk?.view === 'function',
     node: typeof require !== 'undefined' || typeof process !== 'undefined',
     agents: [...document.querySelectorAll('#agent-list .row-name')].map((n) => n.textContent),
+    drawing: [...document.querySelectorAll('#drawing-list .row-name')].map((n) => n.textContent),
   })`);
   if (!page.bridge) failures.push('the preload bridge is missing');
+  if (!page.drawing.length) failures.push('Pictures made by is missing from the settings');
   if (page.node) failures.push('the page can reach Node');
 
   // The server, on a database inside Desk (a throwaway folder in smoke runs).
@@ -989,6 +1029,10 @@ async function smoke() {
   if (process.env.CONTESORA_DESK_SMOKE_SHOT) {
     const { writeFile } = await import('node:fs/promises');
     await writeFile(process.env.CONTESORA_DESK_SMOKE_SHOT.replace(/\.png$/, '-settings.png'), (await settingsView.webContents.capturePage()).toPNG());
+    // And further down, where Pictures made by is.
+    await settingsView.webContents.executeJavaScript(`document.getElementById('drawing')?.scrollIntoView({ block: 'center' }); true`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await writeFile(process.env.CONTESORA_DESK_SMOKE_SHOT.replace(/\.png$/, '-pictures.png'), (await settingsView.webContents.capturePage()).toPNG());
   }
   const oneWindow = {
     windows,

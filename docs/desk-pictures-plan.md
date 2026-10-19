@@ -9,7 +9,7 @@ Requiem keeps its ComfyUI. Decided with the operator on 2026-09-26.
 | Service | How it is paid for | Where its key lives |
 | --- | --- | --- |
 | ComfyUI, at any address: the operator's network, or this Mac | Nothing | No key |
-| Your agent, when it can draw (Codex today) | The agent's own plan (ChatGPT for Codex) | The agent's own sign-in |
+| ChatGPT, through Codex, whatever agent answers | The author's ChatGPT plan | Codex's own sign-in |
 | OpenAI (GPT Image) | API credits | Keychain |
 | Google (Gemini image, Imagen) | API credits | Keychain |
 | xAI (Grok image) | API credits | Keychain |
@@ -49,10 +49,19 @@ Requiem keeps its ComfyUI. Decided with the operator on 2026-09-26.
 - **The count** lives in Desk (its settings file), not in the database: the
   server asks Desk over its IPC channel before a paid picture and reports
   what it spent after.
-- **Codex as a picture service**: Desk runs Codex with its output as JSON,
-  reads the run's thread id, and takes the pictures Codex saved under
+- **Codex as a picture service** (`server/codexDraw.js`): the server runs
+  Codex at its drawing reach (its image tool and nothing else) with its output
+  as JSON, reads the run's thread id, and takes the pictures Codex saved under
   `$CODEX_HOME/generated_images/<thread id>/`. Nothing else in that folder is
   touched, so the author's own Codex sessions are never picked up.
+- **Codex draws whatever agent answers (2026-10-19).** "For people that have
+  multiple services (like me) why can't i just use Codex as what serves
+  pictures? why do i have to select it as the agent as well?" Desk hands its
+  server the Codex it found (`CONTESORA_DESK_CODEX`) whether or not it is the
+  agent, and checks the sign-in with `codex login status`, which asks no
+  model. Giving a picture depth in Inspiration uses it whenever it is signed
+  in with ChatGPT; drawing a universe's pictures uses it when ChatGPT is
+  chosen under "Pictures made by".
 
 ## Steps
 
@@ -69,11 +78,12 @@ Each ends when its tests pass.
    request each one is sent (size, count, the negative folded into the
    words), and the bytes read back. `Check` proves a key with a request
    that draws nothing.
-3. **Your agent draws.** The Desk agent as a picture service when it can
-   draw (Codex), taking only its own run's pictures.
+3. **Codex draws (done 2026-10-19).** ChatGPT, through Codex, as a picture
+   service whatever agent answers, taking only its own run's pictures.
 4. **Desk settings.** "Pictures made by": the service, its key, model,
    pictures per ask, monthly cap and this month's spend; Test. The count
-   and the cap over IPC.
+   and the cap over IPC. (Started 2026-10-19 with ChatGPT, through Codex,
+   which needs no key, cap or count.)
 5. **Collaborate with pictures.** Pictures the agent made come back in the
    answer with a way to keep them; `draw_picture` for agents that look
    things up.

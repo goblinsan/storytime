@@ -18,7 +18,8 @@ import db from '../db.js';
 import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, keepBytes, readKept } from '../mediaStore.js';
-import { FAR_PROMPT, NEEDS_CHATGPT, OUTLINE_PROMPT, depthOffer, draw, drawer } from '../pictureLayers.js';
+import { cannotDraw, codexReady, drawWithCodex } from '../codexDraw.js';
+import { FAR_PROMPT, OUTLINE_PROMPT, depthOffer } from '../pictureLayers.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
@@ -696,8 +697,8 @@ router.get('/:id/inspiration', async (req, res) => {
     if (!keptName(r.url)) continue;
     pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id) });
   }
-  // Whether Give it depth can be offered here, or should say it needs ChatGPT.
-  return res.json({ pictures, depth: await depthOffer() });
+  // Whether Give it depth can be offered here, or why not.
+  return res.json({ pictures, ...(await depthOffer()) });
 });
 
 const FILES = new Set(['picture', 'outline', 'far']);
@@ -720,8 +721,9 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
   const picture = universe ? await inspirationPicture(universe.id, req.params.pictureId) : null;
   if (!picture) return res.status(404).json({ error: 'There is no such picture in this universe.' });
-  const who = await drawer();
-  if (!who) return res.status(409).json({ error: NEEDS_CHATGPT });
+  const ready = await codexReady();
+  const why = cannotDraw(ready);
+  if (why) return res.status(409).json({ error: why });
   if (giving.has(picture.id)) return res.status(409).json({ error: 'This picture is already being given depth.' });
   giving.add(picture.id);
 
@@ -735,23 +737,21 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   res.on('close', () => { if (!res.writableFinished) stopped.abort(); });
   let beat = null;
   try {
-    const title = await pictureName(picture);
-    say({ stage: 'reading', text: `Reading ${title}` });
     const kept = await readKept(keptName(picture.url) ?? '');
     if (!kept) throw new Error('That picture is not kept here.');
     const started = Date.now();
     beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
     const shown = { bytes: kept.bytes, mediaType: kept.contentType ?? 'image/png' };
-    say({ stage: 'asking', text: 'Asking ChatGPT for the outline of what is near' });
-    const outline = await draw(who, OUTLINE_PROMPT, [shown], { signal: stopped.signal });
-    say({ stage: 'asking', text: 'Asking ChatGPT to paint the far scene' });
-    const far = await draw(who, FAR_PROMPT, [shown, { bytes: outline.bytes, mediaType: outline.contentType }], { signal: stopped.signal });
+    say({ stage: 'asking', text: '1 of 2: ChatGPT is outlining what is near' });
+    const [outline] = await drawWithCodex(ready.here, OUTLINE_PROMPT, [shown], { signal: stopped.signal });
+    say({ stage: 'asking', text: '2 of 2: ChatGPT is painting the scene behind it' });
+    const [far] = await drawWithCodex(ready.here, FAR_PROMPT, [shown, { bytes: outline.bytes, mediaType: outline.contentType }], { signal: stopped.signal });
     const keptOutline = await keepBytes(outline.bytes, outline.contentType);
     const keptFar = await keepBytes(far.bytes, far.contentType);
     const lost = [keptOutline, keptFar].find((k) => !k.stored);
     if (lost) throw new Error(`What ChatGPT drew could not be kept: ${lost.detail}`);
     const madeAt = new Date().toISOString();
-    const by = `ChatGPT through Codex${who.model ? ` (${who.model})` : ''}`;
+    const by = 'ChatGPT through Codex';
     await db.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint)
       VALUES (?, ?, 'picture_layers', ?::jsonb, 'accepted', ?)`,
     randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, outline: keptOutline.url, far: keptFar.url, by, madeAt }), `picture_layers:${picture.id}:${madeAt}`);

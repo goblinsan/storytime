@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DRAWN, standInCodex } from './support/standInCodex.js';
 
 const connection = process.env.CONTESORA_TEST_DATABASE_URL || process.env.STORYTIME_TEST_DATABASE_URL;
 if (!connection) throw new Error('Test database is required.');
@@ -69,6 +70,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.CONTESORA_DESK_PICTURES;
+  delete process.env.CONTESORA_CODEX_PATH;
+  delete process.env.CODEX_HOME;
   delete process.env.CONTESORA_MEDIA_DIR;
   delete process.env.CONTESORA_CANON_AGENT;
   await db.run('DELETE FROM stories WHERE id IN (?, ?)', bare, owned);
@@ -131,6 +134,47 @@ describe('drawing through one way', () => {
     desk('desk.safetensors');
     const { body } = await request(app).get(`/api/derivatives/panels/${ids.panelId}/image-prompt?projectId=${bare}`);
     expect(body).toMatchObject({ sourceId: 'desk', model: 'desk.safetensors' });
+  });
+});
+
+/**
+ * ChatGPT, through Codex, as the picture service chosen in Desk, whatever agent
+ * answers ("why can't i just use Codex as what serves pictures?", 2026-10-19):
+ * one picture, asked for in words with the shape the request wanted, kept the
+ * moment it arrives, so the draft proposes a kept picture.
+ */
+describe('drawing with ChatGPT through Codex', () => {
+  it('draws a portrait with the author\'s ChatGPT and proposes it kept', async () => {
+    const codex = standInCodex(path.join(storage, 'codex-bin'));
+    process.env.CODEX_HOME = path.join(storage, 'codex-home');
+    process.env.CONTESORA_CODEX_PATH = codex.path;
+    process.env.CONTESORA_DESK_PICTURES = JSON.stringify({ kind: 'codex', label: 'ChatGPT, through Codex' });
+    try {
+      const payload = await settled(await file(bare, 'character_image_request', { characterId: ids.characterId }));
+      expect(payload.failed).toBeUndefined();
+      expect(payload.proposed.images).toHaveLength(1);
+      const [url] = payload.proposed.images;
+      expect(url).toMatch(/^\/media-files\/[0-9a-f]{16}\.png$/);
+      const { readKept } = await import('../mediaStore.js');
+      expect((await readKept(url.split('/').pop())).bytes.equals(DRAWN)).toBe(true);
+      const [run] = codex.runs();
+      expect(run.prompt).toMatch(/^Use your image generation tool to draw one picture\. (Square|Portrait|Landscape)/);
+      expect(run.prompt).toMatch(/Wren/);
+      expect(run.argv).toContain('--json');
+    } finally {
+      delete process.env.CONTESORA_DESK_PICTURES;
+      delete process.env.CONTESORA_CODEX_PATH;
+    }
+  });
+
+  it('says what is missing when ChatGPT is chosen but Codex is not set up', async () => {
+    process.env.CONTESORA_DESK_PICTURES = JSON.stringify({ kind: 'codex' });
+    try {
+      const payload = await settled(await file(bare, 'character_image_request', { characterId: ids.characterId }));
+      expect(JSON.stringify(payload.failed)).toMatch(/ChatGPT is chosen to make pictures\. Codex is not set up here\./);
+    } finally {
+      delete process.env.CONTESORA_DESK_PICTURES;
+    }
   });
 });
 
