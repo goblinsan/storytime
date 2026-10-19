@@ -15,6 +15,9 @@ export type ViewTurn =
   // `chosen`: the labels of its options the author went with; `setAside` when the author left them open.
   | ({ role: 'agent'; about: ViewRef | null; kept?: Kept; chosen?: string[]; setAside?: boolean } & ViewAnswer);
 
+/** Prose without the [kind:id] an agent may have written into it (answers kept before the server took them out). */
+export const withoutIds = (text: string) => text.replace(/\s?\[([a-z_]+):([A-Za-z0-9_-]+)\]/g, '');
+
 /** What the author said, as the agent is told it: a chosen option, in full. */
 export const authorWords = (option: { label: string; text: string } | undefined, text: string) =>
   (option ? `Go with the option "${option.label}": ${option.text}` : text);

@@ -83,7 +83,7 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     ' "new": "your own ideas, inferences and suggestions: everything that is not in the records; empty if none",',
     ' "options": [{"label": "a short name", "text": "one or two sentences"}],',
     ' "ask": "a question back, only when you cannot tell what the author means; otherwise empty",',
-    ' "next": "the message the author is most likely to want to send next, in their own voice, under 15 words; empty if nothing stands out",',
+    ' "next": "the message the author is most likely to want to send next, in their own voice, under 15 words; empty if nothing stands out, empty right after a decision, and never one that restates an option or an open question",',
     ' "changes": [the edits, only when the author chooses an option or asks to change, add, fix or keep something: each',
     '   {"kind": "event", "id": "the id", "field": "a field listed below", "value": "the whole new text of that field"}',
     '   or {"tie": {"from": "character:id", "to": "character:id", "type": "a tie kind listed below", "note": "a few words"}}]}',
@@ -100,8 +100,9 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     'shorten it or drop what is there unless the decision removes it. Change only',
     'what the decision needs, and add a tie when a relationship is new. When the author sends options back, all or in',
     'part, several together or trimmed, their wording is the decision: make exactly that, combined, and nothing they',
-    'left out. Then "written" says in a sentence what is',
-    'recorded now, and "new" what the changes would make true; the changes themselves show the rest.',
+    'left out. Then "written" says what the records say now: nothing is recorded until the author keeps the changes, so',
+    'never write "Recorded now" or anything that says it is done; "new" says what the changes would record once kept; the',
+    'changes themselves show the rest. Never put a [kind:id] in what you write: name the thing, and list it in "sources".',
     'Offer options only about what the author is asking now. When you have just made the edits for a decision, leave',
     '"options" empty and do not raise the next open question: the author chooses what to take up next. Options the',
     'conversation marks as left open are closed: do not offer them, or others like them, again unless the author',
@@ -195,6 +196,10 @@ export function readChanges(list, known = new Map()) {
  * the changes it would make. An answer that is not the JSON asked for is kept,
  * as something new it said.
  */
+/** A [kind:id] the agent was shown, written into its prose: the author should read a name, never an id. */
+const MARKER = /\s?\[([a-z_]+):([A-Za-z0-9_-]+)\]/g;
+export const unmarked = (text) => String(text ?? '').replace(MARKER, '').trim();
+
 export function readViewAnswer(text, known = new Map()) {
   const raw = String(text ?? '').trim();
   let parsed = null;
@@ -203,7 +208,9 @@ export function readViewAnswer(text, known = new Map()) {
     return { written: '', sources: [], new: raw, options: [], ask: '', next: '', changes: [] };
   }
   const seen = new Set();
-  const sources = (Array.isArray(parsed.sources) ? parsed.sources : [])
+  // A [kind:id] written into the prose names a record it drew on.
+  const marked = [...`${parsed.written ?? ''} ${parsed.new ?? ''}`.matchAll(MARKER)].map((m) => ({ kind: m[1], id: m[2] }));
+  const sources = [...(Array.isArray(parsed.sources) ? parsed.sources : []), ...marked]
     .map((s) => ({ kind: String(s?.kind ?? ''), id: String(s?.id ?? '') }))
     .filter((s) => known.has(`${s.kind}:${s.id}`) && !seen.has(`${s.kind}:${s.id}`) && seen.add(`${s.kind}:${s.id}`))
     .map((s) => ({ ...s, name: known.get(`${s.kind}:${s.id}`) }));
@@ -219,15 +226,15 @@ export function readViewAnswer(text, known = new Map()) {
     }
   }
   const options = (Array.isArray(parsed.options) ? parsed.options : [])
-    .filter((o) => o && typeof o.text === 'string' && o.text.trim()).slice(0, 4)
-    .map((o, i) => ({ label: said(o.label) || `Option ${String.fromCharCode(65 + i)}`, text: o.text.trim() }));
+    .filter((o) => o && typeof o.text === 'string' && unmarked(o.text)).slice(0, 4)
+    .map((o, i) => ({ label: said(unmarked(o.label)) || `Option ${String.fromCharCode(65 + i)}`, text: unmarked(o.text) }));
   return {
-    written: typeof parsed.written === 'string' ? parsed.written.trim() : '',
+    written: typeof parsed.written === 'string' ? unmarked(parsed.written) : '',
     sources,
-    new: typeof parsed.new === 'string' ? parsed.new.trim() : '',
+    new: typeof parsed.new === 'string' ? unmarked(parsed.new) : '',
     options,
-    ask: typeof parsed.ask === 'string' ? parsed.ask.trim() : '',
-    next: typeof parsed.next === 'string' ? clip(parsed.next, 160) : '',
+    ask: typeof parsed.ask === 'string' ? unmarked(parsed.ask) : '',
+    next: typeof parsed.next === 'string' ? clip(unmarked(parsed.next), 160) : '',
     changes: readChanges(parsed.changes, known),
   };
 }

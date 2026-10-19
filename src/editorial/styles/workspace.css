@@ -3123,10 +3123,15 @@
    the rule and fixes the leak. */
 .editorial-app .editorial-button--toggle:hover:not(:disabled) {
   background-color: var(--editorial-surface-hover, #f2f0eb);
+  border-bottom-color: transparent;
   color: var(--editorial-text-muted, #57534e);
 }
 
+/* The rule is stated on hover too, both ways: left to the base hover, an
+   unpressed toggle took the filled button's hover border and looked pressed
+   while the pointer was on it (seen 2026-10-19 on the new view's layers). */
 .editorial-app .editorial-button--toggle[aria-pressed='true']:hover:not(:disabled) {
+  border-bottom-color: var(--editorial-accent-primary, #9a3412);
   color: var(--editorial-accent-primary, #9a3412);
 }
 

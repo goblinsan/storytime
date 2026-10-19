@@ -61,11 +61,14 @@
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: auto minmax(0, 1fr) min(var(--uv-panel, 26rem), 40vw);
 }
 
 /* The tree. */
 .uview .uv-nav {
+  grid-column: 1;
+  grid-row: 1;
   width: min(var(--uv-tree, 17rem), 32vw);
   overflow-y: auto;
   padding: var(--editorial-space-3);
@@ -197,20 +200,25 @@
 
 /* The middle: the conversation, with all the height for a record; for the universe as a whole
    or a story, the stories side by side or the story zoomed out take it, above the box. */
-.uview .uv-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.uview .uv-main { grid-column: 2; grid-row: 1; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /* Handles to resize the tree, the panel and, zoomed out, the conversation: unseen until pointed at or focused. */
-.uview .uv-splitter { position: absolute; z-index: 3; touch-action: none; }
+.uview .uv-splitter { position: relative; z-index: 3; touch-action: none; }
 .uview .uv-splitter::after { content: ''; position: absolute; background: transparent; transition: background-color 120ms ease-out; }
-.uview .uv-splitter--columns { top: 0; bottom: 0; width: 9px; cursor: col-resize; }
-.uview .uv-splitter--columns::after { top: 0; bottom: 0; left: 4px; width: 2px; }
-.uview .uv-splitter--tree { left: -5px; }
-.uview .uv-splitter--panel { right: -5px; }
+/* The column handles are cells of the page's grid, running the whole edge, the line on the edge itself: the
+   tree's handle lies over the middle's margin and the panel's over its own, clear of either scroll bar. */
+.uview .uv-splitter--columns { grid-row: 1 / -1; width: var(--editorial-space-2); cursor: col-resize; }
+.uview .uv-splitter--columns::after { top: 0; bottom: 0; left: 0; width: 2px; }
+.uview .uv-splitter--tree { grid-column: 1; justify-self: end; margin-right: calc(-1 * var(--editorial-space-2)); }
+.uview .uv-splitter--panel { grid-column: 3; justify-self: start; }
+.uview .uv-splitter--paneltall { display: none; }
 .uview .uv-splitter--rows { position: relative; flex: none; height: var(--editorial-space-2); margin: calc(-1 * var(--editorial-space-1)) 0; cursor: row-resize; }
 .uview .uv-splitter--rows::after { left: 0; right: 0; top: 3px; height: 2px; }
 .uview .uv-splitter:hover::after,
 .uview .uv-splitter:focus-visible::after { background: var(--editorial-accent-primary); }
 .uview .uv-body:has(.uv-nav--rail) .uv-splitter--tree { display: none; }
 .uview .uv-main.uv-main--sized .uv-conversation { flex: 0 0 var(--uv-conv); max-height: 80%; }
+.uview .uv-main.uv-main--unwritten .uv-story { flex: 0 0 auto; }
+.uview .uv-main.uv-main--unwritten .uv-conversation { flex: 1 1 auto; max-height: none; }
 .uview .uv-main__shelf { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); }
 .uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-4); }
 /* The box stays at the bottom while the stories or a story are zoomed out; the conversation above
@@ -263,6 +271,7 @@
 .uview .uv-story__working { margin: var(--editorial-space-5); align-items: center; }
 /* The chart's words, under it. */
 .uview .uv-story__themes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-4); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
+.uview .uv-story__themes--stacked { flex-direction: column; align-items: flex-start; }
 .uview .uv-story__theme { display: inline-flex; align-items: center; gap: var(--editorial-space-1); }
 .uview .uv-story__aside { color: var(--editorial-text-muted); }
 .uview .uv-story__glyph { display: inline-block; width: 0.75em; height: 0.75em; margin-right: var(--editorial-space-1); vertical-align: -0.05em; }
@@ -333,6 +342,8 @@
 /* The right: what is in view, as its record or arranged around the latest
    answer; it scrolls on its own, beside the conversation. */
 .uview .uv-focus {
+  grid-column: 3;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -347,6 +358,7 @@
 /* The picture whole, at its own shape, small. */
 .uview .uv-focus__thumb { flex: none; width: var(--editorial-space-12); height: auto; border-radius: var(--editorial-radius-md); }
 .uview .uv-kind { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.uview .uv-kind__detail { text-transform: none; letter-spacing: 0; }
 
 .uview .uv-focus__title {
   margin: 0;
@@ -496,6 +508,7 @@
 /* Checked: a ground, so the set reads at a glance. */
 .uview .uv-option--picked { background: var(--editorial-row-selected); }
 /* Several checked: put in the box, to trim and send as the author's own words; in sight while scrolling. */
+.uview .uv-changes__past { margin: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 .uview .uv-options__leave { align-self: flex-start; }
 .uview .uv-options__past { display: flex; flex-direction: column; gap: var(--editorial-space-1); }
 .uview .uv-options__pastlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
@@ -695,8 +708,11 @@
   .uview .uv-body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .uview .uv-nav { grid-row: 1 / span 2; }
   .uview .uv-splitter--panel { display: none; }
-  .uview .uv-focus { grid-column: 2; grid-row: 1; max-height: 34vh; border-left: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
-  .uview .uv-body:has(.uv-main--story, .uv-main--universe) .uv-focus { max-height: 24vh; }
+  .uview .uv-focus { grid-column: 2; grid-row: 1; max-height: var(--uv-panel-tall, 34vh); border-left: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
+  .uview .uv-body:has(.uv-main--story, .uv-main--universe) .uv-focus { max-height: var(--uv-panel-tall, 24vh); }
+  /* Above the middle, the panel's height has the handle, along its foot. */
+  .uview .uv-splitter--paneltall { display: block; grid-column: 2; grid-row: 1; align-self: end; height: var(--editorial-space-2); margin-bottom: calc(-1 * var(--editorial-space-1)); cursor: row-resize; }
+  .uview .uv-splitter--paneltall::after { left: 0; right: 0; top: 3px; height: 2px; }
   .uview .uv-main { grid-column: 2; grid-row: 2; }
 }
 
@@ -704,7 +720,8 @@
 @media (max-width: 900px) {
   .uview .uv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .uview .uv-nav { grid-row: 1; grid-column: 1; }
-  .uview .uv-splitter--tree { display: none; }
+  .uview .uv-splitter--tree,
+  .uview .uv-splitter--paneltall { display: none; }
   .uview .uv-focus { grid-row: 2; grid-column: 1; max-height: 35vh; }
   .uview .uv-main { grid-row: 3; grid-column: 1; }
   .uview .uv-nav { width: auto; max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--editorial-border-subtle); }

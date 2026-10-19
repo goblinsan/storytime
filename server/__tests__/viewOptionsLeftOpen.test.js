@@ -35,3 +35,30 @@ describe('options the author leaves open', () => {
     expect(prompt).toContain('the conversation you are shown is the one about it');
   });
 });
+
+/**
+ * The design critique of 2026-10-19 found the agent's answers opening with
+ * "Recorded now: Taruc is Lyra's older brother..." while every change still
+ * waited to be kept (none ever was), and a raw "[character:ea387063-...]" in
+ * what one answer wrote.
+ */
+describe('what an answer says before anything is kept', () => {
+  it('asks the agent never to say a change is recorded before the author keeps it', () => {
+    const prompt = buildViewPrompt({ universe: { title: 'Void Requiem' }, index: [], item: null, message: 'Make Taruc her brother' });
+    expect(prompt).toContain('nothing is recorded until the author keeps the changes');
+    expect(prompt).toContain('never write "Recorded now"');
+    expect(prompt).toContain('empty right after a decision, and never one that restates an option or an open question');
+  });
+
+  it('takes ids out of the prose and counts the record they name as drawn on', async () => {
+    const { readViewAnswer } = await import('../universeViewAgent.js');
+    const known = new Map([['character:ea387063-6cb4-4d7c-b4e4-c8df7b98018a', 'Taruc']]);
+    const answer = readViewAnswer(JSON.stringify({
+      written: 'Only one record names a brother: Taruc [character:ea387063-6cb4-4d7c-b4e4-c8df7b98018a], a mechanic.',
+      new: '', sources: [], options: [{ label: 'Brother [character:ea387063-6cb4-4d7c-b4e4-c8df7b98018a]', text: 'He is [character:ea387063-6cb4-4d7c-b4e4-c8df7b98018a] her brother.' }], ask: '',
+    }), known);
+    expect(answer.written).toBe('Only one record names a brother: Taruc, a mechanic.');
+    expect(answer.options[0]).toEqual({ label: 'Brother', text: 'He is her brother.' });
+    expect(answer.sources).toEqual([{ kind: 'character', id: 'ea387063-6cb4-4d7c-b4e4-c8df7b98018a', name: 'Taruc' }]);
+  });
+});

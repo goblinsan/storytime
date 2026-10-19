@@ -126,7 +126,8 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
         <div className="uv-focus__who">
           <span className="uv-kind">
             {KIND_WORD[item.kind] ?? item.kind}
-            {item.detail && item.detail.toLowerCase() !== (KIND_WORD[item.kind] ?? item.kind).toLowerCase() ? ` · ${item.detail.replace(/_/g, ' ')}` : ''}
+            {item.detail && item.detail.toLowerCase() !== (KIND_WORD[item.kind] ?? item.kind).toLowerCase()
+              ? <span className="uv-kind__detail"> · {item.detail.replace(/_/g, ' ')}</span> : null}
           </span>
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
@@ -181,7 +182,7 @@ function OnTheChart({ chart, onPickChapter }: { chart: ChartView; onPickChapter?
       {layers.story && (
         <section className="uv-section">
           <h2 className="uv-section__label">Story arc</h2>
-          {movement.question && <p className="uv-arranged__field"><span className="uv-arranged__name">The story's question</span> {movement.question}</p>}
+          {movement.question && <p className="uv-arranged__field"><span className="uv-arranged__name">The story's question:</span> {movement.question}</p>}
           {stakes.length > 1 && (
             <p className="uv-arranged__field">
               The stakes stand highest in {chapter(highest)} ({titled(highest)}) and lowest in {chapter(lowest)} ({titled(lowest)}).
@@ -220,7 +221,7 @@ function OnTheChart({ chart, onPickChapter }: { chart: ChartView; onPickChapter?
       {layers.themes && movement.themes.length > 0 && (
         <section className="uv-section">
           <h2 className="uv-section__label">Themes</h2>
-          <ul className="uv-story__themes">
+          <ul className="uv-story__themes uv-story__themes--stacked">
             {movement.themes.map((t) => (
               <li key={`${t.name}:${t.thread}`} className="uv-story__theme">
                 {swatch(t.thread)}{t.name} <span className="uv-story__aside">({shortName(t.thread)}, chapters {t.from} to {t.to})</span>

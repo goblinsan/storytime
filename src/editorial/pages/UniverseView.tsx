@@ -28,8 +28,14 @@ import '../styles/universe-view.css';
 /** Carried by the link to the universe as a whole, so choosing it is not mistaken for arriving. */
 const WHOLE = { whole: true };
 
-/** How wide the author has made the tree and the panel, and how tall the conversation under the stories, in pixels. */
-type Sizes = { tree?: number; panel?: number; conv?: number };
+/**
+ * How wide the author has made the tree and the panel (one width beside a record, another beside a story or
+ * the stories zoomed out, where it holds what the drawing shows), how tall the conversation under the
+ * stories, and on a narrow window how tall the panel above, in pixels.
+ */
+type Sizes = { tree?: number; panel?: number; panelZoom?: number; conv?: number; panelTall?: number };
+/** What the middle keeps whatever the tree and the panel are made: room for the drawing and the conversation. */
+const MIDDLE = 560;
 const SIZES = 'contesora.view.sizes';
 const readSizes = (): Sizes => {
   try {
@@ -112,6 +118,14 @@ export default function UniverseView() {
   const appearance = appearanceNow();
   // The stories, or a story, zoomed out above the conversation.
   const zoomed = !kind || kind === 'story';
+  // The panel keeps one width beside a record and another beside the stories; neither handle can squeeze the middle
+  // under what it needs, and each stops where the page itself caps the part (a third of the width, two fifths).
+  const panelKey = zoomed ? 'panelZoom' : 'panel';
+  // A story with no chapters has nothing to draw: the conversation, where it is shaped, takes the room.
+  const unwritten = Boolean(kind === 'story' && keptHere && !keptHere.chapters.length);
+  const wide = window.innerWidth;
+  const treeMost = Math.max(200, Math.round(Math.min(520, wide * 0.32, wide - (sizes[panelKey] ?? (zoomed ? 320 : 416)) - MIDDLE)));
+  const panelMost = Math.max(260, Math.round(Math.min(720, wide * 0.4, wide - (sizes.tree ?? 272) - MIDDLE)));
   const chart: ChartView | null = item.data && keptHere?.movement
     ? { storyTitle: item.data.name, movement: keptHere.movement, chapters: keptHere.chapters, layers } : null;
   const about: ViewRef | null = item.data ? { kind: item.data.kind, id: item.data.id, name: item.data.name } : null;
@@ -131,25 +145,33 @@ export default function UniverseView() {
           <Link className="editorial-link" to={universePath(universeId)}>Today's pages</Link>
         </span>
       </header>
-      <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes.panel) } as CSSProperties}>
+      <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes[panelKey]), '--uv-panel-tall': px(sizes.panelTall) } as CSSProperties}>
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
-        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : ''}${zoomed && sizes.conv ? ' uv-main--sized' : ''}`}
+        <Splitter label="Resize the tree" between="columns" className="uv-splitter--tree" value={sizes.tree ?? 272} min={200} max={treeMost}
+          measure={() => body.current?.querySelector('.uv-nav')?.getBoundingClientRect().width ?? 272}
+          fromPointer={(e) => e.clientX - (body.current?.getBoundingClientRect().left ?? 0)}
+          onShow={(n) => body.current?.style.setProperty('--uv-tree', `${n}px`)} onKeep={(n) => keepSize('tree', n)}
+          onReset={() => { body.current?.style.removeProperty('--uv-tree'); keepSize('tree', undefined); }} />
+        <Splitter label="Resize the panel" between="columns" className="uv-splitter--panel" reversed value={sizes[panelKey] ?? (zoomed ? 320 : 416)} min={260} max={panelMost}
+          measure={() => body.current?.querySelector('.uv-focus')?.getBoundingClientRect().width ?? 320}
+          fromPointer={(e) => (body.current?.getBoundingClientRect().right ?? 0) - e.clientX}
+          onShow={(n) => body.current?.style.setProperty('--uv-panel', `${n}px`)} onKeep={(n) => keepSize(panelKey, n)}
+          onReset={() => { body.current?.style.removeProperty('--uv-panel'); keepSize(panelKey, undefined); }} />
+        <Splitter label="Resize the panel" between="rows" className="uv-splitter--paneltall" value={sizes.panelTall ?? 200} min={96} max={Math.round(window.innerHeight * 0.6)}
+          measure={() => body.current?.querySelector('.uv-focus')?.getBoundingClientRect().height ?? 200}
+          fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
+          onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
+          onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
-          <Splitter label="Resize the tree" between="columns" className="uv-splitter--tree" value={sizes.tree ?? 272} min={200} max={520}
-            fromPointer={(e) => e.clientX - (body.current?.getBoundingClientRect().left ?? 0)}
-            onShow={(n) => body.current?.style.setProperty('--uv-tree', `${n}px`)} onKeep={(n) => keepSize('tree', n)}
-            onReset={() => { body.current?.style.removeProperty('--uv-tree'); keepSize('tree', undefined); }} />
-          <Splitter label="Resize the panel" between="columns" className="uv-splitter--panel" reversed value={sizes.panel ?? (zoomed ? 320 : 416)} min={260} max={720}
-            fromPointer={(e) => (body.current?.getBoundingClientRect().right ?? 0) - e.clientX}
-            onShow={(n) => body.current?.style.setProperty('--uv-panel', `${n}px`)} onKeep={(n) => keepSize('panel', n)}
-            onReset={() => { body.current?.style.removeProperty('--uv-panel'); keepSize('panel', undefined); }} />
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
           {kind === 'story' && item.data && (
             <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}
               kept={keptHere} onKept={onKept} layers={layers} onLayers={setLayers} onPickChapter={pickChapter} />
           )}
-          {zoomed && (
-            <Splitter label="Resize the conversation" between="rows" className="uv-splitter--conv" value={sizes.conv ?? 240} min={160} max={900}
+          {zoomed && !unwritten && (
+            <Splitter label="Resize the conversation" between="rows" className="uv-splitter--conv" value={sizes.conv ?? 240} min={160} max={Math.round(window.innerHeight * 0.7)}
+              measure={() => main.current?.querySelector('.uv-conversation')?.getBoundingClientRect().height ?? 240}
               fromPointer={(e) => (main.current?.getBoundingClientRect().bottom ?? 0) - e.clientY}
               onShow={(n) => { main.current?.classList.add('uv-main--sized'); main.current?.style.setProperty('--uv-conv', `${n}px`); }}
               onKeep={(n) => keepSize('conv', n)}

@@ -4,14 +4,15 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheck } from '@fortawesome/free-solid-svg-icons';
 import { KeepRefused, changeKey, editorialApi, isTieChange, type ViewChange, type ViewRef } from '../api';
 import { viewPath } from '../paths';
-import { authorWords, keepViewThread, readViewThread, threadForAgent, type ViewTurn } from '../viewThread';
+import { authorWords, keepViewThread, readViewThread, threadForAgent, withoutIds, type ViewTurn } from '../viewThread';
 import ViewChanges from './ViewChanges';
 
 /**
- * The one conversation of the universe's new view (docs/story-shaping-plan.md):
- * it follows whatever is in view. The author asks in plain words; the answer
- * keeps what the records say, with where it was found, apart from what is new.
- * Each exchange notes what it was about, and the whole conversation stays.
+ * The conversation of the universe's new view (docs/story-shaping-plan.md):
+ * each thing in view has its own, and the others are named as links. The
+ * author asks in plain words; the answer keeps what the records say, with where
+ * it was found, apart from what is new. Arriving at something, its newest
+ * exchange is in view.
  *
  * While an answer is on its way it says what is happening and for how long,
  * from what the server reports, and when it is taking long or has gone quiet;
@@ -23,9 +24,14 @@ import ViewChanges from './ViewChanges';
  * An answer's options can each be chosen with a button, which sends exactly
  * that option, so "go with A" never means the wrong A; the one chosen is
  * marked. Or several can be checked and put in the box, labeled, as words the
- * author edits (the first part of A, all of C and D) before sending. An answer that would change the records lists each change to keep,
- * all at once, with Undo; a field kept from one answer is marked as changed in
- * the others, which were written against what it said before.
+ * author edits (the first part of A, all of C and D) before sending. Only the
+ * newest answer's options wait on the author, and "Leave these open" stops
+ * them waiting (and the suggestion that would ask the same again).
+ *
+ * An answer that would change the records says it is not kept yet, and lists
+ * each change to keep, all at once, with Undo; a field kept from one answer is
+ * marked as changed in the others, which were written against what it said
+ * before. An older answer's changes not kept are one line, not a second Keep.
  */
 
 /** Time as a clock: 0:07, 1:42. */
@@ -76,6 +82,8 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   const [putAway, setPutAway] = useState<number | null>(null);
   const [keeping, setKeeping] = useState<number | null>(null);
   const [keepError, setKeepError] = useState<{ turn: number; message: string } | null>(null);
+  // Where options were last left open, so its note stays with that conversation.
+  const [leftOpen, setLeftOpen] = useState<string | null>(null);
   const latest = useRef(turns);
   const newest = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLDivElement>(null);
@@ -95,6 +103,9 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
 
   // A new answer is read from its first line, not its last.
   useEffect(() => { newest.current?.scrollIntoView({ block: 'start', behavior: glide() }); }, [turns.length]);
+  // Arriving at something, its newest exchange is in view (not the oldest).
+  const here = aboutKey(about);
+  useEffect(() => { newest.current?.scrollIntoView({ block: 'start', behavior: 'auto' }); }, [here]);
 
   // While an answer is on its way the clock runs: the wait is never a blank.
   useEffect(() => {
@@ -229,8 +240,9 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   const leaveOpen = (turn: number) => {
     setMixing(null);
     setTurns(latest.current.map((x, j) => (j === turn && x.role === 'agent' ? { ...x, setAside: true } : x)));
-    setNote('Left open. Ask about anything, or come back to them when you want.');
+    setLeftOpen(here);
   };
+  /** Puts the checked options in the box, labeled, for the author to trim before sending. */
   const putInBox = (turn: number) => {
     const t = latest.current[turn];
     if (!t || t.role !== 'agent' || mixing?.turn !== turn) return;
@@ -252,14 +264,17 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   };
 
   const longDraft = draft.includes('\n');
-  // The conversation about what is in view: its exchanges, and where the others are.
-  const here = aboutKey(about);
+  // The conversation about what is in view: its exchanges, and where the others are, the latest first.
   const shown = turns.flatMap((t, i) => (aboutKey(t.about) === here ? [i] : []));
   const lastShown = shown.at(-1) ?? -1;
-  const elsewhere = [...new Map(turns.filter((t) => aboutKey(t.about) !== here).map((t) => [aboutKey(t.about), t.about])).values()];
+  const others = [...new Map([...turns].reverse().filter((t) => aboutKey(t.about) !== here).map((t) => [aboutKey(t.about), t.about])).values()];
+  const elsewhere = others.slice(0, 6);
+  // The fields each answer's changes touch, to say when a later answer changes the same ones.
+  const touched = (t: ViewTurn) => (t.role === 'agent' && t.changes ? new Set(t.changes.map(changeKey)) : new Set<string>());
+  const laterChanges = (i: number) => shown.some((j) => j > i && [...touched(turns[j])].some((k) => touched(turns[i]).has(k)));
   const last = lastShown >= 0 ? turns[lastShown] : undefined;
   // Only a suggestion about the thing in view, and not one the author put away.
-  const suggestion = !working && !draft && last?.role === 'agent' && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
+  const suggestion = !working && !draft && last?.role === 'agent' && !last.setAside && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
     ? (last.next ?? '').trim() : '';
   // Gone quiet: the dot stops and the words say so, plainly, where the eye already is.
   const quiet = working !== null && now - working.heard > QUIET_MS;
@@ -282,6 +297,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                   : <Link className="editorial-link" to={viewPath(universeId)} state={{ whole: true }}>the universe as a whole</Link>}
               </span>
             ))}
+            {others.length > elsewhere.length && `, and ${others.length - elsewhere.length} more`}
           </p>
         )}
         {shown.map((i) => {
@@ -304,10 +320,14 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                 <div className="uv-turn uv-turn--agent">
                   {t.written && (
                     <div className="uv-answer">
-                      <span className="uv-answer__label">What's written</span>
-                      <p className="uv-answer__prose">{t.written}</p>
-                      {t.sources.length > 0 && (
-                        <div className="uv-chips">{t.sources.map((s) => (
+                      <span className="uv-answer__label">
+                        What's written
+                        {t.changes && t.changes.length > 0 && <span className="uv-badge">{t.kept && !t.kept.undone ? 'Kept' : 'Not kept yet'}</span>}
+                      </span>
+                      <p className="uv-answer__prose">{withoutIds(t.written)}</p>
+                      {/* The records it drew on, but not the thing in view: that is what the conversation is about. */}
+                      {t.sources.some((s) => `${s.kind}:${s.id}` !== here) && (
+                        <div className="uv-chips">{t.sources.filter((s) => `${s.kind}:${s.id}` !== here).map((s) => (
                           <Link key={`${s.kind}:${s.id}`} className="uv-chip" to={viewPath(universeId, s.kind, s.id)}>{s.name}</Link>
                         ))}</div>
                       )}
@@ -316,7 +336,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                   {t.new && (
                     <div className="uv-answer uv-answer--new">
                       <span className="uv-answer__label">New <span className="uv-badge">a suggestion, not canon</span></span>
-                      <p className="uv-answer__prose">{t.new}</p>
+                      <p className="uv-answer__prose">{withoutIds(t.new)}</p>
                     </div>
                   )}
                   {t.options.length > 0 && !open && (
@@ -324,7 +344,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                       <span className="uv-answer__label">{t.setAside ? 'Options, left open' : 'Options offered'}</span>
                       <ul className="uv-options__pastlist">{t.options.map((o, n) => (
                         <li key={n}>
-                          {String.fromCharCode(65 + n)}. {o.label}
+                          {String.fromCharCode(65 + n)}. <span className="uv-option__label">{withoutIds(o.label)}</span> {withoutIds(o.text)}
                           {t.chosen?.includes(o.label) && <span className="uv-option__chosen"><FontAwesomeIcon icon={faCheck} aria-hidden="true" />Chosen</span>}
                         </li>
                       ))}</ul>
@@ -368,11 +388,15 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                     </div>
                   )}
                   {t.ask && <p className="uv-answer__ask">{t.ask}</p>}
-                  {t.changes && t.changes.length > 0 && (
+                  {t.changes && t.changes.length > 0 && (i === lastShown || t.kept) ? (
                     <ViewChanges universeId={universeId} changes={t.changes} kept={t.kept} busy={keeping === i}
                       error={keepError?.turn === i ? keepError.message : null}
                       onKeep={(chosen) => void keep(i, chosen)} onUndo={() => void undo(i)} />
-                  )}
+                  ) : t.changes && t.changes.length > 0 ? (
+                    <p className="uv-changes__past">
+                      {t.changes.length === 1 ? '1 change' : `${t.changes.length} changes`} offered, not kept{laterChanges(i) ? '; a later answer changes the same fields' : ''}.
+                    </p>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -394,6 +418,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
       <p className="uv-hidden" role="status">{heard}</p>
       {error && <p className="uv-error" role="alert">{error}</p>}
       {note && <p className="uv-note" role="status">{note}</p>}
+      {leftOpen === here && <p className="uv-note" role="status">Left open. The agent won&rsquo;t raise them again unless you ask.</p>}
       <form className="uv-composer" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
         {suggestion && <span id={hint} className="uv-hidden">Press Tab to use the suggested message.</span>}
         <div className="uv-composer__field">

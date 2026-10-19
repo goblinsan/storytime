@@ -9,8 +9,8 @@ import { shortName } from '../viewWords';
  * them, by name, in their thread's color: the first thread's above it, the
  * others' below the threads with a line up to their mark. Layers add the
  * story arc (the stakes across the top), a diamond where a character's arc
- * breaks, and themes as bands along their threads; their words are written
- * under the chart (StoryMovement), so the drawing stays legible. What is left
+ * breaks, and themes as bands along their threads; their words are read in
+ * the panel beside (FocusPanel, "On the chart"), so the drawing stays legible. What is left
  * open after the last chapter is dashed; continuity questions are marked at
  * their chapter.
  *
