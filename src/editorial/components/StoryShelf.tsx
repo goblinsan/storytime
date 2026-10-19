@@ -13,7 +13,22 @@ interface Props { universeId: string; stories: TreeStory[]; current?: string | n
 
 const TELLING: Record<string, string> = { graphic_novel: 'a graphic novel', illustrated_novel: 'an illustrated novel', storybook: 'a storybook', story: 'a story' };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const clip = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+/** Text cut at a word, near `most` characters. */
+const clip = (text: string, most: number) => {
+  if (text.length <= most) return text;
+  const cut = text.slice(0, most);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), most * 0.6)).replace(/[\s,;:.]+$/, '')}…`;
+};
+/** When a story was last worked on, in words. */
+function lastWorked(touched: string | null | undefined, now = new Date()) {
+  const at = touched ? new Date(touched) : null;
+  if (!at || Number.isNaN(at.getTime())) return '';
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (days <= 0) return 'Worked on today';
+  if (days === 1) return 'Worked on yesterday';
+  return `Last worked on ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })}`;
+}
 
 /** Where a story stands, in a line. */
 function where(s: TreeStory) {
@@ -38,8 +53,10 @@ export default function StoryShelf({ universeId, stories, current = null, size }
             <Link className="uv-shelf__story" aria-current={current === s.id ? 'page' : undefined} to={viewPath(universeId, 'story', s.id)}>
               <span className="uv-shelf__name">{s.title}</span>
               <span className="uv-shelf__where">{where(s)}</span>
-              {size === 'large' && s.tellings.length > 0 && (
-                <span className="uv-shelf__aside">Told as {s.tellings.map((t) => TELLING[t.type] ?? t.type.replace(/_/g, ' ')).join(' and ')}</span>
+              {size === 'large' && (s.tellings.length > 0 || lastWorked(s.touched)) && (
+                <span className="uv-shelf__aside">
+                  {[s.tellings.length ? `Told as ${s.tellings.map((t) => TELLING[t.type] ?? t.type.replace(/_/g, ' ')).join(' and ')}` : '', lastWorked(s.touched)].filter(Boolean).join('. ')}
+                </span>
               )}
               {size === 'large' && s.premise && <span className="uv-shelf__premise">{clip(s.premise, 220)}</span>}
             </Link>

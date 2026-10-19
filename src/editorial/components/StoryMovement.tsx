@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { editorialApi, type Movement, type StoryMovement as Kept, type TreeStory, type ViewItem } from '../api';
 import MovementChart, { type Layers } from './MovementChart';
 import StoryShelf from './StoryShelf';
+import { shortName } from '../viewWords';
 
 /**
  * A story zoomed out, in the middle of the universe's new view, above the
@@ -38,14 +39,29 @@ const readLayers = (): Layers => {
   return { turns: true, story: false, themes: false, arcs: [] };
 };
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const shortName = (name: string) => name.replace(/^(Lord|Lady|Sir|Captain|Commander)\s+/i, '').split(/\s+/)[0];
-/** A phrase to run on in a sentence: its first letter small, its last stop gone. */
-const runOn = (text: string) => text.replace(/^./, (c) => c.toLowerCase()).replace(/[.\s]+$/, '');
+/**
+ * The names in a drawing: every word of its threads' names, and any word written with a capital
+ * after a small word somewhere in it ("memories of Solenne"), so a sentence can run on without
+ * making "Malakor" small.
+ */
+function namesIn(movement: Movement) {
+  const said = [movement.question, ...movement.turns.flatMap((t) => [t.label, t.note]), ...movement.arcs.flatMap((a) => [a.believes, a.becomes, a.breaks?.text ?? '']),
+    ...movement.themes.map((t) => t.name), ...movement.unshaped.map((u) => u.question), ...movement.flags.map((f) => f.text)].join(' ');
+  const names = new Set(movement.threads.flatMap((t) => t.name.split(/\s+/)));
+  for (const m of said.matchAll(/\b[a-z][\w'’-]*[,;:]?\s+([A-Z][\w’'-]*)/g)) names.add(m[1].replace(/['’]s$/, ''));
+  return names;
+}
+/** A phrase to run on in a sentence: its first letter small unless it starts with a name, its last stop gone. */
+const runOn = (text: string, names: Set<string>) => {
+  const first = text.match(/^[\w’'-]+/)?.[0].replace(/['’]s$/, '') ?? '';
+  return (names.has(first) || first === 'I' ? text : text.replace(/^./, (c) => c.toLowerCase())).replace(/[.\s]+$/, '');
+};
 
 /** The chart's words, under it, for the layers that are on: kept off the drawing so it stays legible. */
 function Notes({ movement, layers }: { movement: Movement; layers: Layers }) {
   const index = new Map(movement.threads.map((t, k) => [t.name, (k % 6) + 1]));
   const arcs = movement.arcs.filter((a) => layers.arcs.includes(a.thread));
+  const names = namesIn(movement);
   return (
     <div className="uv-story__notes">
       {layers.story && movement.question && (
@@ -54,17 +70,17 @@ function Notes({ movement, layers }: { movement: Movement; layers: Layers }) {
       {arcs.map((a) => (
         <p key={a.thread} className="uv-story__line">
           <span className="uv-story__key">{shortName(a.thread)}&rsquo;s arc</span>
-          {a.believes && <> Believes {runOn(a.believes)}.</>}
+          {a.believes && <> Believes {runOn(a.believes, names)}.</>}
           {a.breaks && (
             <>
               {' '}
               <svg className="uv-story__glyph" viewBox="0 0 12 12" aria-hidden="true">
                 <rect className={`uv-mv__break uv-mv__s${index.get(a.thread) ?? 1}`} x="2.5" y="2.5" width="7" height="7" transform="rotate(45 6 6)" />
               </svg>
-              In chapter {a.breaks.chapter}, {runOn(a.breaks.text)}.
+              In chapter {a.breaks.chapter}, {runOn(a.breaks.text, names)}.
             </>
           )}
-          {a.becomes && <> Becomes {runOn(a.becomes)}.</>}
+          {a.becomes && <> Becomes {runOn(a.becomes, names)}.</>}
         </p>
       ))}
       {layers.themes && movement.themes.length > 0 && (
@@ -78,10 +94,16 @@ function Notes({ movement, layers }: { movement: Movement; layers: Layers }) {
         </ul>
       )}
       {movement.unshaped.length > 0 && (
-        <p className="uv-story__line"><span className="uv-story__key">Not shaped yet</span> {movement.unshaped.map((u) => u.question).join(' ')}</p>
+        <div className="uv-story__line">
+          <span className="uv-story__key">Not shaped yet</span>
+          <ul className="uv-story__list">{movement.unshaped.map((u) => <li key={u.question}>{u.question}</li>)}</ul>
+        </div>
       )}
       {movement.flags.length > 0 && (
-        <p className="uv-story__line"><span className="uv-story__key uv-story__key--flag">Continuity</span> {movement.flags.map((f) => `Chapter ${f.chapter}: ${f.text}`).join(' ')}</p>
+        <div className="uv-story__line">
+          <span className="uv-story__key uv-story__key--flag">Continuity questions</span>
+          <ul className="uv-story__list">{movement.flags.map((f) => <li key={`${f.chapter}:${f.text}`}>Chapter {f.chapter}: {f.text}</li>)}</ul>
+        </div>
       )}
     </div>
   );
@@ -177,7 +199,7 @@ export default function StoryMovement({ universeId, story, stories, picked, onPi
         </div>
       )}
       <div className="uv-story__chart">
-        {drawing ? (
+        {drawing && (
           <div className="uv-working uv-story__working">
             <span className="uv-working__pulse" aria-hidden="true" />
             <div className="uv-working__words">
@@ -186,24 +208,27 @@ export default function StoryMovement({ universeId, story, stories, picked, onPi
             </div>
             <button type="button" className="editorial-button editorial-button--ghost" onClick={() => stop.current?.abort()}>Stop</button>
           </div>
-        ) : error ? (
+        )}
+        {error && !drawing && (
           <div className="uv-story__note">
-            <p className="uv-error" role="alert">{error}</p>
+            <p className="uv-error" role="alert">{movement ? `It could not be drawn again, so this is the drawing from before. ${error}` : error}</p>
             {kept?.chapters.length ? <button type="button" className="editorial-button editorial-button--secondary" onClick={() => void draw()}>Draw it again</button> : null}
           </div>
-        ) : !kept ? null : !kept.chapters.length ? (
+        )}
+        {!kept ? null : !kept.chapters.length ? (
           <p className="uv-story__note uv-muted">No chapters yet, so nothing to draw. Shape it in the conversation below; its seed and decisions are in the panel.</p>
         ) : movement ? (
           <>
             <MovementChart movement={movement} chapters={kept.chapters} layers={layers} picked={picked?.chapter.number ?? null} onPick={pick} />
+            <p className="uv-story__hint">{picked ? `Chapter ${picked.chapter.number} is open beside. Choose it again, or press Escape, to close it.` : 'Choose a chapter or a turning point to open it beside.'}</p>
             <Notes movement={movement} layers={layers} />
           </>
-        ) : (
+        ) : !drawing && !error ? (
           <div className="uv-story__note">
             <p className="uv-muted">It has not been drawn yet.</p>
             <button type="button" className="editorial-button editorial-button--secondary" onClick={() => void draw()}>Draw it</button>
           </div>
-        )}
+        ) : null}
       </div>
     </section>
   );

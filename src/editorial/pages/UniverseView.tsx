@@ -59,6 +59,18 @@ export default function UniverseView() {
   useEffect(() => {
     if (kind && itemId && item.data) rememberInView(universeId, { kind, id: itemId });
   }, [universeId, kind, itemId, item.data]);
+  // Escape closes a chapter chosen on the drawing, unless the author is typing.
+  const choosing = Boolean(pickedHere);
+  useEffect(() => {
+    if (!choosing) return undefined;
+    const close = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null;
+      if (e.key !== 'Escape' || e.defaultPrevented || at?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      setPicked(null);
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [choosing]);
 
   if (tree.error) return <div className="editorial-app uview"><ErrorState title="This universe could not be opened" error={tree.error} onRetry={tree.retry} /></div>;
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;

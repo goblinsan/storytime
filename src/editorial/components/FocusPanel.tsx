@@ -5,7 +5,7 @@ import type { PickedChapter } from './StoryMovement';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import type { ViewTurn } from '../viewThread';
-import { KIND_WORD } from '../viewWords';
+import { KIND_WORD, shortName } from '../viewWords';
 import InView from './InView';
 
 /**
@@ -100,7 +100,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
         <header className="uv-focus__head">
           <div className="uv-focus__who"><span className="uv-kind">Universe</span><h1 className="uv-focus__title">{universeTitle}</h1></div>
         </header>
-        <p className="uv-focus__hint">Choose anything on the left to put it here, or ask about the universe in the conversation.</p>
+        <p className="uv-focus__hint">Choose anything in the universe to put it here, or ask about it in the conversation.</p>
       </aside>
     );
   }
@@ -166,7 +166,7 @@ function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; pic
             <section className="uv-section">
               <h2 className="uv-section__label">What turns</h2>
               {picked.turns.map((t) => (
-                <p key={`${t.thread}:${t.label}`} className="uv-arranged__field"><span className="uv-arranged__name">{t.label}</span> <span className="uv-arranged__label">({t.thread})</span> {t.note}</p>
+                <p key={`${t.thread}:${t.label}`} className="uv-arranged__field"><span className="uv-arranged__name">{t.label}</span> <span className="uv-arranged__label">({shortName(t.thread)})</span> {t.note}</p>
               ))}
             </section>
           )}
@@ -178,8 +178,8 @@ function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; pic
           )}
           {picked.flags.length > 0 && (
             <section className="uv-section">
-              <h2 className="uv-section__label">Open questions</h2>
-              {picked.flags.map((f) => <p key={f} className="uv-arranged__field"><span className="uv-arranged__flag">continuity</span> {f}</p>)}
+              <h2 className="uv-section__label">Continuity questions</h2>
+              {picked.flags.map((f) => <p key={f} className="uv-arranged__field">{f}</p>)}
             </section>
           )}
           {chapter?.summary && (

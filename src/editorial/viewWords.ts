@@ -3,3 +3,6 @@ export const KIND_WORD: Record<string, string> = {
   character: 'Character', place: 'Place', event: 'Event', society: 'Society', creature: 'Creature',
   technology: 'Technology', picture: 'Picture', map: 'Map', story: 'Story', chapter: 'Chapter',
 };
+
+/** What a story's drawing and its words call a thread: its name without a title, the first word ("Malakor"). */
+export const shortName = (name: string) => name.replace(/^(Lord|Lady|Sir|Captain|Commander)\s+/i, '').split(/\s+/)[0];

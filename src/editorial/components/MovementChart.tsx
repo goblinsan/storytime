@@ -1,17 +1,24 @@
-import type { KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { Movement } from '../api';
+import { shortName } from '../viewWords';
 
 /**
  * A story's movement, drawn (docs/story-shaping-plan.md, step 3): its chapters
  * across, each main character's thread through the chapters they are in,
  * drawn in beside the first thread where they meet, and the turning points on
  * them, by name, in their thread's color: the first thread's above it, the
- * others' below the threads. Layers add the stakes across the top (the story
- * arc), a diamond where a character's arc breaks, and themes as bands along
- * their threads; their words are written under the chart (StoryMovement), so
- * the drawing stays legible. What is left open after the last chapter is
- * dashed; continuity questions are marked at their chapter. A chapter or a
- * turning point can be chosen, and opens in the panel beside.
+ * others' below the threads with a line up to their mark. Layers add the
+ * story arc (the stakes across the top), a diamond where a character's arc
+ * breaks, and themes as bands along their threads; their words are written
+ * under the chart (StoryMovement), so the drawing stays legible. What is left
+ * open after the last chapter is dashed; continuity questions are marked at
+ * their chapter.
+ *
+ * It is drawn at the width it has, in the app's own type, never shrunk to fit:
+ * a story with many chapters scrolls sideways instead. Chapters are what the
+ * keyboard moves between (arrow keys step along them); a turning point or a
+ * continuity mark opens its chapter too, by pointer. A chosen chapter opens in
+ * the panel beside.
  */
 
 export interface Layers { turns: boolean; story: boolean; themes: boolean; arcs: string[] }
@@ -24,44 +31,88 @@ interface Props {
   onPick: (chapter: number) => void;
 }
 
-const W = 1000;
-const LEFT = 132;
+const MIN_GAP = 88;
 const NEAR = 26;
 const APART = 40;
-const LINE = 12;
-/** About how wide a character of chart text is, to keep labels inside the drawing. */
-const CHAR = 6.2;
-/** Words to lines of about `most` characters, for text on a chart. */
-const wrap = (text: string, most: number, lines = 2) => {
+
+/** How wide text is in the chart's own font; estimated until the chart is on the page. */
+function measurer(font: string | null) {
+  const ctx = font ? document.createElement('canvas').getContext('2d') : null;
+  return (text: string, weight: number) => {
+    if (!ctx || !font) return text.length * 7.6;
+    ctx.font = `${weight} ${font}`;
+    return ctx.measureText(text).width;
+  };
+}
+/** Words to at most `lines` lines no wider than `max`, the last cut short if it must be. */
+function wrapTo(text: string, max: number, width: (t: string) => number, lines: number) {
   const out: string[] = [];
   let line = '';
-  for (const word of text.split(/\s+/)) {
-    if ((`${line} ${word}`).trim().length > most && line) { out.push(line); line = word; } else line = `${line} ${word}`.trim();
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && width(next) > max) { out.push(line); line = word; } else line = next;
   }
   if (line) out.push(line);
-  return out.length > lines ? [...out.slice(0, lines - 1), `${out.slice(lines - 1).join(' ').slice(0, most - 1)}…`] : out;
-};
-/** Where lines of text centered near x stay inside the drawing. */
-const inside = (x: number, lines: string[]) => {
-  const half = (Math.max(...lines.map((l) => l.length)) * CHAR) / 2;
-  return Math.min(W - 4 - half, Math.max(4 + half, x));
-};
-const shortName = (name: string) => name.replace(/^(Lord|Lady|Sir|Captain|Commander)\s+/i, '').split(/\s+/).slice(0, 2).join(' ');
+  if (out.length <= lines) return out;
+  const kept = out.slice(0, lines);
+  let last = `${kept[lines - 1]} ${out.slice(lines).join(' ')}`;
+  while (last.length > 1 && width(`${last}…`) > max) last = last.slice(0, -1).trimEnd();
+  kept[lines - 1] = `${last}…`;
+  return kept;
+}
 
 export default function MovementChart({ movement, chapters, layers, picked, onPick }: Props) {
+  // The width the chart has, and the type it is drawn in, read from the page.
+  const frame = useRef<HTMLDivElement>(null);
+  const chapterMarks = useRef<Array<SVGGElement | null>>([]);
+  const [room, setRoom] = useState<{ width: number; font: string; size: number } | null>(null);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return undefined;
+    const seen = new ResizeObserver(([entry]) => {
+      const style = getComputedStyle(el);
+      setRoom({ width: Math.floor(entry.contentRect.width), font: `${style.fontSize} ${style.fontFamily}`, size: Number.parseFloat(style.fontSize) || 13 });
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  const font = room?.font ?? null;
+  const measure = useMemo(() => measurer(font), [font]);
+  const bold = (t: string) => measure(t, 600);
+  const plain = (t: string) => measure(t, 400);
+  const size = room?.size ?? 13;
+  const LINE = Math.round(size * 1.3);
+  const cap = Math.round(size * 0.72);
+
   const n = chapters.length;
   const open = movement.unshaped.length > 0;
-  const right = open ? 150 : 72;
-  const x = (c: number) => (n === 1 ? LEFT + (W - LEFT - right) / 2 : LEFT + ((c - 1) * (W - LEFT - right)) / (n - 1));
+  // Room on the left for the threads' names, as wide as the longest.
+  const LEFT = Math.max(64, Math.ceil(Math.max(0, ...movement.threads.map((t) => measure(shortName(t.name), 400))) * 1.12) + 24);
+  const right = open ? Math.ceil(bold('Not shaped yet')) + 66 : 56;
+  const W = Math.max(room?.width ?? 760, LEFT + right + Math.max(0, n - 1) * MIN_GAP);
+  const span = W - LEFT - right;
+  const x = (c: number) => (n === 1 ? LEFT + span / 2 : LEFT + ((c - 1) * span) / (n - 1));
+  const column = n > 1 ? span / (n - 1) : Math.min(span, 240);
+  const labelMax = Math.max(72, Math.min(column - 14, 220));
+  const inside = (cx: number, lines: string[], width: (t: string) => number) => {
+    const half = Math.max(...lines.map(width)) / 2;
+    return Math.min(W - 4 - half, Math.max(4 + half, cx));
+  };
+
   const threads = movement.threads;
   const threadIndex = new Map(threads.map((t, k) => [t.name, k]));
   const kOf = (name: string) => threadIndex.get(name) ?? 0;
   const turns = layers.turns ? movement.turns : [];
+  const wrapped = turns.map((turn) => wrapTo(turn.label, labelMax, bold, 3));
 
   // Room above the first thread for its turning points, stacked where a chapter has several.
-  const mostAbove = Math.max(0, ...chapters.map((ch) => turns.filter((t) => t.chapter === ch.number && kOf(t.thread) === 0).length));
-  const top = layers.story ? 104 : 30;
-  const y0 = top + (mostAbove ? 50 + (mostAbove - 1) * 26 : 24);
+  const ABOVE = 16;
+  const aboveUsed = new Map<number, number>();
+  turns.forEach((turn, i) => {
+    if (kOf(turn.thread) === 0) aboveUsed.set(turn.chapter, (aboveUsed.get(turn.chapter) ?? 0) + wrapped[i].length * LINE + 4);
+  });
+  const top = layers.story ? 96 : 24;
+  const y0 = top + (aboveUsed.size ? ABOVE + Math.max(...aboveUsed.values()) : 12);
 
   // A thread that meets the first one is drawn in beside it where they meet, always in the same
   // place, so it never swaps with another; where it is apart it keeps its own lane, below them.
@@ -90,8 +141,6 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
   const breaks = movement.arcs.filter((a) => layers.arcs.includes(a.thread) && a.breaks);
   const breakAt = (thread: string, c: number) => breaks.find((a) => a.thread === thread && a.breaks!.chapter === c) ?? null;
 
-  // Turning points with where their labels go: the first thread's above it, stacked upward;
-  // the others' below every thread in that chapter, stacked downward, in their own color.
   // How low the threads run at each chapter: their points there, and any line passing it between two of its chapters.
   const low = new Map(chapters.map((ch) => {
     const ys = points.flatMap((ps) => {
@@ -103,136 +152,150 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
     });
     return [ch.number, Math.max(y0, ...ys)];
   }));
+
+  // Turning points with where their labels go: the first thread's above it, stacked upward;
+  // the others' below every thread in that chapter, stacked downward, with a line up to the mark.
   const above = new Map<number, number>();
   const below = new Map<number, number>();
-  const placed = turns.map((turn) => {
+  const placed = turns.map((turn, i) => {
     const p = at(turn.thread, turn.chapter);
-    const lines = wrap(turn.label, 22, 2);
-    const lx = inside(p.x, lines);
+    const lines = wrapped[i];
+    const lx = inside(p.x, lines, bold);
     if (p.k === 0) {
-      const stacked = above.get(turn.chapter) ?? 0;
-      above.set(turn.chapter, stacked + 1);
-      const last = p.y - 22 - stacked * 26;
-      return { turn, p, lines, lx, first: last - (lines.length - 1) * LINE };
+      const used = above.get(turn.chapter) ?? 0;
+      above.set(turn.chapter, used + lines.length * LINE + 4);
+      const last = p.y - ABOVE - used;
+      return { turn, p, lines, lx, first: last - (lines.length - 1) * LINE, leader: false };
     }
-    const from = below.get(turn.chapter) ?? (low.get(turn.chapter) ?? y0) + 24;
-    below.set(turn.chapter, from + lines.length * LINE + 8);
-    return { turn, p, lines, lx, first: from };
+    const first = below.get(turn.chapter) ?? (low.get(turn.chapter) ?? y0) + 12 + cap;
+    below.set(turn.chapter, first + lines.length * LINE + 6);
+    return { turn, p, lines, lx, first, leader: true };
   });
   const lowest = Math.max(y0, ...points.flat().map((p) => p.y));
-  const labelled = Math.max(0, ...[...below.values()].map((v) => v - 8 - LINE + 4));
+  const labelled = Math.max(0, ...[...below.values()].map((next) => next - 6 - LINE + Math.round(size * 0.3)));
   const flagRow = Math.max(lowest + 14, labelled + 10);
-  const columnEnd = movement.flags.length ? flagRow + 22 : flagRow;
-  const height = columnEnd + 54;
+  const flag = Math.round(size + 2);
+  const columnEnd = movement.flags.length ? flagRow + flag + 8 : flagRow;
+  const titles = chapters.map((ch) => wrapTo(ch.title.replace(/^Chapter \d+:\s*/i, ''), Math.max(72, Math.min(column - 10, 200)), plain, 3));
+  const height = columnEnd + LINE * (1 + Math.max(1, ...titles.map((t) => t.length))) + 12;
 
   // The stakes, as a line across the top: high stakes higher.
-  const stakes = movement.tension.map((v, i) => ({ x: x(i + 1), y: 46 + (1 - v) * 48 }));
-  const choose = (c: number) => (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(c); } };
-  const diamond = (cx: number, cy: number, size: number) => ({ x: cx - size / 2, y: cy - size / 2, width: size, height: size, transform: `rotate(45 ${cx} ${cy})` });
+  const stakes = movement.tension.map((v, i) => ({ x: x(i + 1), y: 40 + (1 - v) * 44 }));
+  const step = (i: number) => (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(chapters[i].number); }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      chapterMarks.current[Math.min(n - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1)))]?.focus();
+    }
+  };
+  const diamond = (cx: number, cy: number, side: number) => ({ x: cx - side / 2, y: cy - side / 2, width: side, height: side, transform: `rotate(45 ${cx} ${cy})` });
+  const half = Math.min(column / 2, 70);
 
   return (
-    <svg className="uv-mv" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`How it moves across its ${n} chapters${movement.question ? `: ${movement.question}` : ''}`}>
-      {layers.story && (
-        <g>
-          <text className="uv-mv__band" x="14" y="50">STAKES</text>
-          <text className="uv-mv__note" x="14" y="64">higher is higher</text>
-          <path className="uv-mv__stakes" d={pathOf(stakes)} />
-          {stakes.map((p, i) => <circle key={i} className="uv-mv__stake" cx={p.x} cy={p.y} r="2.5" />)}
-        </g>
-      )}
+    <div ref={frame} className="uv-story__drawing">
+      <svg className="uv-mv" width={W} height={height} viewBox={`0 0 ${W} ${height}`} role="group"
+        aria-label={`How it moves across its ${n} chapters${movement.question ? `: ${movement.question}` : ''}`}>
+        {layers.story && (
+          <g>
+            <text x="14" y="22"><tspan className="uv-mv__band">STORY ARC</tspan><tspan className="uv-mv__note" dx="8">the stakes, chapter by chapter</tspan></text>
+            <path className="uv-mv__stakes" d={pathOf(stakes)} />
+            {stakes.map((p, i) => <circle key={i} className="uv-mv__stake" cx={p.x} cy={p.y} r="2.5" />)}
+          </g>
+        )}
 
-      {/* Chapters, placed where they happen; each can be chosen. */}
-      {chapters.map((ch) => {
-        const named = ch.title.replace(/^Chapter \d+:\s*/i, '');
-        const title = wrap(named, 20, 2);
-        const tx = inside(x(ch.number), title);
-        return (
-          <g key={ch.id} className={picked === ch.number ? 'uv-mv__chapter uv-mv__chapter--picked' : 'uv-mv__chapter'}
-            role="button" tabIndex={0} aria-pressed={picked === ch.number} aria-label={`Chapter ${ch.number}: ${named}`}
-            onClick={() => onPick(ch.number)} onKeyDown={choose(ch.number)}>
-            <rect className="uv-mv__hit" x={x(ch.number) - 40} y={top} width="80" height={height - top} />
+        {/* Chapters, placed where they happen; each can be chosen, and the arrow keys step along them. */}
+        {chapters.map((ch, i) => (
+          <g key={ch.id} ref={(el) => { chapterMarks.current[i] = el; }}
+            className={picked === ch.number ? 'uv-mv__chapter uv-mv__chapter--picked' : 'uv-mv__chapter'}
+            role="button" tabIndex={0} aria-pressed={picked === ch.number} aria-label={`Chapter ${ch.number}: ${titles[i].join(' ')}`}
+            onClick={() => onPick(ch.number)} onKeyDown={step(i)}>
+            <rect className="uv-mv__hit" x={x(ch.number) - half} y={top} width={half * 2} height={height - top} />
             <line className="uv-mv__column" x1={x(ch.number)} y1={top} x2={x(ch.number)} y2={columnEnd} />
-            <text className="uv-mv__chnum" x={x(ch.number)} y={columnEnd + 18} textAnchor="middle">{ch.number}</text>
-            {title.map((line, i) => (
-              <text key={line} className="uv-mv__chtitle" x={tx} y={columnEnd + 33 + i * 13} textAnchor="middle">{line}</text>
+            <text className="uv-mv__chnum" x={x(ch.number)} y={columnEnd + LINE} textAnchor="middle">{ch.number}</text>
+            {titles[i].map((line, j) => (
+              <text key={`${j}:${line}`} className="uv-mv__chtitle" x={inside(x(ch.number), titles[i], plain)} y={columnEnd + LINE * (2 + j)} textAnchor="middle">{line}</text>
             ))}
           </g>
-        );
-      })}
+        ))}
 
-      {/* Themes, as bands along their thread. */}
-      {layers.themes && movement.themes.map((t, i) => {
-        const a = at(t.thread, t.from);
-        const b = at(t.thread, t.to);
-        const y = Math.min(a.y, b.y);
-        return (
-          <g key={`${t.name}-${i}`}>
-            <rect className={`uv-mv__theme uv-mv__t${(a.k % 6) + 1}`} x={a.x - 8} y={y - 10 - (i % 2) * 3} width={Math.max(16, b.x - a.x + 16)} height="20" rx="10" />
-            <title>{t.name}</title>
+        {/* Themes, as bands along their thread. */}
+        {layers.themes && movement.themes.map((t, i) => {
+          const a = at(t.thread, t.from);
+          const b = at(t.thread, t.to);
+          const y = Math.min(a.y, b.y);
+          return (
+            <g key={`${t.name}-${i}`}>
+              <rect className={`uv-mv__theme uv-mv__t${(a.k % 6) + 1}`} x={a.x - 8} y={y - 10 - (i % 2) * 3} width={Math.max(16, b.x - a.x + 16)} height="20" rx="10" />
+              <title>{t.name}</title>
+            </g>
+          );
+        })}
+
+        {/* What is left open after the last chapter. */}
+        {open && (
+          <g>
+            <path className="uv-mv__open" d={`M${x(n) + 10} ${y0} H ${x(n) + 46}`} />
+            <text className="uv-mv__label" x={x(n) + 54} y={y0 + Math.round(cap / 2)}>Not shaped yet</text>
+            <title>{movement.unshaped.map((u) => u.question).join(' ')}</title>
           </g>
-        );
-      })}
+        )}
 
-      {/* What is left open after the last chapter. */}
-      {open && (
-        <g>
-          <path className="uv-mv__open" d={`M${x(n) + 10} ${y0} H ${x(n) + 44}`} />
-          <text className="uv-mv__label" x={x(n) + 52} y={y0 + 4}>Not shaped yet</text>
-          <title>{movement.unshaped.map((u) => u.question).join(' ')}</title>
-        </g>
-      )}
+        {/* Lines from the turning points named below the threads up to their marks. */}
+        {placed.filter((l) => l.leader).map(({ p, lx, first }, i) => (
+          <line key={`lead-${i}`} className={`uv-mv__leader uv-mv__s${(p.k % 6) + 1}`} x1={p.x} y1={p.y + 9} x2={lx} y2={first - cap - 3} />
+        ))}
 
-      {/* Threads. */}
-      {threads.map((t, k) => (
-        <g key={t.name}>
-          <path className={`uv-mv__thread uv-mv__s${(k % 6) + 1}${k === 0 ? ' uv-mv__thread--lead' : ''}`} d={pathOf(points[k])} />
-          <text className={`uv-mv__name uv-mv__f${(k % 6) + 1}`} x={Math.max(8, points[k][0].x - 12)} y={points[k][0].y + 4} textAnchor="end">{shortName(t.name)}</text>
-          {points[k].map((p) => <circle key={p.c} className={`uv-mv__dot uv-mv__d${(k % 6) + 1}`} cx={p.x} cy={p.y} r="3" />)}
-        </g>
-      ))}
-
-      {/* Where an arc breaks with no turning point drawn there: a diamond on the thread (its words are under the chart). */}
-      {breaks.filter((a) => !turns.some((t) => t.thread === a.thread && t.chapter === a.breaks!.chapter)).map((a) => {
-        const p = at(a.thread, a.breaks!.chapter);
-        return (
-          <g key={`arc-${a.thread}`}>
-            <rect className={`uv-mv__break uv-mv__s${(p.k % 6) + 1}`} {...diamond(p.x, p.y, 12)} />
-            <title>{`${shortName(a.thread)}'s arc breaks here: ${a.breaks!.text}`}</title>
+        {/* Threads. */}
+        {threads.map((t, k) => (
+          <g key={t.name}>
+            <path className={`uv-mv__thread uv-mv__s${(k % 6) + 1}${k === 0 ? ' uv-mv__thread--lead' : ''}`} d={pathOf(points[k])} />
+            <text className={`uv-mv__name uv-mv__f${(k % 6) + 1}`} x={Math.max(8, points[k][0].x - 12)} y={points[k][0].y + Math.round(cap / 2)} textAnchor="end">{shortName(t.name)}</text>
+            {points[k].map((p) => <circle key={p.c} className={`uv-mv__dot uv-mv__d${(k % 6) + 1}`} cx={p.x} cy={p.y} r="3" />)}
           </g>
-        );
-      })}
+        ))}
 
-      {/* Turning points, on their thread, each opening its chapter; one where an arc breaks is a diamond. */}
-      {placed.map(({ turn, p, lines, lx, first }, i) => {
-        const broken = breakAt(turn.thread, turn.chapter);
-        const tint = (p.k % 6) + 1;
-        const said = broken ? `${turn.note} ${shortName(turn.thread)}'s arc breaks here: ${broken.breaks!.text}` : turn.note;
-        return (
-          <g key={`turn-${i}`} className="uv-mv__turn" role="button" tabIndex={0} aria-label={`Turn in chapter ${turn.chapter}: ${turn.label}. ${said}`}
-            onClick={() => onPick(turn.chapter)} onKeyDown={choose(turn.chapter)}>
-            {broken
-              ? <rect className={`uv-mv__turnmark uv-mv__s${tint}`} {...diamond(p.x, p.y, 13)} />
-              : <circle className={`uv-mv__turnmark uv-mv__s${tint}`} cx={p.x} cy={p.y} r="7" />}
-            {lines.map((line, j) => (
-              <text key={line} className={`uv-mv__turnlabel uv-mv__f${tint}`} x={lx} y={first + j * LINE} textAnchor="middle">{line}</text>
-            ))}
-            <title>{said}</title>
-          </g>
-        );
-      })}
+        {/* Where an arc breaks with no turning point drawn there: a diamond on the thread (its words are under the chart). */}
+        {breaks.filter((a) => !turns.some((t) => t.thread === a.thread && t.chapter === a.breaks!.chapter)).map((a) => {
+          const p = at(a.thread, a.breaks!.chapter);
+          return (
+            <g key={`arc-${a.thread}`}>
+              <rect className={`uv-mv__break uv-mv__s${(p.k % 6) + 1}`} {...diamond(p.x, p.y, 12)} />
+              <title>{`${shortName(a.thread)}'s arc breaks here: ${a.breaks!.text}`}</title>
+            </g>
+          );
+        })}
 
-      {/* Continuity questions, at their chapter, side by side. */}
-      {movement.flags.map((f, i) => {
-        const same = movement.flags.filter((o) => o.chapter === f.chapter);
-        const fx = x(f.chapter) + (same.indexOf(f) - (same.length - 1) / 2) * 18;
-        return (
-          <g key={`flag-${i}`}>
-            <rect className="uv-mv__flag" x={fx - 7} y={flagRow} width="14" height="14" rx="3" />
-            <text className="uv-mv__flagmark" x={fx} y={flagRow + 11} textAnchor="middle">?</text>
-            <title>{f.text}</title>
-          </g>
-        );
-      })}
-    </svg>
+        {/* Turning points, on their thread, each opening its chapter; one where an arc breaks is a diamond. */}
+        {placed.map(({ turn, p, lines, lx, first }, i) => {
+          const broken = breakAt(turn.thread, turn.chapter);
+          const tint = (p.k % 6) + 1;
+          const said = broken ? `${turn.note} ${shortName(turn.thread)}'s arc breaks here: ${broken.breaks!.text}` : turn.note;
+          return (
+            <g key={`turn-${i}`} className="uv-mv__turn" onClick={() => onPick(turn.chapter)}>
+              {broken
+                ? <rect className={`uv-mv__turnmark uv-mv__s${tint}`} {...diamond(p.x, p.y, 13)} />
+                : <circle className={`uv-mv__turnmark uv-mv__s${tint}`} cx={p.x} cy={p.y} r="7" />}
+              {lines.map((line, j) => (
+                <text key={`${j}:${line}`} className={`uv-mv__turnlabel uv-mv__f${tint}`} x={lx} y={first + j * LINE} textAnchor="middle">{line}</text>
+              ))}
+              <title>{said}</title>
+            </g>
+          );
+        })}
+
+        {/* Continuity questions, at their chapter, side by side; each opens it. */}
+        {movement.flags.map((f, i) => {
+          const same = movement.flags.filter((o) => o.chapter === f.chapter);
+          const fx = x(f.chapter) + (same.indexOf(f) - (same.length - 1) / 2) * (flag + 5);
+          return (
+            <g key={`flag-${i}`} className="uv-mv__flagged" onClick={() => onPick(f.chapter)}>
+              <rect className="uv-mv__flag" x={fx - flag / 2} y={flagRow} width={flag} height={flag} rx="3" />
+              <text className="uv-mv__flagmark" x={fx} y={flagRow + flag / 2 + Math.round(cap / 2)} textAnchor="middle">?</text>
+              <title>{f.text}</title>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
