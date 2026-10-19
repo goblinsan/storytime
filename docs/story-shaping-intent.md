@@ -202,6 +202,24 @@ agent can say which most needs refining next and why, when asked.
   Claude Code.
 - **The left side folds to icons (2026-10-17),** one for each part of the
   universe, still marking where the thing in view lives.
+- **A story zoomed out (2026-10-19):** the universe as a whole shows the
+  stories side by side with where each stands; a story shows its movement
+  across its chapters in the middle, the box staying at the bottom ("keep
+  the box at the bottom and build it").
+- **The panel holds what the drawing shows (2026-10-19):** "the right hand
+  panel should be where I can see the details of any of the context
+  information being viewed in the main panel". A story zoomed out opens the
+  panel on "On the chart": the words for each layer switched on (the story
+  arc, each character's arc, turning points, themes), with what is not
+  shaped yet and the continuity questions; the middle keeps the drawing.
+- **The conversation follows what is in view (2026-10-19):** each thing has
+  its own conversation, and the others are a link away; the agent hears the
+  one about what is asked about. Options are offered, never pressed: the
+  author can leave them open, the agent does not raise them again, and it
+  offers none right after recording a decision ("it is stuck with asking me
+  to make some decisions on options, but I don't want to make them").
+- **Panels resize (2026-10-19):** the tree, the panel and the conversation
+  under the stories can be dragged to the size the author wants, and keep it.
 
 ## Not decided yet
 
