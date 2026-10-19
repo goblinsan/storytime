@@ -6,6 +6,9 @@
  *   GET  /api/universe-view/:id/tree                 every story and every part of the universe, nested
  *   GET  /api/universe-view/:id/item/:kind/:itemId   one thing in view, as it is recorded
  *   POST /api/universe-view/:id/converse             talk about what is in view, pictures included
+ *   GET  /api/universe-view/:id/inspiration          its pictures for Inspiration, each with whether its layers are made
+ *   GET  /api/universe-view/:id/inspiration/:pictureId/:which   a picture, or its subject's mask, from this server
+ *   POST /api/universe-view/:id/inspiration/:pictureId/layers   separate a picture's subject from its background
  *
  * The operator's instance and Desk only.
  */
@@ -14,7 +17,9 @@ import { Router } from 'express';
 import db from '../db.js';
 import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
-import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
+import { MEDIA_ROUTE, keepBytes, readKept } from '../mediaStore.js';
+import { leaseFor, separate, withLease } from '../pictureLayers.js';
+import { findPictureSource } from '../pictureServices.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
@@ -652,6 +657,105 @@ router.post('/:id/movement/:storyId', async (req, res) => {
   } catch (error) {
     if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
     console.warn(`universe view movement: ${error.message}`);
+    if (!streaming) return res.status(502).json({ error: error.message });
+    say({ stage: 'error', error: error.message });
+    return res.end();
+  } finally {
+    clearInterval(beat);
+  }
+});
+
+/**
+ * Inspiration (docs/story-shaping-intent.md, "Inspiration"): the universe's
+ * pictures, each drifting slowly, its subject apart from its background. A
+ * picture's mask is made on the universe's ComfyUI picture service and kept
+ * as a generated draft of its own kind (picture_layers), the latest one per
+ * picture, so no table changes; the browser makes the layers.
+ */
+const keptName = (url) => (String(url ?? '').startsWith(`${MEDIA_ROUTE}/`) ? String(url).slice(MEDIA_ROUTE.length + 1) : null);
+
+/** The mask kept for each picture of a universe, the latest per picture. */
+async function layersOf(universeId) {
+  const rows = await db.all(`SELECT payload FROM generated_drafts
+    WHERE project_id = ? AND artifact_type = 'picture_layers' AND status = 'accepted' ORDER BY created_at`, universeId);
+  return new Map(rows.map((r) => parseJson(r.payload, {})).filter((p) => p?.pictureId && p.mask).map((p) => [p.pictureId, p]));
+}
+
+/** One picture of a universe (not a comic's panel), as it is recorded. */
+const inspirationPicture = (universeId, pictureId) => db.get(`SELECT id, url, title, caption, kind, subject_type AS "subjectType",
+    subject_id AS "subjectId", width, height FROM media_assets WHERE id = ? AND project_id = ? AND kind <> 'panel'`, pictureId, universeId);
+
+router.get('/:id/inspiration', async (req, res) => {
+  const universe = await db.get(`SELECT id FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
+  if (!universe) return res.status(404).json({ error: 'There is no such universe.' });
+  const rows = await db.all(`SELECT id, url, title, caption, kind, subject_type AS "subjectType", subject_id AS "subjectId", width, height
+    FROM media_assets WHERE project_id = ? AND kind <> 'panel' ORDER BY created_at DESC`, universe.id);
+  const layers = await layersOf(universe.id);
+  const pictures = [];
+  for (const r of rows) {
+    if (!keptName(r.url)) continue;
+    pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id) });
+  }
+  return res.json({ pictures });
+});
+
+router.get('/:id/inspiration/:pictureId/:which', async (req, res) => {
+  const { which } = req.params;
+  if (which !== 'picture' && which !== 'mask') return res.status(404).json({ error: 'There is no such file.' });
+  const picture = await inspirationPicture(req.params.id, req.params.pictureId);
+  if (!picture) return res.status(404).json({ error: 'There is no such picture in this universe.' });
+  const url = which === 'picture' ? picture.url : (await layersOf(req.params.id)).get(picture.id)?.mask;
+  const kept = url ? await readKept(keptName(url) ?? '') : null;
+  if (!kept) return res.status(404).json({ error: which === 'mask' ? 'Its layers have not been made.' : 'That picture is not kept here.' });
+  return res.type(kept.contentType ?? 'image/png').set('Cache-Control', 'private, max-age=86400').send(kept.bytes);
+});
+
+router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
+  const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
+  const picture = universe ? await inspirationPicture(universe.id, req.params.pictureId) : null;
+  if (!picture) return res.status(404).json({ error: 'There is no such picture in this universe.' });
+  const source = await findPictureSource(db, universe.id, null);
+  if (!source || source.kind !== 'comfyui' || !source.endpoint) {
+    return res.status(409).json({ error: 'Giving a picture depth needs a ComfyUI picture service: choose one in Desk settings, or give this universe an image source.' });
+  }
+
+  const streaming = /text\/event-stream/.test(req.get('accept') ?? '');
+  const say = (event) => { if (streaming && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+  if (streaming) {
+    res.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+  }
+  const stopped = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) stopped.abort(); });
+  let beat = null;
+  try {
+    const title = await pictureName(picture);
+    say({ stage: 'reading', text: `Reading ${title}` });
+    const kept = await readKept(keptName(picture.url) ?? '');
+    if (!kept) throw new Error('That picture is not kept here.');
+    const started = Date.now();
+    beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
+    const words = {
+      leasing: 'Waiting for the GPU', uploading: `Sending ${title} to the picture service`,
+      separating: 'Finding its subject and setting it apart from the background', collecting: 'Collecting the cut-out',
+    };
+    const onStage = (stage) => say({ stage: 'asking', text: words[stage] ?? stage });
+    const mask = await withLease(leaseFor(source), () => separate({
+      endpoint: source.endpoint, bytes: kept.bytes, contentType: kept.contentType, signal: stopped.signal, onStage,
+    }), { signal: stopped.signal, onStage });
+    const stored = await keepBytes(mask, 'image/png');
+    if (!stored.stored) throw new Error(`The cut-out could not be kept: ${stored.detail}`);
+    const madeAt = new Date().toISOString();
+    await db.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint)
+      VALUES (?, ?, 'picture_layers', ?::jsonb, 'accepted', ?)`,
+    randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, mask: stored.url, model: 'BiRefNet', madeAt }), `picture_layers:${picture.id}:${madeAt}`);
+    const body = { pictureId: picture.id, layered: true, madeAt };
+    if (!streaming) return res.json(body);
+    say({ stage: 'answer', answer: body });
+    return res.end();
+  } catch (error) {
+    if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
+    console.warn(`inspiration layers: ${error.message}`);
     if (!streaming) return res.status(502).json({ error: error.message });
     say({ stage: 'error', error: error.message });
     return res.end();

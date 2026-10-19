@@ -9,7 +9,9 @@ import UniverseTree from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
 import Splitter from '../components/Splitter';
 import { ErrorState, LoadingState } from '../components/StateViews';
-import { universePath, viewPath } from '../paths';
+import { inspirationPath, universePath, viewPath } from '../paths';
+import Drift from '../components/Drift';
+import { backgroundOf } from '../inspiration';
 import { themeStyle } from '../themes';
 import { useAsync } from '../useAsync';
 import { keepLayers, pickedFor, readLayers, type ChartView, type PickedChapter } from '../storyChart';
@@ -65,6 +67,10 @@ export default function UniverseView() {
   );
   const [thread, setThread] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [sizes, setSizes] = useState<Sizes>(readSizes);
+  // The picture chosen in Inspiration to drift behind the universe page, when there is one.
+  const chosenBackground = kind ? null : backgroundOf(universeId);
+  const pictures = useAsync((signal) => (chosenBackground ? editorialApi.getInspiration(universeId, signal) : Promise.resolve(null)), [universeId, chosenBackground]);
+  const backdrop = pictures.data?.pictures.find((p) => p.id === chosenBackground) ?? null;
   const body = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   const keepSize = (part: keyof Sizes, size: number | undefined) => {
@@ -169,6 +175,7 @@ export default function UniverseView() {
         )}
         <span className="uv-bar__end">
           {about && <Link className="editorial-link" to={viewPath(universeId)} state={WHOLE}>The universe as a whole</Link>}
+          <Link className="editorial-link" to={inspirationPath(universeId)}>Inspiration</Link>
           <Link className="editorial-link" to={universePath(universeId)}>Today's pages</Link>
         </span>
       </header>
@@ -189,8 +196,9 @@ export default function UniverseView() {
           fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
           onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
           onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
-        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}`}
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
+          {!kind && backdrop && <Drift universeId={universeId} picture={backdrop} className="uv-main__backdrop" />}
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
           {kind === 'story' && item.data && (
             <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}

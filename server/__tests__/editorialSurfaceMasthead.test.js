@@ -80,6 +80,9 @@ describe('one surface masthead', () => {
     // The universe's new view: full viewport with its own bar, the universe as a
     // tree and one conversation, outside the shell like the board.
     'UniverseView.tsx',
+    // Inspiration: the universe's pictures as a full-window gallery, viewed like a
+    // picture viewer, with its own bar naming the picture shown.
+    'InspirationGallery.tsx',
   ]);
 
   it('titles the universe rather than itself', () => {

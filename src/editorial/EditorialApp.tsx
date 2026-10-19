@@ -29,6 +29,7 @@ import UniverseSettings from './pages/UniverseSettings';
 import Reader from './pages/Reader';
 import Print from './pages/Print';
 import UniverseView from './pages/UniverseView';
+import InspirationGallery from './pages/InspirationGallery';
 import Board from './pages/Board';
 import Account from './pages/Account';
 import PublicReader from './pages/PublicReader';
@@ -85,6 +86,15 @@ export default function EditorialApp() {
       <Route
         path="universes/:id/view/:kind/:itemId"
         element={<SurfaceBoundary><UniverseView /></SurfaceBoundary>}
+      />
+      {/* Inspiration: the universe's pictures as a gallery, each drifting slowly; full-window, like a picture viewer. */}
+      <Route
+        path="universes/:id/inspiration"
+        element={<SurfaceBoundary><InspirationGallery /></SurfaceBoundary>}
+      />
+      <Route
+        path="universes/:id/inspiration/:pictureId"
+        element={<SurfaceBoundary><InspirationGallery /></SurfaceBoundary>}
       />
 
       <Route element={<SurfaceBoundary key={location.pathname}><EditorialShell /></SurfaceBoundary>}>

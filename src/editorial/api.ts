@@ -2635,6 +2635,31 @@ export const editorialApi = {
     return readStages<StoryMovement>(response, onStage);
   },
 
+  /** The universe's pictures for Inspiration, each with whether its layers are made. */
+  async getInspiration(universeId: string, signal?: AbortSignal): Promise<{ pictures: InspirationPicture[] }> {
+    return request<{ pictures: InspirationPicture[] }>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
+  },
+
+  /** A picture, or its subject's mask, from this server, so the browser can read its pixels to make the layers. */
+  inspirationFile(universeId: string, pictureId: string, which: 'picture' | 'mask'): string {
+    return `${API_BASE}/universe-view/${encodeURIComponent(universeId)}/inspiration/${encodeURIComponent(pictureId)}/${which}`;
+  },
+
+  /** Separates a picture's subject from its background on the picture service; `onStage` hears where it has got to. */
+  async makeLayers(universeId: string, pictureId: string, { signal, onStage }: { signal?: AbortSignal; onStage?: (stage: ViewStage) => void } = {}): Promise<{ pictureId: string; layered: boolean; madeAt: string }> {
+    const response = await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/inspiration/${encodeURIComponent(pictureId)}/layers`, {
+      method: 'POST',
+      signal,
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.error === 'string' ? error.error : `Its layers could not be made (${response.status}).`);
+    }
+    return readStages<{ pictureId: string; layered: boolean; madeAt: string }>(response, onStage);
+  },
+
   /** Keeps the changes the author ticked, all or none; the result names what can undo it. */
   async viewKeep(universeId: string, changes: ViewChange[], about: ViewRef | null): Promise<{ kept: { id: string; count: number; at: string } }> {
     const response = await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/keep`, {
@@ -2684,6 +2709,8 @@ export interface UniverseTree {
   groups: TreeGroup[];
 }
 export interface ViewRef { kind: string; id: string; name: string }
+/** A picture of the universe for Inspiration: `layered` once its subject has been separated from its background. */
+export interface InspirationPicture { id: string; title: string; kind: string; url: string; width: number | null; height: number | null; layered: boolean }
 export interface ViewPicture { id: string; url: string; title: string; caption?: string | null; width?: number | null; height?: number | null }
 export interface ViewItem {
   kind: string; id: string; name: string; detail?: string | null;

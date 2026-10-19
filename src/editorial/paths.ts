@@ -98,6 +98,10 @@ export const viewPath = (universeId: string, kind?: string, itemId?: string): st
     ? join(universePath(universeId), 'view', encodeURIComponent(kind), encodeURIComponent(itemId))
     : join(universePath(universeId), 'view');
 
+/** The universe's pictures as a gallery, at one of them when it is named. */
+export const inspirationPath = (universeId: string, pictureId?: string): string =>
+  pictureId ? join(universePath(universeId), 'inspiration', encodeURIComponent(pictureId)) : join(universePath(universeId), 'inspiration');
+
 export const readerPath = (universeId: string, workId: string): string =>
   join(universePath(universeId), 'read', encodeURIComponent(workId));
 

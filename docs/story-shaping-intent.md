@@ -228,10 +228,12 @@ agent can say which most needs refining next and why, when asked.
 - **The conversation moves the view (2026-10-19):** "where did Mara live?"
   opens the place beside the answer, with a way to go there fully: a one-off
   for that answer, which goes when the author moves on.
-- **Inspiration (2026-10-19, being explored):** a gallery of the universe's
-  pictures, viewed like a picture viewer, each drifting slowly with its
-  subject separated from its background (like a moving desktop picture), and
-  "Use as background". Where the background shows is not decided yet.
+- **Inspiration (2026-10-19):** a gallery of the universe's pictures, viewed
+  like a picture viewer, each drifting slowly (like a moving desktop picture);
+  "Give it depth" separates a picture's subject from its background on the
+  picture service, once, and then the two drift apart. "Use as background"
+  puts the picture behind the universe page ("behind the universe page, and
+  build the gallery").
 
 ## Not decided yet
 
