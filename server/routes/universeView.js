@@ -9,6 +9,7 @@
  *   GET  /api/universe-view/:id/inspiration          its pictures for Inspiration, each with whether its layers are made
  *   GET  /api/universe-view/:id/inspiration/:pictureId/:which   a picture, the outline of what is near in it, or its far scene
  *   POST /api/universe-view/:id/inspiration/:pictureId/layers   give a picture depth: its outline and far scene, drawn by ChatGPT
+ *   POST /api/universe-view/:id/inspiration/:pictureId/layers/stop   stop giving it depth
  *
  * The operator's instance and Desk only.
  */
@@ -697,8 +698,9 @@ router.get('/:id/inspiration', async (req, res) => {
     if (!keptName(r.url)) continue;
     pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id) });
   }
-  // Whether Give it depth can be offered here, or why not.
-  return res.json({ pictures, ...(await depthOffer()) });
+  // Whether Give it depth can be offered here, or why not, and the pictures being given depth now.
+  const giving = [...runs.values()].filter((r) => r.universeId === universe.id).map((r) => ({ pictureId: r.pictureId, started: r.started, stage: r.stage }));
+  return res.json({ pictures, ...(await depthOffer()), giving });
 });
 
 const FILES = new Set(['picture', 'outline', 'far']);
@@ -714,8 +716,72 @@ router.get('/:id/inspiration/:pictureId/:which', async (req, res) => {
   return res.type(kept.contentType ?? 'image/png').set('Cache-Control', 'private, max-age=86400').send(kept.bytes);
 });
 
-/** The pictures being given depth now, so a second ask for one is not a second pair of drawings. */
-const giving = new Set();
+/**
+ * Depth being given now, by picture: the universe, when it began, where it
+ * has got to, how to stop it, and who is listening. A run outlives the page
+ * that began it: leaving the gallery or closing Desk's window no longer throws
+ * away the ChatGPT pictures already spent; what it draws is kept when it
+ * finishes, and only Stop stops it (both reviews of 2026-10-19).
+ */
+const runs = new Map();
+
+/**
+ * The outline ChatGPT drew for a picture whose far scene then failed, or was
+ * stopped, kept for half an hour, so trying again asks for one picture, not two.
+ */
+const outlines = new Map();
+const OUTLINE_KEPT_MS = 30 * 60_000;
+
+function giveDepth({ universeId, picture, ready }) {
+  const controller = new AbortController();
+  const run = { pictureId: picture.id, universeId, started: Date.now(), stage: 'Asking ChatGPT to give it depth', controller, listeners: new Set() };
+  const emit = (event) => {
+    if (event.text) run.stage = event.text;
+    for (const listener of run.listeners) listener(event);
+  };
+  run.done = (async () => {
+    const kept = await readKept(keptName(picture.url) ?? '');
+    if (!kept) throw new Error('That picture is not kept here.');
+    const shown = { bytes: kept.bytes, mediaType: kept.contentType ?? 'image/png' };
+    const known = outlines.get(picture.id);
+    let outline;
+    if (known && Date.now() - known.at < OUTLINE_KEPT_MS) {
+      emit({ stage: 'asking', text: '1 of 2: using the outline ChatGPT drew before' });
+      outline = known;
+    } else {
+      emit({ stage: 'asking', text: '1 of 2: ChatGPT is outlining what is near' });
+      [outline] = await drawWithCodex(ready.here, OUTLINE_PROMPT, [shown], { signal: controller.signal });
+    }
+    let far;
+    try {
+      emit({ stage: 'asking', text: '2 of 2: ChatGPT is painting the scene behind it' });
+      [far] = await drawWithCodex(ready.here, FAR_PROMPT, [shown, { bytes: outline.bytes, mediaType: outline.contentType }], { signal: controller.signal });
+    } catch (error) {
+      outlines.set(picture.id, { bytes: outline.bytes, contentType: outline.contentType, at: Date.now() });
+      error.outlineKept = true;
+      throw error;
+    }
+    const keptOutline = await keepBytes(outline.bytes, outline.contentType);
+    const keptFar = await keepBytes(far.bytes, far.contentType);
+    const lost = [keptOutline, keptFar].find((k) => !k.stored);
+    if (lost) throw new Error(`What ChatGPT drew could not be kept: ${lost.detail}`);
+    const madeAt = new Date().toISOString();
+    await db.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint)
+      VALUES (?, ?, 'picture_layers', ?::jsonb, 'accepted', ?)`,
+    randomUUID(), universeId, JSON.stringify({ pictureId: picture.id, outline: keptOutline.url, far: keptFar.url, by: 'ChatGPT through Codex', madeAt }), `picture_layers:${picture.id}:${madeAt}`);
+    outlines.delete(picture.id);
+    return { pictureId: picture.id, layered: true, madeAt };
+  })();
+  run.done.catch((error) => { if (!controller.signal.aborted) console.warn(`inspiration layers: ${error.message}`); }).finally(() => runs.delete(picture.id));
+  runs.set(picture.id, run);
+  return run;
+}
+
+/** What went wrong, in the author's words, and whether anything is kept for next time. */
+function runEnded(error, run) {
+  if (run.controller.signal.aborted) return `Stopped. ${error.outlineKept ? 'The outline ChatGPT drew is kept for next time.' : 'Nothing was kept.'}`;
+  return `${error.message}${error.outlineKept ? ' The outline ChatGPT drew is kept, so trying again asks for one picture, not two.' : ''}`;
+}
 
 router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
@@ -724,8 +790,8 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   const ready = await codexReady();
   const why = cannotDraw(ready);
   if (why) return res.status(409).json({ error: why });
-  if (giving.has(picture.id)) return res.status(409).json({ error: 'This picture is already being given depth.' });
-  giving.add(picture.id);
+  if (runs.has(picture.id)) return res.status(409).json({ error: 'This picture is already being given depth.' });
+  const run = giveDepth({ universeId: universe.id, picture, ready });
 
   const streaming = /text\/event-stream/.test(req.get('accept') ?? '');
   const say = (event) => { if (streaming && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
@@ -733,42 +799,34 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
     res.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
   }
-  const stopped = new AbortController();
-  res.on('close', () => { if (!res.writableFinished) stopped.abort(); });
-  let beat = null;
+  run.listeners.add(say);
+  say({ stage: 'asking', text: run.stage });
+  const beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - run.started) / 1000) }), 5_000);
+  // The page going away stops only the telling: the run carries on and keeps what it draws.
+  res.on('close', () => { run.listeners.delete(say); clearInterval(beat); });
   try {
-    const kept = await readKept(keptName(picture.url) ?? '');
-    if (!kept) throw new Error('That picture is not kept here.');
-    const started = Date.now();
-    beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
-    const shown = { bytes: kept.bytes, mediaType: kept.contentType ?? 'image/png' };
-    say({ stage: 'asking', text: '1 of 2: ChatGPT is outlining what is near' });
-    const [outline] = await drawWithCodex(ready.here, OUTLINE_PROMPT, [shown], { signal: stopped.signal });
-    say({ stage: 'asking', text: '2 of 2: ChatGPT is painting the scene behind it' });
-    const [far] = await drawWithCodex(ready.here, FAR_PROMPT, [shown, { bytes: outline.bytes, mediaType: outline.contentType }], { signal: stopped.signal });
-    const keptOutline = await keepBytes(outline.bytes, outline.contentType);
-    const keptFar = await keepBytes(far.bytes, far.contentType);
-    const lost = [keptOutline, keptFar].find((k) => !k.stored);
-    if (lost) throw new Error(`What ChatGPT drew could not be kept: ${lost.detail}`);
-    const madeAt = new Date().toISOString();
-    const by = 'ChatGPT through Codex';
-    await db.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint)
-      VALUES (?, ?, 'picture_layers', ?::jsonb, 'accepted', ?)`,
-    randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, outline: keptOutline.url, far: keptFar.url, by, madeAt }), `picture_layers:${picture.id}:${madeAt}`);
-    const body = { pictureId: picture.id, layered: true, madeAt };
+    const body = await run.done;
     if (!streaming) return res.json(body);
     say({ stage: 'answer', answer: body });
     return res.end();
   } catch (error) {
-    if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
-    console.warn(`inspiration layers: ${error.message}`);
-    if (!streaming) return res.status(502).json({ error: error.message });
-    say({ stage: 'error', error: error.message });
+    if (res.destroyed || res.writableEnded) return undefined;
+    const stopped = run.controller.signal.aborted;
+    const ended = { error: runEnded(error, run), stopped, outlineKept: Boolean(error.outlineKept), said: stopped ? null : error.message };
+    if (!streaming) return res.status(stopped ? 409 : 502).json(ended);
+    say({ stage: 'error', ...ended });
     return res.end();
   } finally {
     clearInterval(beat);
-    giving.delete(picture.id);
+    run.listeners.delete(say);
   }
+});
+
+router.post('/:id/inspiration/:pictureId/layers/stop', (req, res) => {
+  const run = runs.get(req.params.pictureId);
+  if (!run || run.universeId !== req.params.id) return res.status(404).json({ error: 'Nothing is giving that picture depth now.' });
+  run.controller.abort();
+  return res.json({ stopping: true });
 });
 
 export default router;

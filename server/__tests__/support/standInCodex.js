@@ -3,8 +3,9 @@
  * answers `codex login status`, prints its run as its first JSON event, and
  * writes what it draws into CODEX_HOME/generated_images/<run>/, answering
  * with the file's path. It records what it was given, and misbehaves on
- * request: a `mode` file beside it ("refuse", "elsewhere", "other-run",
- * "silent", "slow") and a `signin` file ("chatgpt", "api-key", "signed-out").
+ * request: a `mode` file beside it ("refuse", "far-fails", "elsewhere",
+ * "other-run", "silent", "slow", "slower") and a `signin` file ("chatgpt",
+ * "api-key", "signed-out").
  *
  * It draws the outline when asked for a mask, the far scene when asked to edit
  * a picture, and DRAWN otherwise. Never the real Codex: a test that reached it
@@ -38,6 +39,7 @@ process.stdin.on('data', (c) => { prompt += c; }).on('end', () => {
   const run = '019a' + Date.now().toString(16) + '-' + Math.random().toString(16).slice(2, 10);
   if (argv.includes('--json')) process.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: run }) + '\\n' + JSON.stringify({ type: 'turn.started' }) + '\\n');
   if (mode === 'refuse') return answer('I cannot edit this picture.');
+  if (mode === 'far-fails' && /edit the first attached picture/.test(prompt)) return answer('I cannot paint that.');
   const picture = /mask of the attached picture/.test(prompt) ? ${JSON.stringify(OUTLINE.toString('base64'))}
     : /edit the first attached picture/.test(prompt) ? ${JSON.stringify(FAR.toString('base64'))} : ${JSON.stringify(DRAWN.toString('base64'))};
   const put = (folder) => {
@@ -51,6 +53,7 @@ process.stdin.on('data', (c) => { prompt += c; }).on('end', () => {
   const file = put(path.join(process.env.CODEX_HOME, 'generated_images', run));
   const done = () => answer(mode === 'silent' ? '' : file);
   if (mode === 'slow') return setTimeout(done, 800);
+  if (mode === 'slower') return setTimeout(done, 3000);
   return done();
 });
 `;

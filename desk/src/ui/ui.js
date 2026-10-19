@@ -190,13 +190,14 @@ function drawingRow(d) {
   const [tone, word] = !codex.found ? ['muted', 'Not installed']
     : codex.signIn === 'signed-out' ? ['warn', 'Not signed in']
       : codex.signIn === 'api-key' ? ['warn', 'Signed in with an API key']
-        : using ? ['good', 'Making pictures'] : ['muted', 'Ready'];
+        : using ? ['good', 'In use'] : ['muted', 'Ready'];
   const actions = [];
   if (codex.found && !signedOut && !using) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.picturesBy('codex')) }, 'Use this'));
-  if (using) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: () => act(() => window.desk.picturesBy(null)) }, 'Stop'));
-  const note = !codex.found ? 'Install Codex and sign in with ChatGPT, and it appears here.'
-    : signedOut ? 'Run "codex login" in a terminal and sign in with ChatGPT.'
-      : 'Draws with your ChatGPT plan: Codex uses its image tool and nothing else. It also gives pictures depth in Inspiration, whether or not it is chosen here.';
+  if (using) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: () => act(() => window.desk.picturesBy(null)) }, 'Stop using it'));
+  if (signedOut) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.checkCodex()) }, 'Check again'));
+  const note = !codex.found ? 'Install Codex and sign in with ChatGPT to draw with it.'
+    : signedOut ? 'Codex needs to be signed in with ChatGPT: in Terminal, run codex login, then press Check again.'
+      : 'Draws with your ChatGPT plan, whether or not Codex is your agent; it uses its image tool and nothing else. It also gives pictures depth in Inspiration, whether or not it is chosen here.';
   return el('li', { class: 'row' },
     el('span', { class: 'row-name' }, 'ChatGPT, through Codex', el('span', { class: 'chip', dataset: { tone } }, word)),
     el('span', { class: 'row-actions' }, ...actions),

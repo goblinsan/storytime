@@ -416,13 +416,24 @@ async function codexState(fresh = false) {
   return { found: true, path: found, signIn: codexSeen.signIn };
 }
 
-/** Where the server finds Codex to draw with (server/codexDraw.js), and the picture service chosen. */
+/**
+ * The picture service chosen, in a file the server reads each time it draws (server/pictureServices.js), so
+ * choosing one does not restart Contesora on this Mac (a restart cut off a picture being given depth).
+ */
+const picturesFile = () => path.join(app.getPath('userData'), 'desk-pictures.json');
+async function writePicturesChoice() {
+  const { writeFile } = await import('node:fs/promises');
+  const chosen = store.get().picturesBy === 'codex' ? { kind: 'codex', label: 'ChatGPT, through Codex' } : {};
+  await writeFile(picturesFile(), JSON.stringify(chosen), { mode: 0o600 });
+}
+
+/** Where the server finds Codex to draw with (server/codexDraw.js), and where it reads the picture service chosen. */
 async function drawingEnv() {
+  await writePicturesChoice();
   const codex = await codexState();
-  if (!codex.path) return {};
   return {
-    CONTESORA_DESK_CODEX: JSON.stringify({ path: codex.path }),
-    ...(store.get().picturesBy === 'codex' ? { CONTESORA_DESK_PICTURES: JSON.stringify({ kind: 'codex', label: 'ChatGPT, through Codex' }) } : {}),
+    CONTESORA_DESK_PICTURES_FILE: picturesFile(),
+    ...(codex.path ? { CONTESORA_DESK_CODEX: JSON.stringify({ path: codex.path }) } : {}),
   };
 }
 
@@ -800,7 +811,12 @@ function registerIpc() {
       if (codex.signIn === 'signed-out' || codex.signIn === 'api-key') throw new Error('Codex is not signed in with ChatGPT. Run "codex login" in a terminal and sign in with ChatGPT.');
     }
     await store.update({ picturesBy: by });
-    await restartLocal();
+    await writePicturesChoice();
+    await push();
+  });
+  handle('desk:check-codex', async () => {
+    await codexState(true);
+    await push();
   });
   handle('desk:universe', async (id, answer) => {
     const universes = store.get().universes;

@@ -43,7 +43,7 @@ describe('where the view of a universe lands', () => {
   it('marks the link to the universe as a whole as a choice, and the landing honors it', () => {
     const page = readFileSync(fileURLToPath(new URL('../../src/editorial/pages/UniverseView.tsx', import.meta.url)), 'utf8');
     // The link, whatever it holds besides its words (an icon, since it became a button).
-    const link = page.match(/<Link[^>]*>(?:(?!<\/Link>)[\s\S])*The universe as a whole\s*<\/Link>/)?.[0] ?? '';
+    const link = page.match(/<Link[^>]*>(?:(?!<\/Link>)[\s\S])*?The universe as a whole(?:(?!<\/Link>)[\s\S])*<\/Link>/)?.[0] ?? '';
     expect(link).toContain('state={WHOLE}');
     expect(page).toMatch(/landOn\(universeId, choseWhole\)/);
   });

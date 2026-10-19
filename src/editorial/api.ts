@@ -2640,8 +2640,15 @@ export const editorialApi = {
    * by the author's ChatGPT, through Codex, whatever agent answers ('chatgpt'), not yet (`depthNote` says why), or
    * not at all.
    */
-  async getInspiration(universeId: string, signal?: AbortSignal): Promise<{ pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null }> {
-    return request<{ pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null }>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
+  async getInspiration(universeId: string, signal?: AbortSignal): Promise<InspirationList> {
+    return request<InspirationList>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
+  },
+
+  /** Stops giving a picture depth; the run that is giving it depth then ends, saying what it kept. */
+  async stopLayers(universeId: string, pictureId: string): Promise<void> {
+    await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/inspiration/${encodeURIComponent(pictureId)}/layers/stop`, {
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}',
+    });
   },
 
   /** A picture, the outline of what is near in it, or its far scene, from this server, so the browser can read their pixels. */
@@ -2716,6 +2723,9 @@ export interface ViewRef { kind: string; id: string; name: string }
 /** A picture of the universe for Inspiration: `layered` once it has been given depth. */
 export interface InspirationPicture { id: string; title: string; kind: string; url: string; width: number | null; height: number | null; layered: boolean }
 export type InspirationDepth = 'chatgpt' | 'needs-chatgpt' | null;
+/** A picture being given depth now, on the server: it carries on when the page that began it goes. */
+export interface InspirationGiving { pictureId: string; started: number; stage: string }
+export interface InspirationList { pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null; giving: InspirationGiving[] }
 export interface ViewPicture { id: string; url: string; title: string; caption?: string | null; width?: number | null; height?: number | null }
 export interface ViewItem {
   kind: string; id: string; name: string; detail?: string | null;
@@ -2782,7 +2792,21 @@ export type ViewStage =
   | { stage: 'reading' | 'asking'; text: string }
   | { stage: 'waiting'; seconds: number }
   | { stage: 'answer'; answer: unknown }
-  | { stage: 'error'; error: string };
+  | { stage: 'error'; error: string; stopped?: boolean; outlineKept?: boolean; said?: string | null };
+
+/** A streamed answer that ended without one: what the server said, and for depth, whether it was stopped and what it kept. */
+export class StageError extends Error {
+  stopped: boolean;
+  outlineKept: boolean;
+  said: string | null;
+  constructor(message: string, { stopped = false, outlineKept = false, said = null }: { stopped?: boolean; outlineKept?: boolean; said?: string | null } = {}) {
+    super(message);
+    this.name = 'StageError';
+    this.stopped = stopped;
+    this.outlineKept = outlineKept;
+    this.said = said;
+  }
+}
 
 /**
  * A streamed answer (text/event-stream): each stage told to `onStage` as it
@@ -2802,7 +2826,7 @@ async function readStages<T>(response: Response, onStage?: (stage: ViewStage) =>
       if (!data) continue;
       const stage = JSON.parse(data) as ViewStage;
       if (stage.stage === 'answer') return stage.answer as T;
-      if (stage.stage === 'error') throw new Error(stage.error);
+      if (stage.stage === 'error') throw new StageError(stage.error, { stopped: stage.stopped, outlineKept: stage.outlineKept, said: stage.said });
       onStage?.(stage);
     }
   }

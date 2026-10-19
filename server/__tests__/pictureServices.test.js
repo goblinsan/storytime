@@ -167,6 +167,27 @@ describe('drawing with ChatGPT through Codex', () => {
     }
   });
 
+  it('follows the choice Desk writes to its file, with no restart', async () => {
+    const codex = standInCodex(path.join(storage, 'codex-bin-file'));
+    const choice = path.join(storage, 'desk-pictures.json');
+    process.env.CODEX_HOME = path.join(storage, 'codex-home');
+    process.env.CONTESORA_CODEX_PATH = codex.path;
+    process.env.CONTESORA_DESK_PICTURES_FILE = choice;
+    try {
+      await writeFile(choice, JSON.stringify({ kind: 'codex', label: 'ChatGPT, through Codex' }));
+      const drawn = await settled(await file(bare, 'character_image_request', { characterId: ids.characterId }));
+      expect(drawn.failed).toBeUndefined();
+      expect(codex.runs()).toHaveLength(1);
+      await writeFile(choice, '{}');
+      const none = await settled(await file(bare, 'character_image_request', { characterId: ids.characterId }));
+      expect(JSON.stringify(none.failed)).toMatch(/no image source is configured for this universe/);
+      expect(codex.runs()).toHaveLength(1);
+    } finally {
+      delete process.env.CONTESORA_DESK_PICTURES_FILE;
+      delete process.env.CONTESORA_CODEX_PATH;
+    }
+  });
+
   it('says what is missing when ChatGPT is chosen but Codex is not set up', async () => {
     process.env.CONTESORA_DESK_PICTURES = JSON.stringify({ kind: 'codex' });
     try {

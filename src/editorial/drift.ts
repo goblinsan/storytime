@@ -211,16 +211,42 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
   if (!depth) return { width, height, far: await image('image/png'), near: null, subject: null, anchored: false, apart: null };
 
   const pixels = read();
-  // The outline softened by a pixel or two, so the cut does not show as a hard line where the drawings disagree.
+  // The outline with its small holes closed (the gap between a walker's legs belongs to the walker: left out, it
+  // showed the painting's lit ground through him), then softened by a pixel or two, so the cut does not show as a
+  // hard line where the drawings disagree. Closed by growing it and shrinking it back, each by blurring and keeping
+  // what is nearly all in, or at all in.
+  const binary = (keep: (v: number) => boolean) => {
+    const image = read();
+    for (let i = 0; i < image.data.length; i += 4) { const on = keep(image.data[i]) ? 255 : 0; image.data.set([on, on, on, 255], i); }
+    fresh();
+    context.putImageData(image, 0, 0);
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    copy.getContext('2d')?.drawImage(canvas, 0, 0);
+    return copy;
+  };
+  const reach = Math.max(2, Math.round(width * 0.005));
+  fresh();
+  context.drawImage(depth.outline, 0, 0, width, height);
+  const drawn = binary((v) => v > 127);
+  fresh();
+  context.filter = `blur(${reach}px)`;
+  context.drawImage(drawn, 0, 0);
+  const grown = binary((v) => v > 30);
+  fresh();
+  context.filter = `blur(${reach}px)`;
+  context.drawImage(grown, 0, 0);
+  const closed = binary((v) => v > 225);
   fresh();
   context.filter = `blur(${Math.max(1, Math.round(width / 900))}px)`;
-  context.drawImage(depth.outline, 0, 0, width, height);
+  context.drawImage(closed, 0, 0);
   const outline = read().data;
   const near = new ImageData(cutOut(pixels.data, outline), width, height);
 
   // Compared where both show the far scene: outside the outline, with a margin, at a small size.
   const sw = Math.max(8, Math.round(Math.min(width, 192))); const sh = Math.max(8, Math.round(sw * height / width));
-  const outlineSmall = lumaOf(depth.outline, sw, sh);
+  const outlineSmall = lumaOf(closed, sw, sh);
   const farSmall = new Uint8Array(sw * sh);
   for (let y = 0; y < sh; y += 1) {
     for (let x = 0; x < sw; x += 1) {
@@ -242,6 +268,9 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
   const tx = cx * (1 - s0) + fit.dx * k; const ty = cy * (1 - s0) + fit.dy * k;
   const pw = s0 * width; const ph = s0 * height;
   fresh();
+  // An opaque ground first: where the mirrored and lined-up paintings meet, each covers part of a pixel, and the bare
+  // canvas showing through darkened that column into a line.
+  context.drawImage(depth.far, 0, 0, width, height);
   // Across: mirrored to the left, unmoved, mirrored to the right; down likewise; the corners take both.
   const across = [[-s0, tx, tx > 0], [s0, tx, true], [-s0, tx + 2 * pw, tx + pw < width]] as const;
   const down = [[-s0, ty, ty > 0], [s0, ty, true], [-s0, ty + 2 * ph, ty + ph < height]] as const;
@@ -285,6 +314,22 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
           painted.data[i + c] += top * (1 - ay) + bottom * ay;
         }
       }
+    }
+  }
+  // Where the shift uncovered an edge, the picture's own far scene carries on from the painting, which now lies
+  // where the picture's does (a mirrored strip showed a twin of a cliff, and chevrons in a sky); what is near there
+  // keeps the mirrored painting, so nothing near is left behind to drift.
+  // Blended across a few pixels, so the painting's own edge does not show as a line.
+  const blend = Math.max(4, Math.round(width * 0.006));
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      // How far outside the painting this pixel is (negative inside it).
+      const out = Math.max(tx - x, x + 1 - (tx + pw), ty - y, y + 1 - (ty + ph));
+      if (out <= -blend) continue;
+      const i = (y * width + x) * 4;
+      if (outline[i] > 64) continue;
+      const w = Math.min(1, (out + blend) / blend);
+      for (let c = 0; c < 3; c += 1) painted.data[i + c] = painted.data[i + c] * (1 - w) + pixels.data[i + c] * w;
     }
   }
   fresh();

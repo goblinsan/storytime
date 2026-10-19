@@ -769,8 +769,11 @@
 /* Behind the universe page: covering its band, gently, the subject placed in the band when it is known. */
 .uview .uv-drift--cover .uv-drift__frame { --uv-fw: max(100cqw, calc(100cqh * var(--uv-drift-ratio))); --uv-fh: max(100cqh, calc(100cqw / var(--uv-drift-ratio))); left: 50%; top: 50%; width: var(--uv-fw); height: var(--uv-fh); transform: translate(-50%, -50%); }
 .uview .uv-drift--placed.uv-drift--cover .uv-drift__frame { top: clamp(calc(100cqh - var(--uv-fh)), calc(50cqh - var(--uv-subject-y, 0.5) * var(--uv-fh)), 0px); transform: translateX(-50%); }
-.uview .uv-drift--tall.uv-drift--cover .uv-drift__frame { top: clamp(calc(100cqh - var(--uv-fh)), calc(50cqh - 0.28 * var(--uv-fh)), 0px); transform: translateX(-50%); }
-.uview .uv-drift__frame--waiting { animation: none; }
+.uview .uv-drift--tall.uv-drift--cover .uv-drift__frame { top: clamp(calc(100cqh - var(--uv-fh)), calc(50cqh - 0.14 * var(--uv-fh)), 0px); transform: translateX(-50%); }
+/* Shown at once: the picture itself while the layers are made, then the first frame over it, or the same picture
+   given depth. Only another picture fades in. */
+.uview .uv-drift__frame--waiting,
+.uview .uv-drift__frame--instant { animation: none; }
 .uview .uv-drift--cover .uv-drift__back { animation: uv-drift-back 120s ease-in-out infinite alternate; }
 .uview .uv-drift--cover .uv-drift__front { animation: uv-drift-front 120s ease-in-out infinite alternate; }
 @keyframes uv-drift-back { from { transform: translateX(1.5%) scale(1.07); } to { transform: translateX(-1.5%) scale(1.11); } }
@@ -778,7 +781,15 @@
 /* What is near reaches the picture's edges (a railing, the deck underfoot): it holds still, the far scene drifts
    behind it. Only with motion; without, both layers rest where the picture has them. */
 @media (prefers-reduced-motion: no-preference) {
+  /* The picture itself, while its layers are made, stands where the drift begins, so nothing jumps when it starts:
+     a flat picture where its pan starts, a picture with depth as its still near layer. */
+  .uview .uv-drift--whole .uv-drift__frame--waiting .uv-drift__still { transform: translateX(4%) scale(1.09); }
+  .uview .uv-drift--cover .uv-drift__frame--waiting .uv-drift__still { transform: translateX(1.5%) scale(1.07); }
+  .uview .uv-drift .uv-drift__frame--waiting-depth .uv-drift__still { transform: none; }
   .uview .uv-drift__frame--anchored .uv-drift__layer.uv-drift__front { animation: none; transform: none; }
+  /* Held still against the frame's edges, it reaches one pixel past them, so the edge never shows the far layer
+     through a part-covered pixel. */
+  .uview .uv-drift__frame--anchored .uv-drift__front { inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); } /* scale-exempt: one pixel past the frame, to cover a part-covered edge pixel */
   .uview .uv-drift--whole .uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far-wide 120s ease-in-out infinite alternate; }
   .uview .uv-drift__frame--sweep.uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far-sweep 3s ease-in-out 2 alternate, uv-drift-far-wide 120s ease-in-out 6s infinite alternate; }
   .uview .uv-drift--cover .uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far 120s ease-in-out infinite alternate; }
@@ -801,33 +812,59 @@
 
 /* The gallery: a picture at a time, whole; what can be done with it in a row of buttons under it; the strip of
    them below. The bar keeps one line, so the picture keeps its size from one to the next. */
-.uview.uv-gallery { display: flex; flex-direction: column; }
+.uview.uv-gallery { --uv-step: var(--editorial-space-10); display: flex; flex-direction: column; }
 .uview .uv-gallery__bar { display: flex; align-items: center; gap: var(--editorial-space-4); min-width: 0; padding: var(--editorial-space-3) var(--editorial-space-5); border-bottom: 1px solid var(--editorial-border-subtle); font-size: var(--editorial-font-size-sm); }
 .uview .uv-gallery__close { flex: none; }
 .uview .uv-gallery__title { min-width: 0; margin: 0; overflow: hidden; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-lg); font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); text-overflow: ellipsis; white-space: nowrap; }
 .uview .uv-gallery__count { flex: none; color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
 /* Room either side of the picture for the step buttons, so they never sit on it. */
-.uview .uv-gallery__stage { --uv-step: var(--editorial-space-10); position: relative; flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--editorial-space-4) calc(var(--uv-step) + var(--editorial-space-3) * 2); container-type: size; }
+.uview .uv-gallery__stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--editorial-space-4) calc(var(--uv-step) + var(--editorial-space-3) * 2); container-type: size; }
 .uview .uv-gallery__step { position: absolute; top: 50%; z-index: 2; width: var(--uv-step); height: var(--uv-step); padding: 0; transform: translateY(-50%); font-size: var(--editorial-font-size-2xl); line-height: 1; border: 1px solid var(--editorial-border-strong); background: var(--editorial-canvas); }
 .uview .uv-gallery__step--back { left: var(--editorial-space-3); }
 .uview .uv-gallery__step--on { right: var(--editorial-space-3); }
-.uview .uv-gallery__tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--editorial-space-2) var(--editorial-space-3); min-height: calc(var(--editorial-control-height) + var(--editorial-space-3) * 2); padding: var(--editorial-space-3) var(--editorial-space-5); }
-.uview .uv-gallery__tool--on { border-color: var(--editorial-accent-primary); background: color-mix(in srgb, var(--editorial-accent-primary) 10%, var(--editorial-surface-elevated)); }
-.uview .uv-gallery__tool--on svg { color: var(--editorial-accent-primary); }
-.uview .uv-gallery__aside { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
-.uview .uv-gallery__has { display: inline-flex; align-items: center; gap: var(--editorial-space-2); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
-/* Giving the picture depth: what is happening, for how long, and Stop, in the row, never over the picture. */
-.uview .uv-gallery__working { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-3); min-width: 0; font-size: var(--editorial-font-size-sm); }
-.uview .uv-gallery__working .uv-working__pulse { margin-top: 0; }
-.uview .uv-gallery__what { color: var(--editorial-text-heading); }
-.uview .uv-gallery__clock { color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
-.uview .uv-gallery__failed { max-width: var(--editorial-measure-prose); color: var(--editorial-status-critical-text); }
+/* What can be done with the picture: two slots under it that do not move, Use as background ending at the middle
+   and the depth controls starting there, each a row of controls over one line of words, so no state changes the
+   row's height or moves a button. */
+.uview .uv-gallery__tools { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--editorial-space-4); padding: var(--editorial-space-3) var(--editorial-space-5); }
+.uview .uv-gallery__slot { display: flex; flex-direction: column; gap: var(--editorial-space-1); min-width: 0; }
+.uview .uv-gallery__slot--start { align-items: flex-end; text-align: right; }
+.uview .uv-gallery__slot--end { align-items: flex-start; }
+.uview .uv-gallery__controls { display: flex; align-items: center; gap: var(--editorial-space-2); min-height: var(--editorial-control-height); }
+.uview .uv-gallery__controls .editorial-button { white-space: nowrap; }
+.uview .uv-gallery__note { min-height: calc(var(--editorial-font-size-xs) * 1.5); max-width: 34rem; font-size: var(--editorial-font-size-xs); line-height: 1.5; color: var(--editorial-text-muted); }
+.uview .uv-gallery__note--alone { align-self: center; }
+.uview .uv-gallery__note--failed { color: var(--editorial-status-critical-text); }
+.uview .uv-gallery__slot--end .uv-gallery__note { max-width: none; }
+.uview .uv-gallery__said { display: inline-block; margin-left: var(--editorial-space-2); color: var(--editorial-text-muted); }
+.uview .uv-gallery__said summary { cursor: pointer; }
+.uview .uv-gallery__toggle--on,
+.uview .uv-gallery__toggle--on:hover:not(:disabled) { border-color: var(--editorial-accent-primary); background: color-mix(in srgb, var(--editorial-accent-primary) 10%, var(--editorial-surface-elevated)); }
+.uview .uv-gallery__toggle--on svg { color: var(--editorial-accent-primary); }
+.uview .uv-gallery__has { gap: var(--editorial-space-2); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-gallery__controls .uv-working__pulse { margin-top: 0; }
+.uview .uv-gallery__clock { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
+/* The step buttons in the row under the picture, in a narrow window, where beside it they would leave it no room. */
+.uview .uv-gallery__tools .uv-gallery__step--row { display: none; }
+@media (max-width: 640px) {
+  .uview .uv-gallery__controls .editorial-button svg { display: none; }
+  .uview .uv-gallery__stage { padding: var(--editorial-space-3); }
+  .uview .uv-gallery__stage .uv-gallery__step--stage { display: none; }
+  .uview .uv-gallery__tools { grid-template-columns: auto 1fr 1fr auto; column-gap: var(--editorial-space-2); padding: var(--editorial-space-3); }
+  .uview .uv-gallery__tools .uv-gallery__step--row { display: inline-flex; position: static; align-self: start; transform: none; }
+}
 .uview .uv-gallery__strip { display: flex; gap: var(--editorial-space-2); overflow-x: auto; padding: var(--editorial-space-2) var(--editorial-space-5); border-top: 1px solid var(--editorial-border-subtle); }
 .uview .uv-gallery__thumb { position: relative; flex: none; display: block; width: 6rem; height: 4rem; overflow: hidden; border: 2px solid transparent; border-radius: var(--editorial-radius-control); opacity: 0.72; transition: opacity 160ms ease-out; }
 .uview .uv-gallery__thumb:hover { opacity: 1; }
 .uview .uv-gallery__thumb[aria-current='true'] { border-color: var(--editorial-accent-primary); opacity: 1; }
 .uview .uv-gallery__thumb:focus-visible { outline: 2px solid var(--editorial-text-heading); outline-offset: 2px; opacity: 1; }
 .uview .uv-gallery__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.uview .uv-gallery__deep { position: absolute; right: var(--editorial-space-1); top: var(--editorial-space-1); display: grid; place-items: center; width: var(--editorial-space-5); height: var(--editorial-space-5); border-radius: var(--editorial-radius-xs); background: var(--editorial-surface); color: var(--editorial-text-heading); font-size: var(--editorial-font-size-xs); }
 .uview .uv-gallery__tag { position: absolute; left: var(--editorial-space-1); bottom: var(--editorial-space-1); padding: 0 var(--editorial-space-1); border-radius: var(--editorial-radius-xs); background: var(--editorial-surface); color: var(--editorial-text-heading); font-size: var(--editorial-font-size-xs); }
 .uview .uv-gallery__empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-3); max-width: var(--editorial-measure-prose); margin: var(--editorial-space-6) auto; }
 
+
+/* The universe page's ways elsewhere: one line each, and only their icons in a narrow window (the link keeps its name). */
+.uview .uv-bar__end .editorial-button { white-space: nowrap; }
+@media (max-width: 900px) {
+  .uview .uv-bar__end .uv-bar__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

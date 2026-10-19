@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faEarthAmericas, faNewspaper, faPanorama } from '@fortawesome/free-solid-svg-icons';
+import { faExpand, faFileLines, faPanorama } from '@fortawesome/free-solid-svg-icons';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import type { Layers } from '../components/MovementChart';
@@ -175,18 +175,19 @@ export default function UniverseView() {
             <strong aria-current="page">{about.name}</strong>
           </nav>
         )}
-        {/* Ways elsewhere, as buttons rather than text links ("I'm not a big fan of the text links in the top right"). */}
+        {/* Ways elsewhere, as buttons rather than text links ("I'm not a big fan of the text links in the top right");
+            in a narrow window only their icons, each still named. */}
         <span className="uv-bar__end">
           {about && (
-            <Link className="editorial-button editorial-button--ghost" to={viewPath(universeId)} state={WHOLE}>
-              <FontAwesomeIcon icon={faEarthAmericas} aria-hidden="true" />The universe as a whole
+            <Link className="editorial-button editorial-button--ghost" to={viewPath(universeId)} state={WHOLE} title="The universe as a whole">
+              <FontAwesomeIcon icon={faExpand} aria-hidden="true" /><span className="uv-bar__label">The universe as a whole</span>
             </Link>
           )}
-          <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)}>
-            <FontAwesomeIcon icon={faPanorama} aria-hidden="true" />Inspiration
+          <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} title="Inspiration">
+            <FontAwesomeIcon icon={faPanorama} aria-hidden="true" /><span className="uv-bar__label">Inspiration</span>
           </Link>
-          <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)}>
-            <FontAwesomeIcon icon={faNewspaper} aria-hidden="true" />Today's pages
+          <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)} title="Today's pages">
+            <FontAwesomeIcon icon={faFileLines} aria-hidden="true" /><span className="uv-bar__label">Today's pages</span>
           </Link>
         </span>
       </header>

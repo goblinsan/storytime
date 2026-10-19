@@ -13,6 +13,7 @@
  * site and the workstation share and whose servers cannot use a key kept in
  * this Mac's Keychain.
  */
+import { readFileSync } from 'node:fs';
 import { cannotDraw, codexReady, drawWithCodex, pictureRequest } from './codexDraw.js';
 import { env } from './env.js';
 import { generateWithComfy } from './imageAgent.js';
@@ -22,7 +23,9 @@ import { isDesk } from './profile.js';
 export const parseSourceOptions = (options) => (typeof options === 'string' ? JSON.parse(options) : (options ?? {}));
 
 /**
- * The picture service chosen in Desk settings, as a source, or null.
+ * The picture service chosen in Desk settings, as a source, or null: given
+ * outright, or in the file Desk names (CONTESORA_DESK_PICTURES_FILE), which
+ * Desk rewrites when the choice changes.
  *
  *   CONTESORA_DESK_PICTURES={"kind":"comfyui","endpoint":"http://...","model":"...","options":{...}}
  *   CONTESORA_DESK_PICTURES={"kind":"codex","label":"ChatGPT, through Codex"}
@@ -35,7 +38,12 @@ export const parseSourceOptions = (options) => (typeof options === 'string' ? JS
  * its own.
  */
 export function deskPictureSource() {
-  const raw = env('DESK_PICTURES');
+  // Desk writes its choice to a file it names, read each time, so a new choice needs no restart.
+  const file = env('DESK_PICTURES_FILE');
+  let raw = env('DESK_PICTURES');
+  if (!raw && file) {
+    try { raw = readFileSync(file, 'utf8'); } catch { raw = null; }
+  }
   if (!raw) return null;
   let chosen;
   try {

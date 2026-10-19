@@ -191,6 +191,7 @@
     "POST /api/timeline-events",
     "POST /api/universe-view/:id/converse",
     "POST /api/universe-view/:id/inspiration/:pictureId/layers",
+    "POST /api/universe-view/:id/inspiration/:pictureId/layers/stop",
     "POST /api/universe-view/:id/keep",
     "POST /api/universe-view/:id/keep/:keptId/undo",
     "POST /api/universe-view/:id/movement/:storyId",
