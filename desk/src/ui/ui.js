@@ -21,8 +21,18 @@ const el = (tag, props = {}, ...children) => {
 let state = null;
 let busy = false;
 
+/** Focus back on the control with this key, or else on another in its row (its key up to the last colon). */
+function refocus(key) {
+  if (!key) return;
+  const row = key.slice(0, key.lastIndexOf(':') + 1);
+  (document.querySelector(`[data-focus-key="${CSS.escape(key)}"]:not(:disabled)`)
+    ?? document.querySelector(`[data-focus-key^="${CSS.escape(row)}"]:not(:disabled)`))?.focus();
+}
+
 async function act(work) {
   if (busy) return;
+  // The control pressed is disabled while the work runs, which takes focus from it; it gets it back after.
+  const focusKey = document.activeElement?.dataset?.focusKey ?? null;
   busy = true;
   render();
   try {
@@ -31,6 +41,7 @@ async function act(work) {
   } finally {
     busy = false;
     render();
+    refocus(focusKey);
   }
 }
 
@@ -167,10 +178,11 @@ function agentRow(a, s) {
   const [tone, word] = agentChip(a);
   const open = () => { settingUp = a.name; picked[a.name] = a.reach ?? null; agentSaid[a.name] = null; render(); };
   const actions = [];
-  if (a.state === 'not-set-up') actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: open }, 'Set up'));
-  if (a.state === 'ready' && !a.answering) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.use(a.name)) }, 'Use this'));
-  if (a.state === 'ready') actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: open }, 'Change'));
-  if (a.answering) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: () => act(() => window.desk.agentOff()) }, 'Stop'));
+  const key = (what) => ({ focusKey: `agent:${a.name}:${what}` });
+  if (a.state === 'not-set-up') actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, dataset: key('setup'), onclick: open }, 'Set up'));
+  if (a.state === 'ready' && !a.answering) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, dataset: key('use'), onclick: () => act(() => window.desk.use(a.name)) }, 'Use this'));
+  if (a.state === 'ready') actions.push(el('button', { type: 'button', class: 'link', disabled: busy, dataset: key('change'), onclick: open }, 'Change'));
+  if (a.answering) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, dataset: key('stop'), onclick: () => act(() => window.desk.agentOff()) }, 'Stop'));
   const note = a.state === 'missing' ? 'Install it and sign in to it once, and it appears here.'
     : a.state === 'needs-full' ? a.why
       : null;
@@ -183,6 +195,8 @@ function agentRow(a, s) {
 
 // ── Pictures made by: ChatGPT, through Codex, whatever agent answers ──
 
+let drawingChecked = 0;
+
 function drawingRow(d) {
   const codex = d.codex;
   const using = d.by === 'codex';
@@ -192,16 +206,22 @@ function drawingRow(d) {
       : codex.signIn === 'api-key' ? ['warn', 'Signed in with an API key']
         : using ? ['good', 'In use'] : ['muted', 'Ready'];
   const actions = [];
-  if (codex.found && !signedOut && !using) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.picturesBy('codex')) }, 'Use this'));
-  if (using) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, onclick: () => act(() => window.desk.picturesBy(null)) }, 'Stop using it'));
-  if (signedOut) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, onclick: () => act(() => window.desk.checkCodex()) }, 'Check again'));
-  const note = !codex.found ? 'Install Codex and sign in with ChatGPT to draw with it.'
-    : signedOut ? 'Codex needs to be signed in with ChatGPT: in Terminal, run codex login, then press Check again.'
-      : 'Draws with your ChatGPT plan, whether or not Codex is your agent; it uses its image tool and nothing else. It also gives pictures depth in Inspiration, whether or not it is chosen here.';
+  if (codex.found && !signedOut && !using) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, dataset: { focusKey: 'drawing:use' }, onclick: () => act(() => window.desk.picturesBy('codex')) }, 'Use this'));
+  if (using) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, dataset: { focusKey: 'drawing:stop' }, onclick: () => act(() => window.desk.picturesBy(null)) }, 'Stop using it'));
+  if (signedOut) {
+    actions.push(el('button', {
+      type: 'button', class: 'secondary', disabled: busy, dataset: { focusKey: 'drawing:check' },
+      onclick: () => act(async () => { await window.desk.checkCodex(); drawingChecked = Date.now(); }),
+    }, 'Check again'));
+  }
+  if (drawingChecked && Date.now() - drawingChecked < 15_000 && signedOut) actions.push(el('span', { class: 'check-result', role: 'status' }, 'Checked just now: still not signed in.'));
+  const note = !codex.found ? ['Install Codex and sign in with ChatGPT to draw with it.']
+    : signedOut ? ['Codex needs to be signed in with ChatGPT: in Terminal, run ', el('code', {}, 'codex login'), ', then press Check again.']
+      : ['Draws with your ChatGPT plan, whatever agent answers; Codex uses its image tool and nothing else. It also gives pictures depth in Inspiration, even when it is not chosen here.'];
   return el('li', { class: 'row' },
     el('span', { class: 'row-name' }, 'ChatGPT, through Codex', el('span', { class: 'chip', dataset: { tone } }, word)),
     el('span', { class: 'row-actions' }, ...actions),
-    el('p', { class: 'row-note' }, note));
+    el('p', { class: 'row-note' }, ...note));
 }
 
 function universeRow(u) {
@@ -229,6 +249,9 @@ function activityRow(a) {
 function render() {
   const s = state;
   if (!s) return;
+  // A row's buttons are made again on every render: the one that had focus gets it back, by its key (pressing one
+  // used to drop focus to the top of the window).
+  const focusKey = document.activeElement?.dataset?.focusKey ?? null;
   const [tone, text] = status(s);
   $('status-dot').dataset.tone = tone;
   $('status-text').textContent = text;
@@ -264,6 +287,8 @@ function render() {
 
   $('recent').hidden = !s.connected || !s.activity.length;
   $('activity-list').replaceChildren(...s.activity.map(activityRow));
+
+  refocus(focusKey);
 
   $('settings').hidden = !s.connected;
   $('paused').checked = s.paused;

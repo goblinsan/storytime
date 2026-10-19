@@ -107,6 +107,75 @@ export function alignOf(picture: Float32Array, painting: Float32Array, far: Uint
   return best;
 }
 
+/**
+ * The outline (1 where what is near is), with nothing it marks taken away, and two kinds of far scene added, as
+ * they belong to what is near: holes it surrounds on every side smaller than `most` of the picture, and gaps no
+ * wider than `gap` pixels between parts of it (between a walker's legs, where the painting's lit ground showed
+ * through him). Blurring the outline to close it rounded every inside corner and erased thin parts: a railing's
+ * lower rails, a ship's masts. A hole is small indeed (three ten-thousandths of the picture, a ring's opening): a
+ * railing's thin rails and cables cut the sky behind it into pieces many times that, and those stay far.
+ */
+export function filledOutline(mask: Uint8Array, width: number, height: number, { most = 0.0003, gap = 4 } = {}): Uint8Array {
+  const n = width * height;
+  const out = Uint8Array.from(mask);
+  // Far scene the picture's edges can reach without crossing what is near is open; the rest is enclosed.
+  const open = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0; let tail = 0;
+  const reach = (i: number) => { if (!mask[i] && !open[i]) { open[i] = 1; queue[tail] = i; tail += 1; } };
+  for (let x = 0; x < width; x += 1) { reach(x); reach((height - 1) * width + x); }
+  for (let y = 0; y < height; y += 1) { reach(y * width); reach(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head]; head += 1;
+    const x = i % width;
+    if (x > 0) reach(i - 1);
+    if (x < width - 1) reach(i + 1);
+    if (i >= width) reach(i - width);
+    if (i < n - width) reach(i + width);
+  }
+  const seen = new Uint8Array(n);
+  for (let start = 0; start < n; start += 1) {
+    if (mask[start] || open[start] || seen[start]) continue;
+    head = 0; tail = 0;
+    queue[tail] = start; tail += 1; seen[start] = 1;
+    while (head < tail) {
+      const i = queue[head]; head += 1;
+      const x = i % width;
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i >= width ? i - width : -1, i < n - width ? i + width : -1]) {
+        if (j >= 0 && !mask[j] && !seen[j]) { seen[j] = 1; queue[tail] = j; tail += 1; }
+      }
+    }
+    if (tail <= most * n) for (let k = 0; k < tail; k += 1) out[queue[k]] = 1;
+  }
+  // Narrow gaps: far scene with what is near within `gap` pixels on both sides, across or down.
+  if (gap > 0) {
+    const near = (x: number, y: number) => mask[y * width + x] === 1;
+    const fill = new Uint8Array(n);
+    for (let y = 0; y < height; y += 1) {
+      let last = -Infinity;
+      const fromLeft = new Float64Array(width);
+      for (let x = 0; x < width; x += 1) { if (near(x, y)) last = x; fromLeft[x] = x - last; }
+      last = Infinity;
+      for (let x = width - 1; x >= 0; x -= 1) {
+        if (near(x, y)) last = x;
+        if (!near(x, y) && fromLeft[x] <= gap && last - x <= gap) fill[y * width + x] = 1;
+      }
+    }
+    for (let x = 0; x < width; x += 1) {
+      let last = -Infinity;
+      const fromTop = new Float64Array(height);
+      for (let y = 0; y < height; y += 1) { if (near(x, y)) last = y; fromTop[y] = y - last; }
+      last = Infinity;
+      for (let y = height - 1; y >= 0; y -= 1) {
+        if (near(x, y)) last = y;
+        if (!near(x, y) && fromTop[y] <= gap && last - y <= gap) fill[y * width + x] = 1;
+      }
+    }
+    for (let i = 0; i < n; i += 1) if (fill[i]) out[i] = 1;
+  }
+  return out;
+}
+
 /** The near layer, as the picture with the outline for its alpha (the outline's soft edge kept, so it sits in cleanly). */
 export function cutOut(rgba: Uint8ClampedArray, mask: Uint8ClampedArray): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(rgba.length);
@@ -127,6 +196,11 @@ export interface Layers {
   anchored: boolean;
   /** How far ChatGPT's painting still is from the picture once laid where it matches best (0 the same; about 0.2 is close). */
   apart: number | null;
+  /**
+   * How much of each edge of the far layer the lined-up painting does not reach, as fractions of the picture (filled
+   * with it mirrored): the drift zooms the far layer enough that these never come into view (components/Drift.tsx).
+   */
+  margins: { left: number; right: number; top: number; bottom: number };
 }
 
 /**
@@ -208,40 +282,31 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
   const read = () => context.getImageData(0, 0, width, height);
   const fresh = () => { context.setTransform(1, 0, 0, 1, 0, 0); context.filter = 'none'; context.clearRect(0, 0, width, height); };
   context.drawImage(picture, 0, 0, width, height);
-  if (!depth) return { width, height, far: await image('image/png'), near: null, subject: null, anchored: false, apart: null };
+  const none = { left: 0, right: 0, top: 0, bottom: 0 };
+  if (!depth) return { width, height, far: await image('image/png'), near: null, subject: null, anchored: false, apart: null, margins: none };
 
   const pixels = read();
-  // The outline with its small holes closed (the gap between a walker's legs belongs to the walker: left out, it
-  // showed the painting's lit ground through him), then softened by a pixel or two, so the cut does not show as a
-  // hard line where the drawings disagree. Closed by growing it and shrinking it back, each by blurring and keeping
-  // what is nearly all in, or at all in.
-  const binary = (keep: (v: number) => boolean) => {
-    const image = read();
-    for (let i = 0; i < image.data.length; i += 4) { const on = keep(image.data[i]) ? 255 : 0; image.data.set([on, on, on, 255], i); }
-    fresh();
-    context.putImageData(image, 0, 0);
-    const copy = document.createElement('canvas');
-    copy.width = width;
-    copy.height = height;
-    copy.getContext('2d')?.drawImage(canvas, 0, 0);
-    return copy;
-  };
-  const reach = Math.max(2, Math.round(width * 0.005));
+  // The outline as drawn, with its small holes and narrow gaps filled (filledOutline), then softened by a pixel or
+  // two, so the cut does not show as a hard line where the drawings disagree.
   fresh();
   context.drawImage(depth.outline, 0, 0, width, height);
-  const drawn = binary((v) => v > 127);
+  const drawn = read();
+  const marked = new Uint8Array(width * height);
+  for (let i = 0; i < marked.length; i += 1) marked[i] = drawn.data[i * 4] > 127 ? 1 : 0;
+  const filled = filledOutline(marked, width, height, { gap: Math.max(2, Math.round(width * 0.003)) });
+  for (let i = 0; i < filled.length; i += 1) { const on = filled[i] ? 255 : 0; drawn.data.set([on, on, on, 255], i * 4); }
   fresh();
-  context.filter = `blur(${reach}px)`;
-  context.drawImage(drawn, 0, 0);
-  const grown = binary((v) => v > 30);
-  fresh();
-  context.filter = `blur(${reach}px)`;
-  context.drawImage(grown, 0, 0);
-  const closed = binary((v) => v > 225);
+  context.putImageData(drawn, 0, 0);
+  const closed = document.createElement('canvas');
+  closed.width = width;
+  closed.height = height;
+  closed.getContext('2d')?.drawImage(canvas, 0, 0);
   fresh();
   context.filter = `blur(${Math.max(1, Math.round(width / 900))}px)`;
   context.drawImage(closed, 0, 0);
   const outline = read().data;
+  // Softened outward only: everything the outline marks stays solid, so a thin mast is not made see-through.
+  for (let i = 0; i < filled.length; i += 1) if (filled[i]) outline[i * 4] = 255;
   const near = new ImageData(cutOut(pixels.data, outline), width, height);
 
   // Compared where both show the far scene: outside the outline, with a margin, at a small size.
@@ -260,30 +325,60 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
   }
   const fit = alignOf(lumaOf(picture, sw, sh), lumaOf(depth.far, sw, sh), farSmall, sw, sh);
 
-  // The painting, laid where it matches best. A shift uncovers a strip along an edge; that strip takes the painting
-  // mirrored, so it carries on from what is next to it (the painting unmoved showed there as a seam).
+  // The painting, laid where it matches best. A shift uncovers a band along an edge; the band takes the painting's
+  // own edge, stretched across it and softened, which reads as the scene going on (mirrored, it made chevrons in a
+  // sky; the picture's own pixels left a cliff's twin and a mast's tip; the painting unmoved, a seam). The drift
+  // zooms the far layer a little so little of a band ever shows (components/Drift.tsx).
   const k = width / sw;
   const cx = (width - 1) / 2; const cy = (height - 1) / 2;
   const s0 = fit.scale;
   const tx = cx * (1 - s0) + fit.dx * k; const ty = cy * (1 - s0) + fit.dy * k;
   const pw = s0 * width; const ph = s0 * height;
+  const lined = document.createElement('canvas');
+  lined.width = width;
+  lined.height = height;
+  const lc = lined.getContext('2d');
+  if (!lc) throw new Error('This browser cannot draw the layers.');
+  lc.setTransform(s0, 0, 0, s0, tx, ty);
+  lc.drawImage(depth.far, 0, 0, width, height);
+  lc.setTransform(1, 0, 0, 1, 0, 0);
+  const left = Math.max(0, Math.ceil(tx)); const right = Math.min(width, Math.floor(tx + pw));
+  const top = Math.max(0, Math.ceil(ty)); const bottom = Math.min(height, Math.floor(ty + ph));
+  // Stretched from a strip thick enough not to streak, and softened well.
+  const strip = Math.max(2, Math.round(Math.min(width, height) * 0.06));
+  const soft = Math.max(2, Math.round(width * 0.01));
+  const fadeBy = Math.max(2, Math.round(Math.min(width, height) * 0.02));
+  const stretched = document.createElement('canvas');
+  stretched.width = width;
+  stretched.height = height;
+  const sc = stretched.getContext('2d');
+  if (!sc) throw new Error('This browser cannot draw the layers.');
+  // Under everything, so no corner is ever empty: the painting itself, softened.
+  sc.filter = `blur(${soft}px)`;
+  sc.drawImage(depth.far, 0, 0, width, height);
+  sc.filter = `blur(${soft * 2}px)`;
+  if (top > 0) sc.drawImage(lined, left, top, right - left, strip, left, 0, right - left, top + strip);
+  if (bottom < height) sc.drawImage(lined, left, bottom - strip, right - left, strip, left, bottom - strip, right - left, height - bottom + strip);
+  if (left > 0) sc.drawImage(lined, left, top, strip, bottom - top, 0, top, left + strip, bottom - top);
+  if (right < width) sc.drawImage(lined, right - strip, top, strip, bottom - top, right - strip, top, width - right + strip, bottom - top);
+  sc.filter = 'none';
+  // The lined-up painting over it, its uncovered edges faded across a few pixels into the soft band.
+  lc.globalCompositeOperation = 'destination-out';
+  const fade = (x0: number, y0: number, x1: number, y1: number, rect: [number, number, number, number]) => {
+    const g = lc.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    lc.fillStyle = g;
+    lc.fillRect(...rect);
+  };
+  if (top > 0) fade(0, top, 0, top + fadeBy, [0, top, width, fadeBy]);
+  if (bottom < height) fade(0, bottom, 0, bottom - fadeBy, [0, bottom - fadeBy, width, fadeBy]);
+  if (left > 0) fade(left, 0, left + fadeBy, 0, [left, 0, fadeBy, height]);
+  if (right < width) fade(right, 0, right - fadeBy, 0, [right - fadeBy, 0, fadeBy, height]);
+  lc.globalCompositeOperation = 'source-over';
   fresh();
-  // An opaque ground first: where the mirrored and lined-up paintings meet, each covers part of a pixel, and the bare
-  // canvas showing through darkened that column into a line.
-  context.drawImage(depth.far, 0, 0, width, height);
-  // Across: mirrored to the left, unmoved, mirrored to the right; down likewise; the corners take both.
-  const across = [[-s0, tx, tx > 0], [s0, tx, true], [-s0, tx + 2 * pw, tx + pw < width]] as const;
-  const down = [[-s0, ty, ty > 0], [s0, ty, true], [-s0, ty + 2 * ph, ty + ph < height]] as const;
-  for (const [a, e, wantX] of across) {
-    for (const [d, f, wantY] of down) {
-      if (!wantX || !wantY || (a > 0 && d > 0)) continue;
-      context.setTransform(a, 0, 0, d, e, f);
-      context.drawImage(depth.far, 0, 0, width, height);
-    }
-  }
-  context.setTransform(s0, 0, 0, s0, tx, ty);
-  context.drawImage(depth.far, 0, 0, width, height);
-  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.drawImage(stretched, 0, 0);
+  context.drawImage(lined, 0, 0);
   const painted = read();
 
   // Its colors brought to the picture's, area by area.
@@ -316,22 +411,6 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
       }
     }
   }
-  // Where the shift uncovered an edge, the picture's own far scene carries on from the painting, which now lies
-  // where the picture's does (a mirrored strip showed a twin of a cliff, and chevrons in a sky); what is near there
-  // keeps the mirrored painting, so nothing near is left behind to drift.
-  // Blended across a few pixels, so the painting's own edge does not show as a line.
-  const blend = Math.max(4, Math.round(width * 0.006));
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      // How far outside the painting this pixel is (negative inside it).
-      const out = Math.max(tx - x, x + 1 - (tx + pw), ty - y, y + 1 - (ty + ph));
-      if (out <= -blend) continue;
-      const i = (y * width + x) * 4;
-      if (outline[i] > 64) continue;
-      const w = Math.min(1, (out + blend) / blend);
-      for (let c = 0; c < 3; c += 1) painted.data[i + c] = painted.data[i + c] * (1 - w) + pixels.data[i + c] * w;
-    }
-  }
   fresh();
   context.putImageData(painted, 0, 0);
   const far = await image('image/jpeg');
@@ -340,5 +419,9 @@ export async function layersOf(picture: ImageBitmap, depth: { outline: ImageBitm
   return {
     width, height, far, near: await image('image/png'),
     subject: subjectOf(outline, width, height), anchored: anchoredOf(outline, width, height), apart: Number.isFinite(fit.apart) ? fit.apart : null,
+    margins: {
+      left: Math.max(0, tx / width), right: Math.max(0, 1 - (tx + pw) / width),
+      top: Math.max(0, ty / height), bottom: Math.max(0, 1 - (ty + ph) / height),
+    },
   };
 }

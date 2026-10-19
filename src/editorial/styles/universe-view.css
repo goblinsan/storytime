@@ -746,8 +746,12 @@
    what is near drifts twice as far as the far scene, or holds still when it reaches the picture's edges (below).
    Measured against the drift itself (a size container). */
 .uview .uv-drift { position: relative; overflow: hidden; container-type: size; background: var(--editorial-canvas); }
-.uview .uv-drift__frame { position: absolute; z-index: 1; animation: uv-drift-in 1.2s cubic-bezier(0.22, 1, 0.36, 1); }
-.uview .uv-drift__frame--leaving { z-index: 0; }
+/* The frame on top comes in quickly over what is under it: the picture itself while its layers were made, or the
+   frame before (another picture, or the same one before it had depth), which holds still underneath meanwhile. */
+.uview .uv-drift__frame { position: absolute; z-index: 2; animation: uv-drift-in 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+.uview .uv-drift__frame--waiting { z-index: 1; }
+.uview .uv-drift__frame--under { z-index: 0; animation: none; }
+.uview .uv-drift__frame--under .uv-drift__layer { animation-play-state: paused; }
 .uview .uv-drift__layer { position: absolute; inset: 0; display: block; width: 100%; height: 100%; will-change: transform; }
 .uview .uv-drift__failed { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; margin: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 @keyframes uv-drift-in { from { opacity: 0; } to { opacity: 1; } }
@@ -758,25 +762,24 @@
 .uview .uv-drift--whole .uv-drift__frame { inset: 0; }
 .uview .uv-drift--whole .uv-drift__back { animation: uv-drift-back-wide 120s ease-in-out infinite alternate; }
 .uview .uv-drift--whole .uv-drift__front { animation: uv-drift-front-wide 120s ease-in-out infinite alternate; }
-@keyframes uv-drift-back-wide { from { transform: translateX(4%) scale(1.09); } to { transform: translateX(-4%) scale(1.12); } }
+/* The far layer zooms a little more (--uv-far-extra) where the lined-up painting leaves an edge it does not reach. */
+@keyframes uv-drift-back-wide { from { transform: translateX(4%) scale(calc(1.09 * var(--uv-far-extra, 1))); } to { transform: translateX(-4%) scale(calc(1.12 * var(--uv-far-extra, 1))); } }
 @keyframes uv-drift-front-wide { from { transform: translateX(8%) scale(1.09); } to { transform: translateX(-8%) scale(1.12); } }
 /* Just given depth: one quick pass to show what it did, then the slow drift (on the new frame only). */
 .uview .uv-drift__frame--sweep .uv-drift__back { animation: uv-drift-back-sweep 3s ease-in-out 2 alternate, uv-drift-back-wide 120s ease-in-out 6s infinite alternate; }
 .uview .uv-drift__frame--sweep .uv-drift__front { animation: uv-drift-front-sweep 3s ease-in-out 2 alternate, uv-drift-front-wide 120s ease-in-out 6s infinite alternate; }
-@keyframes uv-drift-back-sweep { from { transform: translateX(4%) scale(1.09); } to { transform: translateX(-4%) scale(1.09); } }
+@keyframes uv-drift-back-sweep { from { transform: translateX(4%) scale(calc(1.09 * var(--uv-far-extra, 1))); } to { transform: translateX(-4%) scale(calc(1.09 * var(--uv-far-extra, 1))); } }
 @keyframes uv-drift-front-sweep { from { transform: translateX(8%) scale(1.09); } to { transform: translateX(-8%) scale(1.09); } }
 
 /* Behind the universe page: covering its band, gently, the subject placed in the band when it is known. */
 .uview .uv-drift--cover .uv-drift__frame { --uv-fw: max(100cqw, calc(100cqh * var(--uv-drift-ratio))); --uv-fh: max(100cqh, calc(100cqw / var(--uv-drift-ratio))); left: 50%; top: 50%; width: var(--uv-fw); height: var(--uv-fh); transform: translate(-50%, -50%); }
 .uview .uv-drift--placed.uv-drift--cover .uv-drift__frame { top: clamp(calc(100cqh - var(--uv-fh)), calc(50cqh - var(--uv-subject-y, 0.5) * var(--uv-fh)), 0px); transform: translateX(-50%); }
 .uview .uv-drift--tall.uv-drift--cover .uv-drift__frame { top: clamp(calc(100cqh - var(--uv-fh)), calc(50cqh - 0.14 * var(--uv-fh)), 0px); transform: translateX(-50%); }
-/* Shown at once: the picture itself while the layers are made, then the first frame over it, or the same picture
-   given depth. Only another picture fades in. */
-.uview .uv-drift__frame--waiting,
-.uview .uv-drift__frame--instant { animation: none; }
+/* The picture itself shows at once. */
+.uview .uv-drift__frame--waiting { animation: none; }
 .uview .uv-drift--cover .uv-drift__back { animation: uv-drift-back 120s ease-in-out infinite alternate; }
 .uview .uv-drift--cover .uv-drift__front { animation: uv-drift-front 120s ease-in-out infinite alternate; }
-@keyframes uv-drift-back { from { transform: translateX(1.5%) scale(1.07); } to { transform: translateX(-1.5%) scale(1.11); } }
+@keyframes uv-drift-back { from { transform: translateX(1.5%) scale(calc(1.07 * var(--uv-far-extra, 1))); } to { transform: translateX(-1.5%) scale(calc(1.11 * var(--uv-far-extra, 1))); } }
 @keyframes uv-drift-front { from { transform: translateX(3%) scale(1.07); } to { transform: translateX(-3%) scale(1.11); } }
 /* What is near reaches the picture's edges (a railing, the deck underfoot): it holds still, the far scene drifts
    behind it. Only with motion; without, both layers rest where the picture has them. */
@@ -794,9 +797,9 @@
   .uview .uv-drift__frame--sweep.uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far-sweep 3s ease-in-out 2 alternate, uv-drift-far-wide 120s ease-in-out 6s infinite alternate; }
   .uview .uv-drift--cover .uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far 120s ease-in-out infinite alternate; }
 }
-@keyframes uv-drift-far-wide { from { transform: translateX(5%) scale(1.12); } to { transform: translateX(-5%) scale(1.12); } }
-@keyframes uv-drift-far-sweep { from { transform: translateX(5%) scale(1.12); } to { transform: translateX(-5%) scale(1.12); } }
-@keyframes uv-drift-far { from { transform: translateX(2%) scale(1.08); } to { transform: translateX(-2%) scale(1.08); } }
+@keyframes uv-drift-far-wide { from { transform: translateX(5%) scale(calc(1.12 * var(--uv-far-extra, 1))); } to { transform: translateX(-5%) scale(calc(1.12 * var(--uv-far-extra, 1))); } }
+@keyframes uv-drift-far-sweep { from { transform: translateX(5%) scale(calc(1.12 * var(--uv-far-extra, 1))); } to { transform: translateX(-5%) scale(calc(1.12 * var(--uv-far-extra, 1))); } }
+@keyframes uv-drift-far { from { transform: translateX(2%) scale(calc(1.08 * var(--uv-far-extra, 1))); } to { transform: translateX(-2%) scale(calc(1.08 * var(--uv-far-extra, 1))); } }
 /* Without motion, both layers rest where the picture has them: the picture, whole, as it is. */
 @media (prefers-reduced-motion: reduce) {
   .uview .uv-drift__frame { animation: none; }
@@ -835,18 +838,24 @@
 .uview .uv-gallery__note--alone { align-self: center; }
 .uview .uv-gallery__note--failed { color: var(--editorial-status-critical-text); }
 .uview .uv-gallery__slot--end .uv-gallery__note { max-width: none; }
-.uview .uv-gallery__said { display: inline-block; margin-left: var(--editorial-space-2); color: var(--editorial-text-muted); }
+/* What Codex said opens over the row, not in it, so the picture keeps its size. */
+.uview .uv-gallery__said { position: relative; display: inline-block; margin-left: var(--editorial-space-2); color: var(--editorial-text-muted); }
 .uview .uv-gallery__said summary { cursor: pointer; }
+.uview .uv-gallery__said-text { position: absolute; bottom: calc(100% + var(--editorial-space-2)); left: 0; z-index: 3; width: max-content; max-width: min(32rem, 80vw); padding: var(--editorial-space-2) var(--editorial-space-3); border: 1px solid var(--editorial-border-subtle); border-radius: var(--editorial-radius-md); background: var(--editorial-surface); box-shadow: var(--editorial-shadow-sm); color: var(--editorial-text-heading); }
 .uview .uv-gallery__toggle--on,
 .uview .uv-gallery__toggle--on:hover:not(:disabled) { border-color: var(--editorial-accent-primary); background: color-mix(in srgb, var(--editorial-accent-primary) 10%, var(--editorial-surface-elevated)); }
 .uview .uv-gallery__toggle--on svg { color: var(--editorial-accent-primary); }
-.uview .uv-gallery__has { gap: var(--editorial-space-2); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-gallery__has { display: inline-flex; align-items: center; gap: var(--editorial-space-2); align-self: center; }
+.uview .uv-gallery__offline { color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-xs); }
+.uview .uv-gallery__short { display: none; }
+.uview .uv-gallery__busy { position: absolute; left: var(--editorial-space-1); top: var(--editorial-space-1); margin-top: 0; }
 .uview .uv-gallery__controls .uv-working__pulse { margin-top: 0; }
 .uview .uv-gallery__clock { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
 /* The step buttons in the row under the picture, in a narrow window, where beside it they would leave it no room. */
 .uview .uv-gallery__tools .uv-gallery__step--row { display: none; }
 @media (max-width: 640px) {
   .uview .uv-gallery__controls .editorial-button svg { display: none; }
+  .uview .uv-gallery__note { min-height: calc(var(--editorial-font-size-xs) * 1.5 * 3); }
   .uview .uv-gallery__stage { padding: var(--editorial-space-3); }
   .uview .uv-gallery__stage .uv-gallery__step--stage { display: none; }
   .uview .uv-gallery__tools { grid-template-columns: auto 1fr 1fr auto; column-gap: var(--editorial-space-2); padding: var(--editorial-space-3); }
@@ -865,6 +874,16 @@
 
 /* The universe page's ways elsewhere: one line each, and only their icons in a narrow window (the link keeps its name). */
 .uview .uv-bar__end .editorial-button { white-space: nowrap; }
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .uview .uv-bar__end .uv-bar__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* The toggle's short label in a very narrow window, where the long one ran under the step button. */
+@media (max-width: 480px) {
+  .uview .uv-gallery__long { display: none; }
+  .uview .uv-gallery__short { display: inline; }
+}
+/* In a short window the band behind the universe page is left out rather than shown as a sliver. */
+@media (max-height: 760px) {
+  .uview .uv-main__backdrop { display: none; }
 }

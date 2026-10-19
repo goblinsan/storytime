@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faExpand, faFileLines, faPanorama } from '@fortawesome/free-solid-svg-icons';
+import { faFileLines, faPanorama, faTableCellsLarge } from '@fortawesome/free-solid-svg-icons';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import type { Layers } from '../components/MovementChart';
@@ -180,7 +180,7 @@ export default function UniverseView() {
         <span className="uv-bar__end">
           {about && (
             <Link className="editorial-button editorial-button--ghost" to={viewPath(universeId)} state={WHOLE} title="The universe as a whole">
-              <FontAwesomeIcon icon={faExpand} aria-hidden="true" /><span className="uv-bar__label">The universe as a whole</span>
+              <FontAwesomeIcon icon={faTableCellsLarge} aria-hidden="true" /><span className="uv-bar__label">The universe as a whole</span>
             </Link>
           )}
           <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} title="Inspiration">

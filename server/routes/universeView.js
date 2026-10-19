@@ -696,11 +696,17 @@ router.get('/:id/inspiration', async (req, res) => {
   const pictures = [];
   for (const r of rows) {
     if (!keptName(r.url)) continue;
-    pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id) });
+    pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id), subject: r.subjectType ?? null });
   }
-  // Whether Give it depth can be offered here, or why not, and the pictures being given depth now.
-  const giving = [...runs.values()].filter((r) => r.universeId === universe.id).map((r) => ({ pictureId: r.pictureId, started: r.started, stage: r.stage }));
-  return res.json({ pictures, ...(await depthOffer()), giving });
+  // Whether Give it depth can be offered here, or why not; the pictures being given depth now; how the last run
+  // for a picture ended, when it did not end with depth (so a gallery that was only watching can say); and the
+  // pictures whose outline is kept, for which trying again asks ChatGPT for one picture.
+  const mine = (m) => [...m.values()].filter((r) => r.universeId === universe.id);
+  const now = Date.now();
+  const giving = mine(runs).map((r) => ({ pictureId: r.pictureId, started: r.started, stage: r.stage }));
+  const ended = mine(endings).filter((e) => now - e.at < ENDED_KEPT_MS).map(({ universeId: _u, ...e }) => e);
+  const kept = mine(outlines).filter((o) => now - o.at < OUTLINE_KEPT_MS).map((o) => o.pictureId);
+  return res.json({ pictures, ...(await depthOffer()), giving, ended, kept });
 });
 
 const FILES = new Set(['picture', 'outline', 'far']);
@@ -732,9 +738,14 @@ const runs = new Map();
 const outlines = new Map();
 const OUTLINE_KEPT_MS = 30 * 60_000;
 
+/** How the last run for a picture ended, when it did not end with depth, for half an hour. */
+const endings = new Map();
+const ENDED_KEPT_MS = 30 * 60_000;
+
 function giveDepth({ universeId, picture, ready }) {
   const controller = new AbortController();
   const run = { pictureId: picture.id, universeId, started: Date.now(), stage: 'Asking ChatGPT to give it depth', controller, listeners: new Set() };
+  endings.delete(picture.id);
   const emit = (event) => {
     if (event.text) run.stage = event.text;
     for (const listener of run.listeners) listener(event);
@@ -757,7 +768,7 @@ function giveDepth({ universeId, picture, ready }) {
       emit({ stage: 'asking', text: '2 of 2: ChatGPT is painting the scene behind it' });
       [far] = await drawWithCodex(ready.here, FAR_PROMPT, [shown, { bytes: outline.bytes, mediaType: outline.contentType }], { signal: controller.signal });
     } catch (error) {
-      outlines.set(picture.id, { bytes: outline.bytes, contentType: outline.contentType, at: Date.now() });
+      outlines.set(picture.id, { pictureId: picture.id, universeId, bytes: outline.bytes, contentType: outline.contentType, at: Date.now() });
       error.outlineKept = true;
       throw error;
     }
@@ -772,14 +783,21 @@ function giveDepth({ universeId, picture, ready }) {
     outlines.delete(picture.id);
     return { pictureId: picture.id, layered: true, madeAt };
   })();
-  run.done.catch((error) => { if (!controller.signal.aborted) console.warn(`inspiration layers: ${error.message}`); }).finally(() => runs.delete(picture.id));
+  run.done.catch((error) => {
+    const stopped = controller.signal.aborted;
+    if (!stopped) console.warn(`inspiration layers: ${error.message}`);
+    endings.set(picture.id, {
+      pictureId: picture.id, universeId, at: Date.now(), stopped, outlineKept: Boolean(error.outlineKept),
+      error: runEnded(error, run), said: stopped ? null : error.message,
+    });
+  }).finally(() => runs.delete(picture.id));
   runs.set(picture.id, run);
   return run;
 }
 
 /** What went wrong, in the author's words, and whether anything is kept for next time. */
 function runEnded(error, run) {
-  if (run.controller.signal.aborted) return `Stopped. ${error.outlineKept ? 'The outline ChatGPT drew is kept for next time.' : 'Nothing was kept.'}`;
+  if (run.controller.signal.aborted) return `Stopped. ${error.outlineKept ? 'The outline ChatGPT drew is kept for half an hour.' : 'Nothing was kept.'}`;
   return `${error.message}${error.outlineKept ? ' The outline ChatGPT drew is kept, so trying again asks for one picture, not two.' : ''}`;
 }
 

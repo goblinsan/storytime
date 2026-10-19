@@ -406,14 +406,19 @@ function serverSettings() {
 
 let codexSeen = { at: 0, path: null, signIn: null };
 
-/** Codex on this Mac and how it is signed in, asked of Codex at most once a minute (or now, when `fresh`). */
+/**
+ * Codex on this Mac and how it is signed in, asked of Codex at most once a minute (or now, when `fresh`). What is
+ * found goes to the server through the file it reads each time (writePicturesChoice), so the server knows of a
+ * Codex installed, or signed in, after it started.
+ */
 async function codexState(fresh = false) {
   const found = await discover('codex', { paths: toolPaths() });
-  if (!found) return { found: false, path: null, signIn: null };
-  if (fresh || codexSeen.path !== found || Date.now() - codexSeen.at > 60_000) {
+  if (!found) codexSeen = { at: Date.now(), path: null, signIn: null };
+  else if (fresh || codexSeen.path !== found || Date.now() - codexSeen.at > 60_000) {
     codexSeen = { at: Date.now(), path: found, signIn: await codexSignIn({ path: found }) };
   }
-  return { found: true, path: found, signIn: codexSeen.signIn };
+  await writePicturesChoice();
+  return found ? { found: true, path: found, signIn: codexSeen.signIn } : { found: false, path: null, signIn: null };
 }
 
 /**
@@ -421,20 +426,21 @@ async function codexState(fresh = false) {
  * choosing one does not restart Contesora on this Mac (a restart cut off a picture being given depth).
  */
 const picturesFile = () => path.join(app.getPath('userData'), 'desk-pictures.json');
+let picturesWritten = null;
 async function writePicturesChoice() {
-  const { writeFile } = await import('node:fs/promises');
   const chosen = store.get().picturesBy === 'codex' ? { kind: 'codex', label: 'ChatGPT, through Codex' } : {};
-  await writeFile(picturesFile(), JSON.stringify(chosen), { mode: 0o600 });
+  const codex = codexSeen.path ? { path: codexSeen.path, signIn: codexSeen.signIn } : null;
+  const text = JSON.stringify({ ...chosen, codex });
+  if (text === picturesWritten) return;
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(picturesFile(), text, { mode: 0o600 });
+  picturesWritten = text;
 }
 
-/** Where the server finds Codex to draw with (server/codexDraw.js), and where it reads the picture service chosen. */
+/** Where the server reads the picture service chosen, and the Codex it draws with (server/codexDraw.js). */
 async function drawingEnv() {
-  await writePicturesChoice();
-  const codex = await codexState();
-  return {
-    CONTESORA_DESK_PICTURES_FILE: picturesFile(),
-    ...(codex.path ? { CONTESORA_DESK_CODEX: JSON.stringify({ path: codex.path }) } : {}),
-  };
+  await codexState();
+  return { CONTESORA_DESK_PICTURES_FILE: picturesFile() };
 }
 
 /** The agent the server runs (server/deskAgent.js), when one is chosen. */

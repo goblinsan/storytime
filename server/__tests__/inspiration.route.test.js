@@ -220,10 +220,14 @@ describe('a run that carries on', () => {
     expect(failed.body).toEqual(expect.objectContaining({ outlineKept: true, stopped: false }));
     expect(failed.body.error).toMatch(/Codex said: "I cannot paint that\."\. Try again\. The outline ChatGPT drew is kept, so trying again asks for one picture, not two\.$/);
     expect(codex.runs()).toHaveLength(2);
+    const listed = await list();
+    expect(listed.kept).toEqual([picture]);
+    expect(listed.ended).toEqual([expect.objectContaining({ pictureId: picture, stopped: false, outlineKept: true })]);
     codex.forget();
     codex.behave('ok');
     const again = await give();
     expect(again.status).toBe(200);
+    expect(await list()).toEqual(expect.objectContaining({ kept: [], ended: [] }));
     const [only] = codex.runs();
     expect(codex.runs()).toHaveLength(1);
     expect(only.prompt).toMatch(/The second attached picture is a mask/);

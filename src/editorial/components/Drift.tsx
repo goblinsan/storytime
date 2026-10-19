@@ -14,10 +14,14 @@ import { mediaUrl } from '../mediaUrl';
  *
  * In the gallery the picture is whole, at its own shape ("whole"), with a pan
  * wide enough to see; behind the universe page it covers its band ("cover"),
- * gently, with what is near placed in it. A new picture fades in over the one
- * before. `sweep` plays one quick pass first, to show what depth just did.
+ * gently, with what is near placed in it. `sweep` plays one quick pass first,
+ * to show what depth just did.
  *
- * The layers are made here from the picture, its outline and its far scene (src/editorial/drift.ts).
+ * Moving between pictures nothing blinks or snaps: a new picture shows at
+ * once, as itself, standing where its drift begins, while its layers are made
+ * (src/editorial/drift.ts); the layers come in over it, already decoded; and
+ * a picture given depth comes in over itself, the flat picture holding still
+ * underneath.
  */
 
 interface Props {
@@ -30,7 +34,10 @@ interface Props {
   className?: string;
 }
 
-type Shown = { key: string; far: string; near: string | null; ratio: number; subject: { x: number; y: number } | null; anchored: boolean; instant: boolean };
+type Shown = {
+  key: string; pictureId: string; far: string; near: string | null; ratio: number;
+  subject: { x: number; y: number } | null; anchored: boolean; margins: Layers['margins'];
+};
 const forget = (shown: Shown | null) => { if (shown) [shown.far, shown.near].forEach((u) => { if (u) URL.revokeObjectURL(u); }); };
 
 /**
@@ -53,18 +60,50 @@ function layersFor(key: string, make: () => Promise<Layers>): Promise<Layers> {
   return next;
 }
 
+/** An image fully decoded, so the frame that shows it paints it at once (a frame shown before its images were ready painted the bare page for a moment). */
+const decoded = async (url: string) => {
+  const image = new Image();
+  image.src = url;
+  await image.decode().catch(() => {});
+};
+
+/**
+ * How much more the far layer is zoomed so the edges the lined-up painting does not reach never come into view:
+ * for its pan and zoom as the keyframes in universe-view.css have them, at the end of the drift that shows most.
+ */
+function fartherZoom(m: Layers['margins'], fit: 'whole' | 'cover', anchored: boolean): number {
+  const [pan, zoom] = fit === 'whole' ? (anchored ? [0.05, 1.12] : [0.04, 1.09]) : (anchored ? [0.02, 1.08] : [0.015, 1.07]);
+  const room = (edge: number) => Math.max(0.05, 0.5 - edge);
+  const need = Math.max((0.5 + pan) / room(m.left), (0.5 + pan) / room(m.right), 0.5 / room(m.top), 0.5 / room(m.bottom));
+  // Never more than a little: zoomed further, the far scene looks magnified; what little of a band shows is soft.
+  return Math.min(1.08, Math.max(1, need / zoom));
+}
+
+/** How long a frame takes to come in (the `uv-drift-in` animation), and then what was under it goes. */
+const COMING_IN_MS = 450;
+
 export default function Drift({ universeId, picture, fit = 'cover', sweep = false, label, className = '' }: Props) {
   // Without motion there is nothing for depth to do: the picture itself, as the author made it.
   const still = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const layered = picture.layered && !still;
   const key = `${picture.id}:${layered}`;
   const [shown, setShown] = useState<Shown | null>(null);
-  const [leaving, setLeaving] = useState<Shown | null>(null);
+  const [under, setUnder] = useState<Shown | null>(null);
+  const [waiting, setWaiting] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
   const current = useRef<Shown | null>(null);
 
   useEffect(() => {
     const stop = new AbortController();
+    const before = current.current;
+    const samePicture = before?.pictureId === picture.id;
+    if (before && !samePicture) {
+      // Another picture: it shows at once, as itself, over the one before, while its layers are made.
+      setUnder((u) => { if (u && u !== before) forget(u); return before; });
+      setShown(null);
+      current.current = null;
+    }
+    if (!samePicture) setWaiting(true);
     // Not stopped when this frame goes: the layers are kept for the next visit, which may already be waiting on them.
     const load = async (which: 'picture' | 'outline' | 'far') => {
       const res = await fetch(editorialApi.inspirationFile(universeId, picture.id, which));
@@ -81,40 +120,44 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
         return layersOf(whole, depth);
       });
       if (stop.signal.aborted) return;
-      // Another picture fades in over the one before. With nothing before it (the picture itself was showing while
-      // the layers were made), or for the same picture given depth, it takes its place at once: a fade from nothing
-      // blinked to the bare page, and over the flat picture, zoomed and still drifting, it showed a double image.
-      const before = current.current;
-      const same = before?.key.split(':')[0] === picture.id;
       const next: Shown = {
-        key, far: URL.createObjectURL(layers.far), near: layers.near ? URL.createObjectURL(layers.near) : null,
-        ratio: layers.width / layers.height, subject: layers.subject, anchored: layers.anchored, instant: !before || same,
+        key, pictureId: picture.id, far: URL.createObjectURL(layers.far), near: layers.near ? URL.createObjectURL(layers.near) : null,
+        ratio: layers.width / layers.height, subject: layers.subject, anchored: layers.anchored, margins: layers.margins,
       };
+      await Promise.all([next.far, next.near].filter((u): u is string => Boolean(u)).map(decoded));
+      if (stop.signal.aborted) { forget(next); return; }
+      // The same picture given depth comes in over itself, which holds still underneath.
+      const prior = current.current;
       current.current = next;
-      if (same) forget(before);
-      setLeaving(same ? null : before);
+      if (prior) setUnder((u) => { if (u && u !== prior) forget(u); return prior; });
       setShown(next);
       setFailed(null);
     })().catch(() => { if (!stop.signal.aborted) setFailed(key); });
     return () => stop.abort();
   }, [universeId, picture.id, layered, key]);
 
-  // Once the new picture has faded in, the one before is let go.
+  // Once the new frame has come in, what was under it, and the picture itself, go.
   useEffect(() => {
-    if (!leaving) return undefined;
-    const timer = window.setTimeout(() => { forget(leaving); setLeaving(null); }, 1400);
+    if (!shown) return undefined;
+    const timer = window.setTimeout(() => {
+      setWaiting(false);
+      setUnder((u) => { if (u) forget(u); return null; });
+    }, COMING_IN_MS);
     return () => window.clearTimeout(timer);
-  }, [leaving]);
-  useEffect(() => () => forget(current.current), []);
+  }, [shown]);
+  useEffect(() => () => { forget(current.current); }, []);
 
   const ratio = shown?.ratio ?? (picture.width && picture.height ? picture.width / picture.height : 1.5);
-  // A portrait, or a square picture, behind the universe page shows its top, where a face usually is, not its middle.
-  const tall = ratio <= 1.05;
-  // The new frame is put before the one leaving, which keeps its place (and its motion) while it is covered.
-  const frame = (s: Shown, gone: boolean) => (
+  // A portrait behind the universe page shows its top, where a face usually is, not its middle; so does a square
+  // picture of a character (a square emblem keeps its middle).
+  const tall = ratio < 0.9 || (ratio <= 1.05 && picture.subject === 'character');
+  const frame = (s: Shown, place: 'top' | 'under') => (
     <div key={s.key} aria-hidden="true"
-      className={`uv-drift__frame${s.near && s.anchored ? ' uv-drift__frame--anchored' : ''}${s.near && sweep ? ' uv-drift__frame--sweep' : ''}${s.instant ? ' uv-drift__frame--instant' : ''}${gone ? ' uv-drift__frame--leaving' : ''}`}
-      style={s.subject ? { '--uv-subject-x': s.subject.x, '--uv-subject-y': s.subject.y } as CSSProperties : undefined}>
+      className={`uv-drift__frame${s.near && s.anchored ? ' uv-drift__frame--anchored' : ''}${s.near && sweep && place === 'top' ? ' uv-drift__frame--sweep' : ''}${place === 'under' ? ' uv-drift__frame--under' : ''}`}
+      style={{
+        '--uv-far-extra': s.near ? fartherZoom(s.margins, fit, s.anchored) : 1,
+        ...(s.subject ? { '--uv-subject-x': s.subject.x, '--uv-subject-y': s.subject.y } : {}),
+      } as CSSProperties}>
       <img className="uv-drift__layer uv-drift__back" src={mediaUrl(s.far)} alt="" />
       {s.near && <img className="uv-drift__layer uv-drift__front" src={mediaUrl(s.near)} alt="" />}
     </div>
@@ -122,13 +165,14 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
   return (
     <div className={`uv-drift uv-drift--${fit}${shown?.subject ? ' uv-drift--placed' : ''}${tall ? ' uv-drift--tall' : ''} ${className}`}
       style={{ '--uv-drift-ratio': ratio } as CSSProperties} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      {shown ? frame(shown, false) : (
-        // The picture itself, still, while its layers are made, so the stage is never empty.
+      {under && frame(under, 'under')}
+      {waiting && (
+        // The picture itself, while its layers are made, standing where its drift begins.
         <div aria-hidden="true" className={`uv-drift__frame uv-drift__frame--waiting${layered ? ' uv-drift__frame--waiting-depth' : ''}`}>
           <img className="uv-drift__layer uv-drift__still" src={mediaUrl(picture.url)} alt="" />
         </div>
       )}
-      {leaving && leaving.key !== shown?.key && frame(leaving, true)}
+      {shown && frame(shown, 'top')}
       {failed === key && <p className="uv-drift__failed" role="alert">This picture could not be opened.</p>}
     </div>
   );

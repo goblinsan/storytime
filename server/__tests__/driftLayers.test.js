@@ -8,7 +8,7 @@
  * horizon by a seventh of the picture) and brought to its colors.
  */
 import { describe, expect, it } from 'vitest';
-import { alignOf, anchoredOf, colorShiftOf, cutOut, subjectOf } from '../../src/editorial/drift.ts';
+import { alignOf, anchoredOf, colorShiftOf, cutOut, filledOutline, subjectOf } from '../../src/editorial/drift.ts';
 
 /** A picture as RGBA, every pixel `color`. */
 const picture = (width, height, color) => {
@@ -99,5 +99,49 @@ describe('laying the painting on the picture', () => {
       expect(shift[i * 3 + 1]).toBeCloseTo(0, 3);
       expect(shift[i * 3 + 2]).toBeCloseTo(-40, 3);
     }
+  });
+});
+
+/**
+ * The outline only ever gains: closing it by blurring erased a railing's lower
+ * rails and a ship's masts, and rounded every inside corner into a patch of
+ * held-still sky; filling every hole it surrounds took whole railing panels.
+ */
+describe('filling the outline', () => {
+  /** A mask, 1 where `marked(x, y)`. */
+  const mask = (width, height, marked) => {
+    const m = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) m[y * width + x] = marked(x, y) ? 1 : 0;
+    return m;
+  };
+  const count = (m) => m.reduce((n, v) => n + v, 0);
+
+  it('keeps every pixel the drawing marks, a three-pixel line included', () => {
+    const drawn = mask(200, 100, (x, y) => (y >= 40 && y < 43) || (x > 150 && (x * 7 + y * 3) % 11 < 2));
+    const out = filledOutline(drawn, 200, 100);
+    for (let i = 0; i < drawn.length; i += 1) if (drawn[i]) expect(out[i]).toBe(1);
+    for (let x = 0; x < 200; x += 1) for (let y = 40; y < 43; y += 1) expect(out[y * 200 + x]).toBe(1);
+  });
+
+  it('fills a small hole it surrounds, but not a railing panel, and nothing open to the edges', () => {
+    const width = 400; const height = 300;
+    // A ring with a 6x6 opening, and a frame round a 60x40 panel.
+    const ring = (x, y) => x >= 20 && x < 30 && y >= 20 && y < 30 && !(x >= 22 && x < 28 && y >= 22 && y < 28);
+    const panel = (x, y) => x >= 100 && x < 170 && y >= 100 && y < 150 && !(x >= 105 && x < 165 && y >= 105 && y < 145);
+    const drawn = mask(width, height, (x, y) => ring(x, y) || panel(x, y));
+    const out = filledOutline(drawn, width, height, { gap: 0 });
+    expect(out[25 * width + 25]).toBe(1);
+    expect(out[125 * width + 135]).toBe(0);
+    expect(out[5 * width + 5]).toBe(0);
+    expect(count(out) - count(drawn)).toBe(36);
+  });
+
+  it('fills a narrow gap between two parts, as between a walker\'s legs, and not a wider one', () => {
+    const width = 100; const height = 60;
+    const legs = (x, y) => y >= 20 && y < 50 && ((x >= 30 && x < 36) || (x >= 40 && x < 46));
+    const apart = (x, y) => y >= 20 && y < 50 && ((x >= 60 && x < 64) || (x >= 80 && x < 84));
+    const out = filledOutline(mask(width, height, (x, y) => legs(x, y) || apart(x, y)), width, height, { gap: 4 });
+    expect(out[35 * width + 38]).toBe(1);
+    expect(out[35 * width + 72]).toBe(0);
   });
 });

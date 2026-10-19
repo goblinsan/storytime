@@ -14,6 +14,7 @@
  * nothing else there is touched and the author's own Codex sessions are never
  * picked up.
  */
+import { readFileSync } from 'node:fs';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -27,20 +28,37 @@ import { isDesk, isPublic } from './profile.js';
 export const codexHome = () => process.env.CODEX_HOME || path.join(homedir(), '.codex');
 
 /**
+ * What Desk last wrote about Codex, in the file it rewrites as things change
+ * (CONTESORA_DESK_PICTURES_FILE): { path, signIn } as Desk found them, so a
+ * Codex installed or signed in after this server started is known at once.
+ */
+function deskCodex() {
+  const file = env('DESK_PICTURES_FILE');
+  if (file) {
+    try {
+      const written = JSON.parse(readFileSync(file, 'utf8'));
+      return written?.codex?.path ? written.codex : null;
+    } catch { /* not written yet */ }
+  }
+  try {
+    const found = JSON.parse(env('DESK_CODEX') ?? 'null');
+    return found?.path ? { path: found.path, signIn: null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Codex on this computer: in Desk, as Desk found it, whether or not it is the
- * agent that answers (CONTESORA_DESK_CODEX={"path": ...}); elsewhere, named
- * (CONTESORA_CODEX_PATH) or the workstation's agent command when that is
- * Codex. Never on the public site or where agents answer on someone's runner.
+ * agent that answers; elsewhere, named (CONTESORA_CODEX_PATH) or the
+ * workstation's agent command when that is Codex. Never on the public site or
+ * where agents answer on someone's runner.
  */
 export async function codexHere() {
   if (isPublic() || currentRoute()?.remote) return null;
   if (isDesk()) {
-    try {
-      const found = JSON.parse(env('DESK_CODEX') ?? 'null');
-      return found?.path ? { path: found.path } : null;
-    } catch {
-      return null;
-    }
+    const found = deskCodex();
+    return found ? { path: found.path } : null;
   }
   const named = env('CODEX_PATH');
   if (named) return path.isAbsolute(named) ? { path: named } : null;
@@ -61,6 +79,9 @@ let known = { at: 0, path: null, signIn: null };
 export async function codexReady() {
   const here = await codexHere();
   if (!here) return { here: null, signIn: null };
+  // In Desk, Desk says how Codex is signed in, checking again when the author asks it to.
+  const told = isDesk() ? deskCodex() : null;
+  if (told?.signIn && told.path === here.path) return { here, signIn: told.signIn };
   if (known.path !== here.path || Date.now() - known.at > 60_000) known = { at: Date.now(), path: here.path, signIn: await codexSignIn(here) };
   return { here, signIn: known.signIn };
 }

@@ -2721,11 +2721,18 @@ export interface UniverseTree {
 }
 export interface ViewRef { kind: string; id: string; name: string }
 /** A picture of the universe for Inspiration: `layered` once it has been given depth. */
-export interface InspirationPicture { id: string; title: string; kind: string; url: string; width: number | null; height: number | null; layered: boolean }
+export interface InspirationPicture { id: string; title: string; kind: string; url: string; width: number | null; height: number | null; layered: boolean; subject?: string | null }
 export type InspirationDepth = 'chatgpt' | 'needs-chatgpt' | null;
 /** A picture being given depth now, on the server: it carries on when the page that began it goes. */
 export interface InspirationGiving { pictureId: string; started: number; stage: string }
-export interface InspirationList { pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null; giving: InspirationGiving[] }
+/** How the last run for a picture ended, when it did not end with depth (kept on the server for half an hour). */
+export interface InspirationEnded { pictureId: string; at: number; stopped: boolean; outlineKept: boolean; error: string; said: string | null }
+export interface InspirationList {
+  pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null; giving: InspirationGiving[];
+  ended?: InspirationEnded[];
+  /** Pictures whose outline is kept, so giving them depth asks ChatGPT for one picture, not two. */
+  kept?: string[];
+}
 export interface ViewPicture { id: string; url: string; title: string; caption?: string | null; width?: number | null; height?: number | null }
 export interface ViewItem {
   kind: string; id: string; name: string; detail?: string | null;
