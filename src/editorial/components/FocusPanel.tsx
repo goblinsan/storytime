@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { editorialApi, type ViewAnswer, type ViewItem, type ViewRef } from '../api';
+import type { PickedChapter } from './StoryMovement';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import type { ViewTurn } from '../viewThread';
@@ -27,6 +28,9 @@ interface Props {
   universeTitle: string;
   item: ViewItem | null;
   thread: ViewTurn[];
+  /** A chapter chosen on a story's movement: shown here instead, until the author goes back to the story. */
+  picked?: PickedChapter | null;
+  onUnpick?: () => void;
 }
 
 type Mode = 'question' | 'record';
@@ -70,7 +74,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
@@ -87,6 +91,8 @@ export default function FocusPanel({ universeId, universeTitle, item, thread }: 
     setTrack(view);
   }
   const choose = (mode: Mode) => setTrack((t) => ({ ...t, mode, held: mode === 'record', fresh: mode === 'question' ? false : t.fresh }));
+
+  if (picked) return <PickedPanel universeId={universeId} picked={picked} onUnpick={onUnpick} />;
 
   if (!item) {
     return (
@@ -106,7 +112,10 @@ export default function FocusPanel({ universeId, universeTitle, item, thread }: 
       <header className="uv-focus__head">
         {arranged && picture ? <img className="uv-focus__thumb" src={mediaUrl(picture.url)} alt="" /> : null}
         <div className="uv-focus__who">
-          <span className="uv-kind">{KIND_WORD[item.kind] ?? item.kind}{item.detail ? ` · ${item.detail}` : ''}</span>
+          <span className="uv-kind">
+            {KIND_WORD[item.kind] ?? item.kind}
+            {item.detail && item.detail.toLowerCase() !== (KIND_WORD[item.kind] ?? item.kind).toLowerCase() ? ` · ${item.detail.replace(/_/g, ' ')}` : ''}
+          </span>
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
@@ -125,6 +134,61 @@ export default function FocusPanel({ universeId, universeTitle, item, thread }: 
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
           : <InView item={item} universeId={universeId} />}
+      </div>
+    </aside>
+  );
+}
+
+/** A chapter chosen on the movement: what turns in it, who is in it, its open questions, what happens. */
+function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; picked: PickedChapter; onUnpick?: () => void }) {
+  const [chapter, setChapter] = useState<ViewItem | null>(null);
+  useEffect(() => {
+    const stop = new AbortController();
+    editorialApi.getViewItem(universeId, 'chapter', picked.chapter.id, stop.signal).then(setChapter, () => {});
+    return () => stop.abort();
+  }, [universeId, picked.chapter.id]);
+  const title = picked.chapter.title.replace(/^Chapter \d+:\s*/i, '');
+  return (
+    <aside className="uv-focus" aria-label={`Chapter ${picked.chapter.number}: ${title}`}>
+      <header className="uv-focus__head">
+        <div className="uv-focus__who">
+          <span className="uv-kind">Chapter {picked.chapter.number} · {picked.storyTitle}</span>
+          <h1 className="uv-focus__title">{title}</h1>
+        </div>
+      </header>
+      <div className="uv-focus__body">
+        <div className="uv-arranged">
+          {picked.turns.length > 0 && (
+            <section className="uv-section">
+              <h2 className="uv-section__label">What turns</h2>
+              {picked.turns.map((t) => (
+                <p key={`${t.thread}:${t.label}`} className="uv-arranged__field"><span className="uv-arranged__name">{t.label}</span> <span className="uv-arranged__label">({t.thread})</span> {t.note}</p>
+              ))}
+            </section>
+          )}
+          {picked.threads.length > 0 && (
+            <section className="uv-section">
+              <h2 className="uv-section__label">Who is in it</h2>
+              <p className="uv-arranged__field">{picked.threads.join(', ')}</p>
+            </section>
+          )}
+          {picked.flags.length > 0 && (
+            <section className="uv-section">
+              <h2 className="uv-section__label">Open questions</h2>
+              {picked.flags.map((f) => <p key={f} className="uv-arranged__field"><span className="uv-arranged__flag">continuity</span> {f}</p>)}
+            </section>
+          )}
+          {chapter?.summary && (
+            <section className="uv-section">
+              <h2 className="uv-section__label">What happens</h2>
+              <p className="uv-arranged__field">{chapter.summary}</p>
+            </section>
+          )}
+          <span className="uv-arranged__acts">
+            <Link className="editorial-link" to={viewPath(universeId, 'chapter', picked.chapter.id)}>Read the chapter</Link>
+            {onUnpick && <button type="button" className="editorial-link" onClick={onUnpick}>Back to the story</button>}
+          </span>
+        </div>
       </div>
     </aside>
   );

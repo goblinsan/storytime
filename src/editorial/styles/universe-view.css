@@ -195,8 +195,121 @@
 .uview .uv-group { flex: 1; color: var(--editorial-text-heading); }
 .uview .uv-count { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; padding-right: var(--editorial-space-2); }
 
-/* The middle: the conversation, with all the height. */
+/* The middle: the conversation, with all the height; above it, the stories
+   side by side (the universe as a whole) or a story zoomed out. */
 .uview .uv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.uview .uv-main__shelf { flex: none; max-height: 45%; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); border-bottom: 1px solid var(--editorial-border-subtle); }
+.uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; }
+/* The box stays at the bottom while a story is zoomed out; its answers open above it, taking
+   room as they come (up to a little under half), so an empty conversation leaves the chart the space. */
+.uview .uv-main--story .uv-conversation { flex: 0 0 auto; max-height: 45%; border-top: 1px solid var(--editorial-border-subtle); }
+.uview .uv-main--story .uv-thread { flex: 1 1 auto; }
+
+/* The stories side by side, each with where it stands. */
+.uview .uv-shelf__title { margin: 0 0 var(--editorial-space-2); font-size: var(--editorial-font-size-xs); font-weight: var(--editorial-weight-medium); letter-spacing: 0.06em; text-transform: uppercase; color: var(--editorial-text-muted); }
+.uview .uv-shelf__list { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--editorial-space-2); }
+.uview .uv-shelf--large .uv-shelf__list { flex-direction: column; gap: 0; }
+.uview .uv-shelf__item { flex: 1; min-width: 0; }
+.uview .uv-shelf__story {
+  display: flex;
+  flex-direction: column;
+  gap: var(--editorial-space-1);
+  height: 100%;
+  padding: var(--editorial-space-2) var(--editorial-space-3);
+  border: 1px solid var(--editorial-border-hairline);
+  border-radius: var(--editorial-radius-md);
+  color: var(--editorial-text-body);
+  text-decoration: none;
+}
+.uview .uv-shelf--large .uv-shelf__story { padding: var(--editorial-space-3) 0; border: 0; border-top: 1px solid var(--editorial-border-hairline); border-radius: 0; }
+.uview .uv-shelf__story:hover { background: var(--editorial-surface-hover); }
+.uview .uv-shelf__story[aria-current='page'] { background: var(--editorial-row-selected); border-color: var(--editorial-accent-on-selected); }
+.uview .uv-shelf__name { font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uview .uv-shelf--large .uv-shelf__name { font-size: var(--editorial-font-size-lg); white-space: normal; }
+.uview .uv-shelf__story[aria-current='page'] .uv-shelf__name { color: var(--editorial-accent-on-selected); }
+.uview .uv-shelf__where { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-body); }
+.uview .uv-shelf__aside { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+.uview .uv-shelf__premise { max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-muted); }
+.uview .uv-shelf__empty { padding: var(--editorial-space-2) 0; }
+
+/* A story zoomed out: the stories, the layers, and its movement. */
+.uview .uv-story { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3) var(--editorial-space-5) 0; }
+.uview .uv-story__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--editorial-space-2) var(--editorial-space-4); }
+.uview .uv-story__layers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-3); }
+.uview .uv-story__label { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.uview .uv-story__drawn { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+.uview .uv-story__chart { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface); }
+.uview .uv-story__note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-2); padding: var(--editorial-space-5); max-width: var(--editorial-measure-prose); }
+.uview .uv-story__working { margin: var(--editorial-space-5); align-items: center; }
+/* The chart's words, under it. */
+.uview .uv-story__notes { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3) var(--editorial-space-4) var(--editorial-space-4); border-top: 1px solid var(--editorial-border-hairline); }
+.uview .uv-story__line { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
+.uview .uv-story__key { margin-right: var(--editorial-space-1); font-size: var(--editorial-font-size-xs); font-weight: var(--editorial-weight-medium); letter-spacing: 0.06em; text-transform: uppercase; color: var(--editorial-text-muted); }
+.uview .uv-story__key--flag { color: var(--editorial-status-warning-text); }
+.uview .uv-story__themes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-4); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
+.uview .uv-story__theme { display: inline-flex; align-items: center; gap: var(--editorial-space-1); }
+.uview .uv-story__aside { color: var(--editorial-text-muted); }
+.uview .uv-story__swatch { display: inline-block; width: var(--editorial-space-4); height: var(--editorial-space-2); border-radius: var(--editorial-radius-control); }
+.uview .uv-story__swatch--1 { background: var(--uv-thread-1); } .uview .uv-story__swatch--2 { background: var(--uv-thread-2); } .uview .uv-story__swatch--3 { background: var(--uv-thread-3); }
+.uview .uv-story__swatch--4 { background: var(--uv-thread-4); } .uview .uv-story__swatch--5 { background: var(--uv-thread-5); } .uview .uv-story__swatch--6 { background: var(--uv-thread-6); }
+
+/* Each thread's own color, in both lights. */
+.uview {
+  --uv-thread-1: var(--editorial-accent-primary);
+  --uv-thread-2: oklch(0.5 0.08 180);
+  --uv-thread-3: oklch(0.55 0.11 80);
+  --uv-thread-4: oklch(0.5 0.12 285);
+  --uv-thread-5: oklch(0.52 0.13 25);
+  --uv-thread-6: oklch(0.5 0.09 240);
+}
+.uview[data-appearance='dark'] {
+  --uv-thread-2: oklch(0.74 0.07 180);
+  --uv-thread-3: oklch(0.8 0.1 85);
+  --uv-thread-4: oklch(0.72 0.1 285);
+  --uv-thread-5: oklch(0.72 0.11 25);
+  --uv-thread-6: oklch(0.74 0.08 240);
+}
+
+.uview .uv-mv { display: block; width: 100%; min-width: 46rem; height: auto; }
+.uview .uv-mv text { font-family: var(--editorial-font-body); font-size: 11px; /* scale-exempt: the chart's own units, which scale with the drawing */ }
+.uview .uv-mv__band { fill: var(--editorial-text-muted); letter-spacing: 0.06em; }
+.uview .uv-mv__stakes { fill: none; stroke: var(--editorial-text-muted); stroke-width: 1.5; }
+.uview .uv-mv__stake { fill: var(--editorial-text-muted); }
+.uview .uv-mv__column { stroke: var(--editorial-border-hairline); stroke-width: 1; }
+.uview .uv-mv__hit { fill: transparent; }
+.uview .uv-mv__chapter { cursor: pointer; outline: none; }
+.uview .uv-mv__chapter:hover .uv-mv__column,
+.uview .uv-mv__chapter:focus-visible .uv-mv__column { stroke: var(--editorial-border-strong); }
+.uview .uv-mv__chapter:focus-visible .uv-mv__hit { fill: var(--editorial-surface-hover); }
+.uview .uv-mv__chapter--picked .uv-mv__column { stroke: var(--editorial-accent-primary); stroke-width: 1.5; }
+.uview .uv-mv__chnum { fill: var(--editorial-text-muted); font-weight: 600; }
+.uview .uv-mv__chtitle { fill: var(--editorial-text-muted); }
+.uview .uv-mv__chapter--picked .uv-mv__chnum,
+.uview .uv-mv__chapter--picked .uv-mv__chtitle { fill: var(--editorial-accent-on-selected); }
+.uview .uv-mv__thread { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.uview .uv-mv__thread--lead { stroke-width: 3.5; }
+.uview .uv-mv text.uv-mv__name { font-family: var(--editorial-font-heading); font-size: 13px; /* scale-exempt: the chart's own units */ }
+.uview .uv-mv__open { fill: none; stroke: var(--uv-thread-1); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.uview .uv-mv__label { fill: var(--editorial-text-muted); font-weight: 600; }
+.uview .uv-mv__note { fill: var(--editorial-text-muted); }
+.uview .uv-mv__arc { fill: var(--editorial-text-muted); font-style: italic; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 3px; }
+.uview .uv-mv__break { fill: var(--editorial-surface); stroke-width: 2.5; }
+.uview .uv-mv__theme { opacity: 0.16; }
+.uview .uv-mv__turn { cursor: pointer; outline: none; }
+.uview .uv-mv__turnmark { fill: var(--editorial-surface); stroke-width: 2.5; }
+.uview .uv-mv__turn:hover .uv-mv__turnmark,
+.uview .uv-mv__turn:focus-visible .uv-mv__turnmark { stroke-width: 4; }
+.uview .uv-mv__turnlabel { fill: var(--editorial-text-heading); font-weight: 600; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 4px; stroke-linejoin: round; }
+.uview .uv-mv__flag { fill: var(--editorial-status-warning-bg); stroke: var(--editorial-status-warning-text); stroke-width: 1; }
+.uview .uv-mv__flagmark { fill: var(--editorial-status-warning-text); font-weight: 700; }
+.uview .uv-mv__s1 { stroke: var(--uv-thread-1); } .uview .uv-mv__s2 { stroke: var(--uv-thread-2); } .uview .uv-mv__s3 { stroke: var(--uv-thread-3); }
+.uview .uv-mv__s4 { stroke: var(--uv-thread-4); } .uview .uv-mv__s5 { stroke: var(--uv-thread-5); } .uview .uv-mv__s6 { stroke: var(--uv-thread-6); }
+.uview .uv-mv__f1 { fill: var(--uv-thread-1); } .uview .uv-mv__f2 { fill: var(--uv-thread-2); } .uview .uv-mv__f3 { fill: var(--uv-thread-3); }
+.uview .uv-mv__f4 { fill: var(--uv-thread-4); } .uview .uv-mv__f5 { fill: var(--uv-thread-5); } .uview .uv-mv__f6 { fill: var(--uv-thread-6); }
+.uview .uv-mv__d1 { fill: var(--uv-thread-1); } .uview .uv-mv__d2 { fill: var(--uv-thread-2); } .uview .uv-mv__d3 { fill: var(--uv-thread-3); }
+.uview .uv-mv__d4 { fill: var(--uv-thread-4); } .uview .uv-mv__d5 { fill: var(--uv-thread-5); } .uview .uv-mv__d6 { fill: var(--uv-thread-6); }
+.uview .uv-mv__t1 { fill: var(--uv-thread-1); } .uview .uv-mv__t2 { fill: var(--uv-thread-2); } .uview .uv-mv__t3 { fill: var(--uv-thread-3); }
+.uview .uv-mv__t4 { fill: var(--uv-thread-4); } .uview .uv-mv__t5 { fill: var(--uv-thread-5); } .uview .uv-mv__t6 { fill: var(--uv-thread-6); }
 
 /* The right: what is in view, as its record or arranged around the latest
    answer; it scrolls on its own, beside the conversation. */

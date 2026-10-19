@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EditorialApiError, editorialApi, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
+import StoryMovement, { type PickedChapter } from '../components/StoryMovement';
+import StoryShelf from '../components/StoryShelf';
 import UniverseTree from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -38,6 +40,9 @@ export default function UniverseView() {
     [universeId, kind, itemId],
   );
   const [thread, setThread] = useState<ViewTurn[]>(() => readViewThread(universeId));
+  // A chapter chosen on a story's movement, kept with the story it belongs to.
+  const [picked, setPicked] = useState<{ storyId: string; value: PickedChapter } | null>(null);
+  const pickedHere = kind === 'story' && picked && picked.storyId === itemId ? picked.value : null;
 
   // Land where the author left off.
   useEffect(() => {
@@ -72,7 +77,12 @@ export default function UniverseView() {
       </header>
       <div className="uv-body">
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
-        <main className="uv-main">
+        <main className={kind === 'story' ? 'uv-main uv-main--story' : 'uv-main'}>
+          {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
+          {kind === 'story' && item.data && (
+            <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}
+              onPick={(p) => setPicked(p && item.data ? { storyId: item.data.id, value: p } : null)} />
+          )}
           <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} />
         </main>
         {kind && itemId && !item.data ? (
@@ -88,7 +98,8 @@ export default function UniverseView() {
             ) : <LoadingState label="Opening it" />}
           </aside>
         ) : (
-          <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread} />
+          <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
+            picked={pickedHere} onUnpick={() => setPicked(null)} />
         )}
       </div>
     </div>

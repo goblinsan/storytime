@@ -16,6 +16,7 @@ import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, readKept } from '../mediaStore.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
+import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 
 const router = Router();
@@ -52,19 +53,29 @@ function nest(rows) {
 /** The stories: works that are not a part of another or a telling of another, each with its chapters and tellings. */
 async function storiesOf(universeId) {
   const works = await db.all(`
-    SELECT id, title, type, adapted_from_id AS "adaptedFromId", parent_id AS "parentId", part_number AS "partNumber"
+    SELECT id, title, type, adapted_from_id AS "adaptedFromId", parent_id AS "parentId", part_number AS "partNumber",
+      description, metadata, length(content)::int AS "proseLength", updated_at AS "updatedAt"
     FROM derivative_works WHERE project_id = ? ORDER BY created_at`, universeId);
   const roots = works.filter((w) => !w.parentId);
   const rootIds = new Set(roots.map((w) => w.id));
-  return roots.filter((w) => !w.adaptedFromId || !rootIds.has(w.adaptedFromId)).map((w) => ({
-    id: w.id,
-    title: w.title,
-    type: w.type,
-    chapters: works.filter((p) => p.parentId === w.id)
-      .sort((a, b) => (a.partNumber ?? 0) - (b.partNumber ?? 0))
-      .map((p) => ({ id: p.id, title: p.title, number: p.partNumber })),
-    tellings: roots.filter((t) => t.adaptedFromId === w.id).map((t) => ({ id: t.id, title: t.title, type: t.type })),
-  }));
+  return roots.filter((w) => !w.adaptedFromId || !rootIds.has(w.adaptedFromId)).map((w) => {
+    const parts = works.filter((p) => p.parentId === w.id).sort((a, b) => (a.partNumber ?? 0) - (b.partNumber ?? 0));
+    const shape = (parseJson(w.metadata, {}) ?? {}).shape ?? {};
+    return {
+      id: w.id,
+      title: w.title,
+      type: w.type,
+      chapters: parts.map((p) => ({ id: p.id, title: p.title, number: p.partNumber })),
+      tellings: roots.filter((t) => t.adaptedFromId === w.id).map((t) => ({ id: t.id, title: t.title, type: t.type })),
+      // Where it stands, for the stories side by side.
+      written: parts.filter((p) => p.proseLength > 0).length,
+      openQuestions: Array.isArray(shape.openQuestions) ? shape.openQuestions.length : 0,
+      decisions: Array.isArray(shape.decisions) ? shape.decisions.length : 0,
+      seed: shape.seed ?? '',
+      premise: shape.premise || w.description || '',
+      touched: [w.updatedAt, ...parts.map((p) => p.updatedAt)].filter(Boolean).sort().at(-1) ?? null,
+    };
+  });
 }
 
 router.get('/:id/tree', async (req, res) => {
@@ -560,6 +571,93 @@ router.post('/:id/keep/:keptId/undo', async (req, res) => {
     return res.status(500).json({ error: `Nothing was undone: ${error.message}` });
   }
   return res.json({ undone, leftAsIs });
+});
+
+/** A story's chapters in order, with what the movement is drawn from. */
+async function chaptersFor(storyId) {
+  const rows = await db.all(`SELECT id, part_number AS number, title, description, content AS prose,
+      length(content)::int AS length, updated_at AS "updatedAt"
+    FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at`, storyId);
+  return rows.map((c, i) => ({ ...c, number: i + 1 }));
+}
+
+/** A story in this universe, with the movement kept for it and whether its chapters have changed since. */
+async function storyWithMovement(universeId, storyId) {
+  const story = await db.get('SELECT id, title, metadata FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL', storyId, universeId);
+  if (!story) return null;
+  const chapters = await chaptersFor(story.id);
+  const kept = (parseJson(story.metadata, {}) ?? {}).shape?.movement ?? null;
+  return {
+    story,
+    chapters,
+    body: {
+      movement: kept?.movement ?? null,
+      drawnAt: kept?.drawnAt ?? null,
+      stale: Boolean(kept && kept.fingerprint !== fingerprintOf(chapters)),
+      chapters: chapters.map((c) => ({ id: c.id, number: c.number, title: c.title })),
+    },
+  };
+}
+
+/** A story zoomed out, as kept: its movement, when it was drawn, and whether its chapters have changed since. */
+router.get('/:id/movement/:storyId', async (req, res) => {
+  const found = await storyWithMovement(req.params.id, req.params.storyId);
+  if (!found) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  return res.json(found.body);
+});
+
+/**
+ * Draws a story's movement from its chapters and keeps it with the story.
+ * Asked for as a stream, it says what it is doing as it goes, as the
+ * conversation does; the drawing comes last.
+ */
+router.post('/:id/movement/:storyId', async (req, res) => {
+  const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
+  const found = universe ? await storyWithMovement(universe.id, req.params.storyId) : null;
+  if (!found) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  if (!found.chapters.length) return res.status(409).json({ error: 'It has no chapters yet to draw it from.' });
+  if (!agentEnabled()) return res.status(503).json({ error: 'No agent is answering. Choose one in Desk settings, or start the workstation\'s.' });
+
+  const streaming = /text\/event-stream/.test(req.get('accept') ?? '');
+  const say = (event) => { if (streaming && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+  if (streaming) {
+    res.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+  }
+  const stopped = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) stopped.abort(); });
+  let beat = null;
+  try {
+    const { story, chapters } = found;
+    say({ stage: 'reading', text: `Reading the ${chapters.length} ${chapters.length === 1 ? 'chapter' : 'chapters'} of ${story.title}` });
+    const shaped = await viewItem(universe.id, 'story', story.id);
+    const characters = await db.all('SELECT id, name, role FROM characters WHERE project_id = ? ORDER BY name', universe.id);
+    const prompt = buildMovementPrompt({ universe, story: { title: story.title, ...shaped }, chapters, characters });
+    say({ stage: 'asking', text: `${agentLabel()} is drawing how ${story.title} moves across its chapters` });
+    const started = Date.now();
+    beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
+    const raw = await runAgent(prompt, { signal: stopped.signal });
+    const movement = readMovement(raw, { chapterCount: chapters.length, characters: new Map(characters.map((c) => [c.id, c.name])) });
+    if (!movement) throw new Error('The drawing that came back named no one whose line runs through it. Draw it again.');
+    const drawnAt = new Date().toISOString();
+    // Kept with the story, under its shape, beside the rest of what is decided about it.
+    await db.run(`UPDATE derivative_works SET metadata = jsonb_set(
+        jsonb_set(COALESCE(metadata, '{}'::jsonb), '{shape}', COALESCE(metadata->'shape', '{}'::jsonb), true),
+        '{shape,movement}', ?::jsonb, true) WHERE id = ?`,
+    JSON.stringify({ drawnAt, fingerprint: fingerprintOf(chapters), movement }), story.id);
+    const body = { movement, drawnAt, stale: false, chapters: chapters.map((c) => ({ id: c.id, number: c.number, title: c.title })) };
+    if (!streaming) return res.json(body);
+    say({ stage: 'answer', answer: body });
+    return res.end();
+  } catch (error) {
+    if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
+    console.warn(`universe view movement: ${error.message}`);
+    if (!streaming) return res.status(502).json({ error: error.message });
+    say({ stage: 'error', error: error.message });
+    return res.end();
+  } finally {
+    clearInterval(beat);
+  }
 });
 
 export default router;

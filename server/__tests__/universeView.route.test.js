@@ -310,3 +310,66 @@ it('shares the records that mention something fairly between kinds, so none crow
   expect(fairShare(found, 4).map((m) => m.id)).toEqual(['e0', 'c0', 'e1', 'c1']);
   expect(fairShare(found, 24)).toHaveLength(10);
 });
+
+describe('a story zoomed out', () => {
+  const drawing = (extra = {}) => JSON.stringify({
+    question: 'Will Lyra count the last lamp?',
+    threads: [{ character: `character:${ids.lyra}`, name: 'Lyra', chapters: [1, 2, 9] }, { character: '', name: 'Nobody', chapters: [] }],
+    meetings: [{ chapter: 2, threads: ['Lyra', 'Someone else'] }],
+    turns: [{ chapter: 1, thread: 'Lyra', label: 'She starts counting', note: 'the lamps over Nexus Prime' }, { chapter: 7, thread: 'Lyra', label: 'Out of range', note: '' }],
+    tension: [0.3, 1.7],
+    arcs: [{ thread: 'Lyra', believes: 'the sky does nothing', breaks: { chapter: 2, text: 'it does' }, becomes: 'a girl who watches it' }],
+    themes: [{ name: 'counting as keeping', thread: 'Lyra', from: 1, to: 2 }],
+    unshaped: [{ after: 2, question: 'What does she see?' }],
+    flags: [{ chapter: 2, text: 'Is she nine or seven?' }],
+    ...extra,
+  });
+
+  it('has nothing kept at first, then draws its movement from its chapters and keeps it with the story', async () => {
+    const first = await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`);
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ movement: null, stale: false, chapters: [{ id: ids.ch1, number: 1 }, { id: ids.ch2, number: 2 }] });
+
+    writeFileSync(reply, drawing());
+    const drawn = await request(app).post(`/api/universe-view/${U}/movement/${ids.story}`).send({});
+    expect(drawn.status).toBe(200);
+    // Only what can be drawn: chapters that exist, threads that are named, stakes from 0 to 1.
+    expect(drawn.body.movement).toMatchObject({
+      question: 'Will Lyra count the last lamp?',
+      threads: [{ name: 'Lyra', character: ids.lyra, chapters: [1, 2] }],
+      meetings: [],
+      turns: [{ chapter: 1, thread: 'Lyra', label: 'She starts counting' }],
+      tension: [0.3, 1],
+      arcs: [{ thread: 'Lyra', breaks: { chapter: 2, text: 'it does' } }],
+      themes: [{ name: 'counting as keeping', from: 1, to: 2 }],
+      unshaped: [{ after: 2, question: 'What does she see?' }],
+      flags: [{ chapter: 2, text: 'Is she nine or seven?' }],
+    });
+    const { prompt } = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(prompt).toMatch(/THE CHAPTERS, in order:\n1\. Two hundred and twelve\n {3}What happens: Lyra counts\./);
+    expect(prompt).toMatch(/From its prose: Lyra counted the lamps over Nexus Prime\./);
+
+    const kept = await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`);
+    expect(kept.body).toMatchObject({ stale: false, movement: { question: 'Will Lyra count the last lamp?' } });
+    // Its other shape is untouched.
+    expect((await request(app).get(`/api/universe-view/${U}/item/story/${ids.story}`)).body).toMatchObject({ seed: 'A child counts the lamps.', decisions: ['A countdown.'] });
+  });
+
+  it('says when its chapters have changed since it was drawn', async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    await request(app).patch(`/api/derivatives/surface/${ids.ch1}`).send({ content: 'Lyra counted the lamps, and one went out.' });
+    expect((await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`)).body.stale).toBe(true);
+  });
+
+  it('keeps nothing from a drawing with no one in it', async () => {
+    writeFileSync(reply, drawing({ threads: [] }));
+    const drawn = await request(app).post(`/api/universe-view/${U}/movement/${ids.story}`).send({});
+    expect(drawn.status).toBe(502);
+    expect((await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`)).body.movement).toMatchObject({ question: 'Will Lyra count the last lamp?' });
+  });
+
+  it('lists each story with where it stands', async () => {
+    const story = (await request(app).get(`/api/universe-view/${U}/tree`)).body.stories.find((s) => s.id === ids.story);
+    expect(story).toMatchObject({ written: 2, decisions: 1, openQuestions: 1, seed: 'A child counts the lamps.' });
+  });
+});

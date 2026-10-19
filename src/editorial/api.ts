@@ -2612,24 +2612,27 @@ export const editorialApi = {
       const error = await response.json().catch(() => ({}));
       throw new Error(typeof error.error === 'string' ? error.error : `The conversation could not be reached (${response.status}).`);
     }
-    if (!response.body || !(response.headers.get('content-type') ?? '').includes('text/event-stream')) return response.json();
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += value;
-      for (let at = buffer.indexOf('\n\n'); at >= 0; at = buffer.indexOf('\n\n')) {
-        const data = buffer.slice(0, at).split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('');
-        buffer = buffer.slice(at + 2);
-        if (!data) continue;
-        const stage = JSON.parse(data) as ViewStage;
-        if (stage.stage === 'answer') return stage.answer;
-        if (stage.stage === 'error') throw new Error(stage.error);
-        onStage?.(stage);
-      }
+    return readStages<ViewAnswer>(response, onStage);
+  },
+
+  /** A story zoomed out, as kept: its movement (or none yet), and whether its chapters have changed since. */
+  async getMovement(universeId: string, storyId: string, signal?: AbortSignal): Promise<StoryMovement> {
+    return request<StoryMovement>('GET', `/universe-view/${encodeURIComponent(universeId)}/movement/${encodeURIComponent(storyId)}`, { signal });
+  },
+
+  /** Has the agent draw a story's movement from its chapters (kept with the story); `onStage` hears where it has got to. */
+  async drawMovement(universeId: string, storyId: string, { signal, onStage }: { signal?: AbortSignal; onStage?: (stage: ViewStage) => void } = {}): Promise<StoryMovement> {
+    const response = await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/movement/${encodeURIComponent(storyId)}`, {
+      method: 'POST',
+      signal,
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.error === 'string' ? error.error : `It could not be drawn (${response.status}).`);
     }
-    throw new Error('The answer stopped before it arrived. Ask again.');
+    return readStages<StoryMovement>(response, onStage);
   },
 
   /** Keeps the changes the author ticked, all or none; the result names what can undo it. */
@@ -2668,6 +2671,8 @@ export default editorialApi;
 export interface TreeNode { id: string; name: string; detail?: string | null; children?: TreeNode[] }
 export interface TreeGroup { kind: string; label: string; count: number; items: TreeNode[] }
 export interface TreeStory {
+  /** Where it stands: chapters with prose, open questions, decisions, its seed and premise, when last touched. */
+  written?: number; openQuestions?: number; decisions?: number; seed?: string; premise?: string; touched?: string | null;
   id: string; title: string; type: string;
   chapters: Array<{ id: string; title: string; number: number | null }>;
   tellings: Array<{ id: string; title: string; type: string }>;
@@ -2742,5 +2747,49 @@ export class KeepRefused extends Error {
 export type ViewStage =
   | { stage: 'reading' | 'asking'; text: string }
   | { stage: 'waiting'; seconds: number }
-  | { stage: 'answer'; answer: ViewAnswer }
+  | { stage: 'answer'; answer: unknown }
   | { stage: 'error'; error: string };
+
+/**
+ * A streamed answer (text/event-stream): each stage told to `onStage` as it
+ * comes, the answer when it arrives; a plain JSON answer is taken as it is.
+ */
+async function readStages<T>(response: Response, onStage?: (stage: ViewStage) => void): Promise<T> {
+  if (!response.body || !(response.headers.get('content-type') ?? '').includes('text/event-stream')) return response.json();
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    for (let at = buffer.indexOf('\n\n'); at >= 0; at = buffer.indexOf('\n\n')) {
+      const data = buffer.slice(0, at).split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('');
+      buffer = buffer.slice(at + 2);
+      if (!data) continue;
+      const stage = JSON.parse(data) as ViewStage;
+      if (stage.stage === 'answer') return stage.answer as T;
+      if (stage.stage === 'error') throw new Error(stage.error);
+      onStage?.(stage);
+    }
+  }
+  throw new Error('The answer stopped before it arrived. Ask again.');
+}
+
+/** How a story moves across its chapters (server/storyMovement.js). */
+export interface Movement {
+  question: string;
+  threads: Array<{ name: string; character: string | null; chapters: number[] }>;
+  meetings: Array<{ chapter: number; threads: string[] }>;
+  turns: Array<{ chapter: number; thread: string; label: string; note: string }>;
+  tension: number[];
+  arcs: Array<{ thread: string; believes: string; becomes: string; breaks: { chapter: number; text: string } | null }>;
+  themes: Array<{ name: string; thread: string; from: number; to: number }>;
+  unshaped: Array<{ after: number; question: string }>;
+  flags: Array<{ chapter: number; text: string }>;
+}
+export interface StoryMovement {
+  movement: Movement | null;
+  drawnAt: string | null;
+  stale: boolean;
+  chapters: Array<{ id: string; number: number; title: string }>;
+}
