@@ -195,15 +195,18 @@
 .uview .uv-group { flex: 1; color: var(--editorial-text-heading); }
 .uview .uv-count { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; padding-right: var(--editorial-space-2); }
 
-/* The middle: the conversation, with all the height; above it, the stories
-   side by side (the universe as a whole) or a story zoomed out. */
+/* The middle: the conversation, with all the height for a record; for the universe as a whole
+   or a story, the stories side by side or the story zoomed out take it, above the box. */
 .uview .uv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.uview .uv-main__shelf { flex: none; max-height: 45%; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); border-bottom: 1px solid var(--editorial-border-subtle); }
+.uview .uv-main__shelf { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); }
 .uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; }
-/* The box stays at the bottom while a story is zoomed out; its answers open above it, taking
-   room as they come (up to a little under half), so an empty conversation leaves the chart the space. */
-.uview .uv-main--story .uv-conversation { flex: 0 0 auto; max-height: 45%; border-top: 1px solid var(--editorial-border-subtle); }
-.uview .uv-main--story .uv-thread { flex: 1 1 auto; }
+/* The box stays at the bottom while the stories or a story are zoomed out; its answers open above
+   it, taking room as they come (up to a little under half), so an empty conversation leaves the
+   stories the space. */
+.uview .uv-main--story .uv-conversation,
+.uview .uv-main--universe .uv-conversation { flex: 0 0 auto; max-height: 45%; border-top: 1px solid var(--editorial-border-subtle); }
+.uview .uv-main--story .uv-thread,
+.uview .uv-main--universe .uv-thread { flex: 1 1 auto; }
 
 /* The stories side by side, each with where it stands. */
 .uview .uv-shelf__title { margin: 0 0 var(--editorial-space-2); font-size: var(--editorial-font-size-xs); font-weight: var(--editorial-weight-medium); letter-spacing: 0.06em; text-transform: uppercase; color: var(--editorial-text-muted); }
@@ -224,8 +227,8 @@
 .uview .uv-shelf--large .uv-shelf__story { padding: var(--editorial-space-3) 0; border: 0; border-top: 1px solid var(--editorial-border-hairline); border-radius: 0; }
 .uview .uv-shelf__story:hover { background: var(--editorial-surface-hover); }
 .uview .uv-shelf__story[aria-current='page'] { background: var(--editorial-row-selected); border-color: var(--editorial-accent-on-selected); }
-.uview .uv-shelf__name { font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.uview .uv-shelf--large .uv-shelf__name { font-size: var(--editorial-font-size-lg); white-space: normal; }
+.uview .uv-shelf__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); }
+.uview .uv-shelf--large .uv-shelf__name { display: block; font-size: var(--editorial-font-size-lg); }
 .uview .uv-shelf__story[aria-current='page'] .uv-shelf__name { color: var(--editorial-accent-on-selected); }
 .uview .uv-shelf__where { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-body); }
 .uview .uv-shelf__aside { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
@@ -249,6 +252,8 @@
 .uview .uv-story__themes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-4); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
 .uview .uv-story__theme { display: inline-flex; align-items: center; gap: var(--editorial-space-1); }
 .uview .uv-story__aside { color: var(--editorial-text-muted); }
+.uview .uv-story__glyph { display: inline-block; width: 0.75em; height: 0.75em; margin-right: var(--editorial-space-1); vertical-align: -0.05em; }
+.uview .uv-story__glyph rect { fill: var(--editorial-surface); stroke-width: 1.6; }
 .uview .uv-story__swatch { display: inline-block; width: var(--editorial-space-4); height: var(--editorial-space-2); border-radius: var(--editorial-radius-control); }
 .uview .uv-story__swatch--1 { background: var(--uv-thread-1); } .uview .uv-story__swatch--2 { background: var(--uv-thread-2); } .uview .uv-story__swatch--3 { background: var(--uv-thread-3); }
 .uview .uv-story__swatch--4 { background: var(--uv-thread-4); } .uview .uv-story__swatch--5 { background: var(--uv-thread-5); } .uview .uv-story__swatch--6 { background: var(--uv-thread-6); }
@@ -292,14 +297,13 @@
 .uview .uv-mv__open { fill: none; stroke: var(--uv-thread-1); stroke-width: 2.5; stroke-dasharray: 6 5; }
 .uview .uv-mv__label { fill: var(--editorial-text-muted); font-weight: 600; }
 .uview .uv-mv__note { fill: var(--editorial-text-muted); }
-.uview .uv-mv__arc { fill: var(--editorial-text-muted); font-style: italic; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 3px; }
 .uview .uv-mv__break { fill: var(--editorial-surface); stroke-width: 2.5; }
 .uview .uv-mv__theme { opacity: 0.16; }
 .uview .uv-mv__turn { cursor: pointer; outline: none; }
 .uview .uv-mv__turnmark { fill: var(--editorial-surface); stroke-width: 2.5; }
 .uview .uv-mv__turn:hover .uv-mv__turnmark,
 .uview .uv-mv__turn:focus-visible .uv-mv__turnmark { stroke-width: 4; }
-.uview .uv-mv__turnlabel { fill: var(--editorial-text-heading); font-weight: 600; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 4px; stroke-linejoin: round; }
+.uview .uv-mv__turnlabel { font-weight: 600; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 4px; stroke-linejoin: round; }
 .uview .uv-mv__flag { fill: var(--editorial-status-warning-bg); stroke: var(--editorial-status-warning-text); stroke-width: 1; }
 .uview .uv-mv__flagmark { fill: var(--editorial-status-warning-text); font-weight: 700; }
 .uview .uv-mv__s1 { stroke: var(--uv-thread-1); } .uview .uv-mv__s2 { stroke: var(--uv-thread-2); } .uview .uv-mv__s3 { stroke: var(--uv-thread-3); }
@@ -359,6 +363,7 @@
 .uview .uv-arranged__open { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3); border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface-subtle); }
 .uview .uv-arranged__field { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
 .uview .uv-arranged__label { color: var(--editorial-text-muted); }
+.uview .uv-focus__acts { display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-3); margin-top: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); }
 .uview .uv-arranged__acts { flex-basis: 100%; display: flex; gap: var(--editorial-space-3); font-size: var(--editorial-font-size-sm); }
 .uview .uv-quote { padding: 0 var(--editorial-space-1); border-radius: var(--editorial-radius-control); background: var(--editorial-accent-primary-subtle); color: var(--editorial-text-heading); }
 

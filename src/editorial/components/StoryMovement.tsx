@@ -55,7 +55,15 @@ function Notes({ movement, layers }: { movement: Movement; layers: Layers }) {
         <p key={a.thread} className="uv-story__line">
           <span className="uv-story__key">{shortName(a.thread)}&rsquo;s arc</span>
           {a.believes && <> Believes {runOn(a.believes)}.</>}
-          {a.breaks && <> In chapter {a.breaks.chapter}, {runOn(a.breaks.text)}.</>}
+          {a.breaks && (
+            <>
+              {' '}
+              <svg className="uv-story__glyph" viewBox="0 0 12 12" aria-hidden="true">
+                <rect className={`uv-mv__break uv-mv__s${index.get(a.thread) ?? 1}`} x="2.5" y="2.5" width="7" height="7" transform="rotate(45 6 6)" />
+              </svg>
+              In chapter {a.breaks.chapter}, {runOn(a.breaks.text)}.
+            </>
+          )}
           {a.becomes && <> Becomes {runOn(a.becomes)}.</>}
         </p>
       ))}

@@ -77,7 +77,7 @@ export default function UniverseView() {
       </header>
       <div className="uv-body">
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
-        <main className={kind === 'story' ? 'uv-main uv-main--story' : 'uv-main'}>
+        <main className={kind === 'story' ? 'uv-main uv-main--story' : !kind ? 'uv-main uv-main--universe' : 'uv-main'}>
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
           {kind === 'story' && item.data && (
             <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}

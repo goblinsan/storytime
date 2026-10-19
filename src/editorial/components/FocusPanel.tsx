@@ -154,6 +154,10 @@ function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; pic
         <div className="uv-focus__who">
           <span className="uv-kind">Chapter {picked.chapter.number} · {picked.storyTitle}</span>
           <h1 className="uv-focus__title">{title}</h1>
+          <span className="uv-focus__acts">
+            <Link className="editorial-link" to={viewPath(universeId, 'chapter', picked.chapter.id)}>Read the chapter</Link>
+            {onUnpick && <button type="button" className="editorial-link" onClick={onUnpick}>Back to the story</button>}
+          </span>
         </div>
       </header>
       <div className="uv-focus__body">
@@ -184,10 +188,6 @@ function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; pic
               <p className="uv-arranged__field">{chapter.summary}</p>
             </section>
           )}
-          <span className="uv-arranged__acts">
-            <Link className="editorial-link" to={viewPath(universeId, 'chapter', picked.chapter.id)}>Read the chapter</Link>
-            {onUnpick && <button type="button" className="editorial-link" onClick={onUnpick}>Back to the story</button>}
-          </span>
         </div>
       </div>
     </aside>
