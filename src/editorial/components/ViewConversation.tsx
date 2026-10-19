@@ -56,6 +56,8 @@ interface Props {
   onChanged?: () => void;
   /** Hears the conversation as it changes, for the panel arranged around the latest answer. */
   onThread?: (turns: ViewTurn[]) => void;
+  /** Opens beside the answer the one record it is about ("where did Mara live?"), for the conversation about `at`. */
+  onOpen?: (ref: ViewRef, at: string) => void;
 }
 
 const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
@@ -67,7 +69,7 @@ const listedLetters = (picked: number[]) => {
   return letters.length > 1 ? `${letters.slice(0, -1).join(', ')} and ${letters.at(-1)}` : letters[0] ?? '';
 };
 
-export default function ViewConversation({ universeId, about, onChanged, onThread }: Props) {
+export default function ViewConversation({ universeId, about, onChanged, onThread, onOpen }: Props) {
   const [turns, setTurnsState] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [draft, setDraft] = useState('');
   const [mixing, setMixing] = useState<{ turn: number; picked: number[] } | null>(null);
@@ -158,6 +160,8 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
         ? answered.map((x, j) => (j === marking.turn && x.role === 'agent' ? { ...x, chosen: [...new Set([...(x.chosen ?? []), ...marking.labels])] } : x))
         : answered);
       setHeard('The answer is in.');
+      // An answer about one particular thing opens it beside, where the author can look before going there.
+      if (answer.open && aboutKey(answer.open) !== aboutKey(askedAbout)) onOpen?.(answer.open, aboutKey(askedAbout));
     } catch (e) {
       if (stop.signal.aborted) {
         // The author stopped it: the question goes back where it was written.
@@ -332,6 +336,12 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                         ))}</div>
                       )}
                     </div>
+                  )}
+                  {t.open && aboutKey(t.open) !== here && (
+                    <p className="uv-answer__open">
+                      {onOpen && <button type="button" className="editorial-link" onClick={() => onOpen(t.open!, here)}>Show {t.open.name} beside</button>}
+                      <Link className="editorial-link" to={viewPath(universeId, t.open.kind, t.open.id)}>Go to {t.open.name}</Link>
+                    </p>
                   )}
                   {t.new && (
                     <div className="uv-answer uv-answer--new">

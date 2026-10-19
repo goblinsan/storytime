@@ -62,3 +62,27 @@ describe('what an answer says before anything is kept', () => {
     expect(answer.sources).toEqual([{ kind: 'character', id: 'ea387063-6cb4-4d7c-b4e4-c8df7b98018a', name: 'Taruc' }]);
   });
 });
+
+/**
+ * The conversation as a way to move (2026-10-19): "can the chat also serve as
+ * navigation, like i say something like, where did Mara live?" The answer
+ * names the one record it is about, and the place opens beside the answer,
+ * with a way to go there.
+ */
+describe('an answer that opens what it is about beside it', () => {
+  const known = new Map([['place', 'Slipway 9']].map(([kind, name]) => [`${kind}:slip-9`, name]));
+  it('keeps the record it names when the universe has it', async () => {
+    const { readViewAnswer } = await import('../universeViewAgent.js');
+    const answer = readViewAnswer(JSON.stringify({ written: 'Mara lived at Slipway 9.', new: '', sources: [], options: [], ask: '', open: { kind: 'place', id: 'slip-9' } }), known);
+    expect(answer.open).toEqual({ kind: 'place', id: 'slip-9', name: 'Slipway 9' });
+  });
+  it('opens nothing for a record it does not have, or when there is none', async () => {
+    const { readViewAnswer } = await import('../universeViewAgent.js');
+    expect(readViewAnswer(JSON.stringify({ written: 'x', new: '', open: { kind: 'place', id: 'nowhere' } }), known).open).toBeNull();
+    expect(readViewAnswer(JSON.stringify({ written: 'x', new: '', open: {} }), known).open).toBeNull();
+  });
+  it('tells the agent when to open something beside its answer', () => {
+    const prompt = buildViewPrompt({ universe: { title: 'Void Requiem' }, index: [], item: null, message: 'where did Mara live?' });
+    expect(prompt).toContain('put the one record that answers it in "open": it opens beside');
+  });
+});

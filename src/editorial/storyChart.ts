@@ -13,7 +13,8 @@ export interface PickedChapter {
   storyTitle: string;
   chapter: { id: string; number: number; title: string };
   turns: Movement['turns'];
-  threads: string[];
+  /** Who is in it: each thread's name, and the character it is when the drawing knows. */
+  threads: Array<{ name: string; character: string | null }>;
   flags: string[];
 }
 
@@ -46,7 +47,7 @@ export function pickedFor(storyTitle: string, kept: StoryMovement, number: numbe
     storyTitle,
     chapter,
     turns: movement.turns.filter((t) => t.chapter === number),
-    threads: movement.threads.filter((t) => t.chapters.includes(number)).map((t) => t.name),
+    threads: movement.threads.filter((t) => t.chapters.includes(number)).map((t) => ({ name: t.name, character: t.character })),
     flags: movement.flags.filter((f) => f.chapter === number).map((f) => f.text),
   };
 }

@@ -2719,6 +2719,8 @@ export interface ViewAnswer {
   ask: string;
   /** The message the author is most likely to send next, offered in the box for Tab to take. */
   next?: string;
+  /** The one record the answer is about ("where did Mara live?"), opened beside it, with a way to go there. */
+  open?: ViewRef | null;
   /** The edits the answer would make, each as it stands against the records, for the author to keep. */
   changes?: ViewChange[];
 }

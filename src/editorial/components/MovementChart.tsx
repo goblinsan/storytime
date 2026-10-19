@@ -18,7 +18,8 @@ import { shortName } from '../viewWords';
  * a story with many chapters scrolls sideways instead. Chapters are what the
  * keyboard moves between (arrow keys step along them); a turning point or a
  * continuity mark opens its chapter too, by pointer. A chosen chapter opens in
- * the panel beside.
+ * the panel beside, and a double click goes into it; a thread's name opens its
+ * character beside.
  */
 
 export interface Layers { turns: boolean; story: boolean; themes: boolean; arcs: string[] }
@@ -29,6 +30,10 @@ interface Props {
   layers: Layers;
   picked: number | null;
   onPick: (chapter: number) => void;
+  /** Goes into a chapter (a double click on it). */
+  onOpenChapter?: (chapter: number) => void;
+  /** Opens a thread's character beside the drawing (its name is a way in). */
+  onOpenThread?: (character: string, name: string) => void;
 }
 
 const MIN_GAP = 88;
@@ -61,7 +66,7 @@ function wrapTo(text: string, max: number, width: (t: string) => number, lines: 
   return kept;
 }
 
-export default function MovementChart({ movement, chapters, layers, picked, onPick }: Props) {
+export default function MovementChart({ movement, chapters, layers, picked, onPick, onOpenChapter, onOpenThread }: Props) {
   // The width the chart has, and the type it is drawn in, read from the page.
   const frame = useRef<HTMLDivElement>(null);
   const chapterMarks = useRef<Array<SVGGElement | null>>([]);
@@ -208,7 +213,7 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
           <g key={ch.id} ref={(el) => { chapterMarks.current[i] = el; }}
             className={picked === ch.number ? 'uv-mv__chapter uv-mv__chapter--picked' : 'uv-mv__chapter'}
             role="button" tabIndex={0} aria-pressed={picked === ch.number} aria-label={`Chapter ${ch.number}: ${titles[i].join(' ')}`}
-            onClick={() => onPick(ch.number)} onKeyDown={step(i)}>
+            onClick={() => onPick(ch.number)} onDoubleClick={() => onOpenChapter?.(ch.number)} onKeyDown={step(i)}>
             <rect className="uv-mv__hit" x={x(ch.number) - half} y={top} width={half * 2} height={height - top} />
             <line className="uv-mv__column" x1={x(ch.number)} y1={top} x2={x(ch.number)} y2={columnEnd} />
             <text className="uv-mv__chnum" x={x(ch.number)} y={columnEnd + LINE} textAnchor="middle">{ch.number}</text>
@@ -249,7 +254,15 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
         {threads.map((t, k) => (
           <g key={t.name}>
             <path className={`uv-mv__thread uv-mv__s${(k % 6) + 1}${k === 0 ? ' uv-mv__thread--lead' : ''}`} d={pathOf(points[k])} />
-            <text className={`uv-mv__name uv-mv__f${(k % 6) + 1}`} x={Math.max(8, points[k][0].x - 12)} y={points[k][0].y + Math.round(cap / 2)} textAnchor="end">{shortName(t.name)}</text>
+            {t.character && onOpenThread ? (
+              <g className="uv-mv__who" role="button" tabIndex={0} aria-label={`Open ${t.name} beside`}
+                onClick={() => onOpenThread(t.character!, t.name)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenThread(t.character!, t.name); } }}>
+                <text className={`uv-mv__name uv-mv__f${(k % 6) + 1}`} x={Math.max(8, points[k][0].x - 12)} y={points[k][0].y + Math.round(cap / 2)} textAnchor="end">{shortName(t.name)}</text>
+              </g>
+            ) : (
+              <text className={`uv-mv__name uv-mv__f${(k % 6) + 1}`} x={Math.max(8, points[k][0].x - 12)} y={points[k][0].y + Math.round(cap / 2)} textAnchor="end">{shortName(t.name)}</text>
+            )}
             {points[k].map((p) => <circle key={p.c} className={`uv-mv__dot uv-mv__d${(k % 6) + 1}`} cx={p.x} cy={p.y} r="3" />)}
           </g>
         ))}

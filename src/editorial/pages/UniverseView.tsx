@@ -81,11 +81,23 @@ export default function UniverseView() {
   const [kept, setKept] = useState<{ storyId: string; value: Kept } | null>(null);
   const onKept = useCallback((storyId: string, value: Kept) => setKept({ storyId, value }), []);
   const keptHere = kind === 'story' && kept && kept.storyId === itemId ? kept.value : null;
+  // A record opened beside (by an answer about it, or a name chosen on the drawing): for the thing in view it
+  // was opened from only, a one-off that goes when the author moves on.
+  const hereKey = kind && itemId ? `${kind}:${itemId}` : 'universe';
+  const [beside, setBeside] = useState<{ at: string; ref: ViewRef } | null>(null);
+  const besideHere = beside && beside.at === hereKey ? beside.ref : null;
+  const openBeside = useCallback((ref: ViewRef, at: string) => { setBeside({ at, ref }); setPicked(null); }, []);
   // A chapter chosen on the drawing or in the panel opens in the panel; choosing it again closes it.
   const pickChapter = (n: number) => {
     const next = item.data && keptHere ? pickedFor(item.data.name, keptHere, n) : null;
+    setBeside(null);
     if (!next || !item.data || pickedHere?.chapter.id === next.chapter.id) { setPicked(null); return; }
     setPicked({ storyId: item.data.id, value: next });
+  };
+  // Going into a chapter from the drawing (a double click).
+  const openChapter = (n: number) => {
+    const chapter = keptHere?.chapters.find((c) => c.number === n);
+    if (chapter) navigate(viewPath(universeId, 'chapter', chapter.id));
   };
 
   // Land where the author left off, unless they chose the universe as a whole.
@@ -99,14 +111,15 @@ export default function UniverseView() {
   useEffect(() => {
     if (kind && itemId && item.data) rememberInView(universeId, { kind, id: itemId });
   }, [universeId, kind, itemId, item.data]);
-  // Escape closes a chapter chosen on the drawing, unless the author is typing.
-  const choosing = Boolean(pickedHere);
+  // Escape closes a chapter chosen on the drawing, or what is open beside, unless the author is typing.
+  const choosing = Boolean(pickedHere || besideHere);
   useEffect(() => {
     if (!choosing) return undefined;
     const close = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement | null;
       if (e.key !== 'Escape' || e.defaultPrevented || at?.closest('input, textarea, select, [contenteditable="true"]')) return;
       setPicked(null);
+      setBeside(null);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
@@ -129,6 +142,9 @@ export default function UniverseView() {
   const chart: ChartView | null = item.data && keptHere?.movement
     ? { storyTitle: item.data.name, movement: keptHere.movement, chapters: keptHere.chapters, layers } : null;
   const about: ViewRef | null = item.data ? { kind: item.data.kind, id: item.data.id, name: item.data.name } : null;
+  // The story a chapter or a telling in view belongs to, for the path at the top.
+  const parentStory = (kind === 'chapter' || kind === 'story') && itemId
+    ? tree.data.stories.find((s) => s.chapters.some((c) => c.id === itemId) || s.tellings.some((t) => t.id === itemId)) ?? null : null;
 
   return (
     <div className="editorial-app uview" style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)} data-appearance={appearance}>
@@ -139,7 +155,18 @@ export default function UniverseView() {
             {tree.data.universes.map((u) => <option key={u.id} value={u.id}>{u.title}</option>)}
           </select>
         </label>
-        {about && <span className="uv-bar__inview">In view: <strong>{about.name}</strong></span>}
+        {about && (
+          // Where the author is, by level: the story a chapter or telling belongs to, then the thing in view.
+          <nav className="uv-path" aria-label="Where you are">
+            {parentStory && (
+              <>
+                <Link className="editorial-link" to={viewPath(universeId, 'story', parentStory.id)}>{parentStory.title}</Link>
+                <span className="uv-path__step" aria-hidden="true">›</span>
+              </>
+            )}
+            <strong aria-current="page">{about.name}</strong>
+          </nav>
+        )}
         <span className="uv-bar__end">
           {about && <Link className="editorial-link" to={viewPath(universeId)} state={WHOLE}>The universe as a whole</Link>}
           <Link className="editorial-link" to={universePath(universeId)}>Today's pages</Link>
@@ -167,6 +194,7 @@ export default function UniverseView() {
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
           {kind === 'story' && item.data && (
             <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}
+              onOpenChapter={openChapter} onOpenThread={(id, name) => openBeside({ kind: 'character', id, name }, hereKey)}
               kept={keptHere} onKept={onKept} layers={layers} onLayers={setLayers} onPickChapter={pickChapter} />
           )}
           {zoomed && !unwritten && (
@@ -177,7 +205,7 @@ export default function UniverseView() {
               onKeep={(n) => keepSize('conv', n)}
               onReset={() => { main.current?.classList.remove('uv-main--sized'); main.current?.style.removeProperty('--uv-conv'); keepSize('conv', undefined); }} />
           )}
-          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} />
+          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} onOpen={openBeside} />
         </main>
         {kind && itemId && !item.data ? (
           <aside className="uv-focus" aria-label="In view">
@@ -193,7 +221,8 @@ export default function UniverseView() {
           </aside>
         ) : (
           <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
-            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} />
+            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter}
+            beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)} />
         )}
       </div>
     </div>

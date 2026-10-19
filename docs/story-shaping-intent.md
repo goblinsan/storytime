@@ -220,6 +220,18 @@ agent can say which most needs refining next and why, when asked.
   to make some decisions on options, but I don't want to make them").
 - **Panels resize (2026-10-19):** the tree, the panel and the conversation
   under the stories can be dragged to the size the author wants, and keep it.
+- **Ways in from the zoom-out (2026-10-19):** "I just felt boxed into the
+  overview." A path at the top (the story, then the chapter or telling) steps
+  in and out by level; a name on the drawing opens its character beside it;
+  a chapter chosen opens beside with "Go to chapter N", and a double click
+  goes straight in.
+- **The conversation moves the view (2026-10-19):** "where did Mara live?"
+  opens the place beside the answer, with a way to go there fully: a one-off
+  for that answer, which goes when the author moves on.
+- **Inspiration (2026-10-19, being explored):** a gallery of the universe's
+  pictures, viewed like a picture viewer, each drifting slowly with its
+  subject separated from its background (like a moving desktop picture), and
+  "Use as background". Where the background shows is not decided yet.
 
 ## Not decided yet
 

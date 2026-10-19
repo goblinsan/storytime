@@ -27,11 +27,13 @@ interface Props {
   layers: Layers;
   onLayers: (next: Layers) => void;
   onPickChapter: (chapter: number) => void;
+  onOpenChapter: (chapter: number) => void;
+  onOpenThread: (character: string, name: string) => void;
 }
 
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-export default function StoryMovement({ universeId, story, stories, picked, kept, onKept, layers, onLayers, onPickChapter }: Props) {
+export default function StoryMovement({ universeId, story, stories, picked, kept, onKept, layers, onLayers, onPickChapter, onOpenChapter, onOpenThread }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<{ text: string; started: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -122,11 +124,12 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
           <p className="uv-story__note uv-muted">No chapters yet, so nothing to draw. Shape it in the conversation below; its seed and decisions are in the panel.</p>
         ) : movement ? (
           <>
-            <MovementChart movement={movement} chapters={kept.chapters} layers={layers} picked={picked?.chapter.number ?? null} onPick={onPickChapter} />
+            <MovementChart movement={movement} chapters={kept.chapters} layers={layers} picked={picked?.chapter.number ?? null} onPick={onPickChapter}
+              onOpenChapter={onOpenChapter} onOpenThread={onOpenThread} />
             <p className="uv-story__hint">
               {picked
                 ? `Chapter ${picked.chapter.number} is open beside. Choose it again, or press Escape, to close it.`
-                : 'Choose a chapter or a turning point to open it beside.'}
+                : 'Choose a chapter, a turning point or a name to open it beside. Double-click a chapter to go into it.'}
             </p>
           </>
         ) : !drawing && !error ? (

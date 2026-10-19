@@ -214,7 +214,7 @@ describe('the conversation', () => {
   });
 
   it('takes an answer that is not the JSON asked for as something new it said', () => {
-    expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '', next: '', changes: [] });
+    expect(readViewAnswer('Just words.')).toEqual({ written: '', sources: [], new: 'Just words.', options: [], ask: '', next: '', open: null, changes: [] });
   });
 });
 

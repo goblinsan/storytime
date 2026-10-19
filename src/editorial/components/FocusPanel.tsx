@@ -41,6 +41,11 @@ interface Props {
   /** What the drawing of a story zoomed out shows, for "On the chart"; null when there is none. */
   chart?: ChartView | null;
   onPickChapter?: (chapter: number) => void;
+  /** A record opened beside: by an answer about it ("where did Mara live?") or a name chosen on the drawing. */
+  beside?: ViewRef | null;
+  onCloseBeside?: () => void;
+  /** Opens a record beside, from a name in the panel. */
+  onOpenBeside?: (ref: ViewRef) => void;
 }
 
 type Mode = 'question' | 'record' | 'chart';
@@ -84,7 +89,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
@@ -104,7 +109,8 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
   const mode: Mode = view.mode ?? (chart ? 'chart' : 'record');
   const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
-  if (picked) return <PickedPanel universeId={universeId} picked={picked} onUnpick={onUnpick} />;
+  if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} />;
+  if (picked) return <PickedPanel universeId={universeId} picked={picked} onUnpick={onUnpick} onOpenBeside={onOpenBeside} />;
 
   if (!item) {
     return (
@@ -151,7 +157,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
       <div className="uv-focus__body">
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
-          : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} />
+          : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
             : <InView item={item} universeId={universeId} />}
       </div>
     </aside>
@@ -163,7 +169,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
  * stakes stand), each character's arc switched on, the turning points and the themes; then what is not
  * shaped yet and the continuity questions. A chapter named here opens like one chosen on the drawing.
  */
-function OnTheChart({ chart, onPickChapter }: { chart: ChartView; onPickChapter?: (chapter: number) => void }) {
+function OnTheChart({ chart, onPickChapter, onOpenBeside }: { chart: ChartView; onPickChapter?: (chapter: number) => void; onOpenBeside?: (ref: ViewRef) => void }) {
   const { movement, layers, chapters } = chart;
   const tint = new Map(movement.threads.map((t, k) => [t.name, (k % 6) + 1]));
   const names = namesIn(movement);
@@ -193,6 +199,12 @@ function OnTheChart({ chart, onPickChapter }: { chart: ChartView; onPickChapter?
       {arcs.map((a) => (
         <section key={a.thread} className="uv-section">
           <h2 className="uv-section__label">{swatch(a.thread)} {shortName(a.thread)}&rsquo;s arc</h2>
+          {(() => {
+            const who = movement.threads.find((t) => t.name === a.thread);
+            return who?.character && onOpenBeside
+              ? <button type="button" className="editorial-link uv-arranged__who" onClick={() => onOpenBeside({ kind: 'character', id: who.character!, name: who.name })}>Open {who.name} beside</button>
+              : null;
+          })()}
           {a.believes && <p className="uv-arranged__field"><span className="uv-arranged__name">Believes</span> {runOn(a.believes, names)}.</p>}
           {a.breaks && (
             <p className="uv-arranged__field">
@@ -247,8 +259,44 @@ function OnTheChart({ chart, onPickChapter }: { chart: ChartView; onPickChapter?
   );
 }
 
+/**
+ * A record opened beside what the author is doing: by an answer about it ("where did Mara live?") or a name
+ * chosen on the drawing. Its record, with Go to (it becomes the thing in view) and Close.
+ */
+function BesidePanel({ universeId, at, onClose }: { universeId: string; at: ViewRef; onClose?: () => void }) {
+  const [item, setItem] = useState<ViewItem | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const stop = new AbortController();
+    editorialApi.getViewItem(universeId, at.kind, at.id, stop.signal).then(setItem, () => { if (!stop.signal.aborted) setFailed(true); });
+    return () => stop.abort();
+  }, [universeId, at.kind, at.id]);
+  return (
+    <aside className="uv-focus" aria-label={`Beside: ${at.name}`}>
+      <header className="uv-focus__head">
+        <div className="uv-focus__who">
+          <span className="uv-kind">
+            {KIND_WORD[at.kind] ?? at.kind}
+            {item?.detail && item.detail.toLowerCase() !== (KIND_WORD[at.kind] ?? at.kind).toLowerCase()
+              ? <span className="uv-kind__detail"> · {item.detail.replace(/_/g, ' ')}</span> : null}
+          </span>
+          <h1 className="uv-focus__title">{at.name}</h1>
+          <span className="uv-focus__acts">
+            <Link className="editorial-link" to={viewPath(universeId, at.kind, at.id)}>Go to {at.name}</Link>
+            {onClose && <button type="button" className="editorial-link" onClick={onClose}>Close</button>}
+          </span>
+        </div>
+      </header>
+      <div className="uv-focus__body">
+        {item ? <InView item={item} universeId={universeId} />
+          : <p className="uv-focus__hint">{failed ? 'It could not be opened. Go to it instead.' : 'Opening it'}</p>}
+      </div>
+    </aside>
+  );
+}
+
 /** A chapter chosen on the movement: what turns in it, who is in it, its open questions, what happens. */
-function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; picked: PickedChapter; onUnpick?: () => void }) {
+function PickedPanel({ universeId, picked, onUnpick, onOpenBeside }: { universeId: string; picked: PickedChapter; onUnpick?: () => void; onOpenBeside?: (ref: ViewRef) => void }) {
   const [chapter, setChapter] = useState<ViewItem | null>(null);
   useEffect(() => {
     const stop = new AbortController();
@@ -263,7 +311,7 @@ function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; pic
           <span className="uv-kind">Chapter {picked.chapter.number} · {picked.storyTitle}</span>
           <h1 className="uv-focus__title">{title}</h1>
           <span className="uv-focus__acts">
-            <Link className="editorial-link" to={viewPath(universeId, 'chapter', picked.chapter.id)}>Read the chapter</Link>
+            <Link className="editorial-link" to={viewPath(universeId, 'chapter', picked.chapter.id)}>Go to chapter {picked.chapter.number}</Link>
             {onUnpick && <button type="button" className="editorial-link" onClick={onUnpick}>Back to the story</button>}
           </span>
         </div>
@@ -281,7 +329,16 @@ function PickedPanel({ universeId, picked, onUnpick }: { universeId: string; pic
           {picked.threads.length > 0 && (
             <section className="uv-section">
               <h2 className="uv-section__label">Who is in it</h2>
-              <p className="uv-arranged__field">{picked.threads.join(', ')}</p>
+              <p className="uv-arranged__field">
+                {picked.threads.map((t, n) => (
+                  <span key={t.name}>
+                    {n > 0 && ', '}
+                    {t.character && onOpenBeside
+                      ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind: 'character', id: t.character!, name: t.name })}>{t.name}</button>
+                      : t.name}
+                  </span>
+                ))}
+              </p>
             </section>
           )}
           {picked.flags.length > 0 && (

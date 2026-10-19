@@ -83,6 +83,7 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     ' "new": "your own ideas, inferences and suggestions: everything that is not in the records; empty if none",',
     ' "options": [{"label": "a short name", "text": "one or two sentences"}],',
     ' "ask": "a question back, only when you cannot tell what the author means; otherwise empty",',
+    ' "open": {"kind": "place", "id": "the id in square brackets below"} (or {} when there is none: see below),',
     ' "next": "the message the author is most likely to want to send next, in their own voice, under 15 words; empty if nothing stands out, empty right after a decision, and never one that restates an option or an open question",',
     ' "changes": [the edits, only when the author chooses an option or asks to change, add, fix or keep something: each',
     '   {"kind": "event", "id": "the id", "field": "a field listed below", "value": "the whole new text of that field"}',
@@ -107,6 +108,9 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     '"options" empty and do not raise the next open question: the author chooses what to take up next. Options the',
     'conversation marks as left open are closed: do not offer them, or others like them, again unless the author',
     'raises them. Never press the author to choose.',
+    'When the author asks where or what something is ("where did Mara live?"), or asks to see, open or go to something',
+    '("open chapter 4", "take me to the Lamp-Counter"), put the one record that answers it in "open": it opens beside',
+    'your answer, and the author can go there. Leave "open" empty otherwise, and never put the thing in view there.',
     'You are shown the thing in view, the records found that mention it, and of everything else only names (and',
     'characters\' roles). When you find nothing, say that nothing you were shown says so, and point to any record',
     'whose name or role suggests it holds the answer, in "sources", rather than inventing a rival to it.',
@@ -196,6 +200,14 @@ export function readChanges(list, known = new Map()) {
  * the changes it would make. An answer that is not the JSON asked for is kept,
  * as something new it said.
  */
+/** The one record an answer opens beside it, when it names one this universe has; null otherwise. */
+function openOf(value, known) {
+  if (!value || typeof value !== 'object') return null;
+  const kind = String(value.kind ?? '');
+  const id = String(value.id ?? '');
+  return known.has(`${kind}:${id}`) ? { kind, id, name: known.get(`${kind}:${id}`) } : null;
+}
+
 /** A [kind:id] the agent was shown, written into its prose: the author should read a name, never an id. */
 const MARKER = /\s?\[([a-z_]+):([A-Za-z0-9_-]+)\]/g;
 export const unmarked = (text) => String(text ?? '').replace(MARKER, '').trim();
@@ -205,7 +217,7 @@ export function readViewAnswer(text, known = new Map()) {
   let parsed = null;
   try { parsed = extractJson(raw); } catch { parsed = null; }
   if (!parsed || typeof parsed !== 'object' || (typeof parsed.written !== 'string' && typeof parsed.new !== 'string')) {
-    return { written: '', sources: [], new: raw, options: [], ask: '', next: '', changes: [] };
+    return { written: '', sources: [], new: raw, options: [], ask: '', next: '', open: null, changes: [] };
   }
   const seen = new Set();
   // A [kind:id] written into the prose names a record it drew on.
@@ -235,6 +247,7 @@ export function readViewAnswer(text, known = new Map()) {
     options,
     ask: typeof parsed.ask === 'string' ? unmarked(parsed.ask) : '',
     next: typeof parsed.next === 'string' ? clip(unmarked(parsed.next), 160) : '',
+    open: openOf(parsed.open, known),
     changes: readChanges(parsed.changes, known),
   };
 }
