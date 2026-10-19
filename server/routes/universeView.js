@@ -18,7 +18,7 @@ import db from '../db.js';
 import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, keepBytes, readKept } from '../mediaStore.js';
-import { leaseFor, separate, withLease } from '../pictureLayers.js';
+import { NoSubject, leaseFor, liftHelper, liftHere, separate, withLease } from '../pictureLayers.js';
 import { findPictureSource } from '../pictureServices.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
@@ -696,7 +696,10 @@ router.get('/:id/inspiration', async (req, res) => {
     if (!keptName(r.url)) continue;
     pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id) });
   }
-  return res.json({ pictures });
+  // Where depth would be made, so the gallery can say what Give it depth does, or not offer it.
+  const service = liftHelper() ? null : await findPictureSource(db, universe.id, null);
+  const separatesOn = liftHelper() ? 'mac' : service?.kind === 'comfyui' && service.endpoint ? 'service' : null;
+  return res.json({ pictures, separatesOn });
 });
 
 router.get('/:id/inspiration/:pictureId/:which', async (req, res) => {
@@ -714,8 +717,11 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
   const picture = universe ? await inspirationPicture(universe.id, req.params.pictureId) : null;
   if (!picture) return res.status(404).json({ error: 'There is no such picture in this universe.' });
-  const source = await findPictureSource(db, universe.id, null);
-  if (!source || source.kind !== 'comfyui' || !source.endpoint) {
+  // On a Mac with Desk's helper, the subject is found on the Mac; otherwise on the universe's picture service.
+  const helper = liftHelper();
+  const found = await findPictureSource(db, universe.id, null);
+  const source = found && found.kind === 'comfyui' && found.endpoint ? found : null;
+  if (!helper && !source) {
     return res.status(409).json({ error: 'Giving a picture depth needs a ComfyUI picture service: choose one in Desk settings, or give this universe an image source.' });
   }
 
@@ -740,15 +746,29 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
       separating: 'Finding its subject and setting it apart from the background', collecting: 'Collecting the cut-out',
     };
     const onStage = (stage) => say({ stage: 'asking', text: words[stage] ?? stage });
-    const mask = await withLease(leaseFor(source), () => separate({
+    const onTheService = () => withLease(leaseFor(source), () => separate({
       endpoint: source.endpoint, bytes: kept.bytes, contentType: kept.contentType, signal: stopped.signal, onStage,
     }), { signal: stopped.signal, onStage });
+    let mask;
+    let model = 'BiRefNet';
+    if (helper) {
+      say({ stage: 'asking', text: 'Finding its subject on this Mac' });
+      try {
+        mask = await liftHere(helper, { bytes: kept.bytes, contentType: kept.contentType, signal: stopped.signal });
+        model = 'macOS subject lifting';
+      } catch (error) {
+        // No subject is the answer; anything else, the picture service can try, when there is one.
+        if (error instanceof NoSubject || !source || stopped.signal.aborted) throw error;
+        console.warn(`inspiration layers: this Mac could not separate it (${error.message}); trying the picture service`);
+      }
+    }
+    if (!mask) mask = await onTheService();
     const stored = await keepBytes(mask, 'image/png');
     if (!stored.stored) throw new Error(`The cut-out could not be kept: ${stored.detail}`);
     const madeAt = new Date().toISOString();
     await db.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint)
       VALUES (?, ?, 'picture_layers', ?::jsonb, 'accepted', ?)`,
-    randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, mask: stored.url, model: 'BiRefNet', madeAt }), `picture_layers:${picture.id}:${madeAt}`);
+    randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, mask: stored.url, model, madeAt }), `picture_layers:${picture.id}:${madeAt}`);
     const body = { pictureId: picture.id, layered: true, madeAt };
     if (!streaming) return res.json(body);
     say({ stage: 'answer', answer: body });
@@ -756,7 +776,7 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   } catch (error) {
     if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
     console.warn(`inspiration layers: ${error.message}`);
-    if (!streaming) return res.status(502).json({ error: error.message });
+    if (!streaming) return res.status(error instanceof NoSubject ? 422 : 502).json({ error: error.message });
     say({ stage: 'error', error: error.message });
     return res.end();
   } finally {

@@ -102,6 +102,21 @@ export function fillHole(rgba: Uint8ClampedArray, width: number, height: number,
   }
 }
 
+/** Where the subject is in the picture: the middle of its mask's bounding box, as fractions across and down; null when there is none. */
+export function subjectOf(mask: Uint8ClampedArray, width: number, height: number): { x: number; y: number } | null {
+  let left = width; let right = -1; let top = height; let bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (mask[(y * width + x) * 4] <= 127) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  return right < 0 ? null : { x: (left + right + 1) / 2 / width, y: (top + bottom + 1) / 2 / height };
+}
+
 /** The subject, as the picture with the mask for its alpha (the mask's soft edge kept, so it sits in cleanly). */
 export function cutOut(rgba: Uint8ClampedArray, mask: Uint8ClampedArray): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(rgba.length);
@@ -114,7 +129,7 @@ export function cutOut(rgba: Uint8ClampedArray, mask: Uint8ClampedArray): Uint8C
  * The layers of a picture, as images to show: the background (the whole picture when there is no mask) and,
  * with a mask, the subject. Worked at no more than `most` pixels across, which is plenty for a drift.
  */
-export async function layersOf(picture: ImageBitmap, mask: ImageBitmap | null, most = 1800): Promise<{ width: number; height: number; background: Blob; foreground: Blob | null }> {
+export async function layersOf(picture: ImageBitmap, mask: ImageBitmap | null, most = 1800): Promise<{ width: number; height: number; background: Blob; foreground: Blob | null; subject: { x: number; y: number } | null }> {
   const scale = Math.min(1, most / picture.width);
   const width = Math.max(1, Math.round(picture.width * scale));
   const height = Math.max(1, Math.round(picture.height * scale));
@@ -125,13 +140,14 @@ export async function layersOf(picture: ImageBitmap, mask: ImageBitmap | null, m
   if (!context) throw new Error('This browser cannot draw the layers.');
   const png = () => new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The layer could not be made.'))), 'image/png'));
   context.drawImage(picture, 0, 0, width, height);
-  if (!mask) return { width, height, background: await png(), foreground: null };
+  if (!mask) return { width, height, background: await png(), foreground: null, subject: null };
 
   const pixels = context.getImageData(0, 0, width, height);
   context.clearRect(0, 0, width, height);
   context.drawImage(mask, 0, 0, width, height);
   const masked = context.getImageData(0, 0, width, height).data;
 
+  const where = subjectOf(masked, width, height);
   const subject = new ImageData(cutOut(pixels.data, masked), width, height);
   const hole = holeOf(masked, width, height, Math.max(2, Math.round(width * 0.004)));
   fillHole(pixels.data, width, height, hole);
@@ -139,5 +155,5 @@ export async function layersOf(picture: ImageBitmap, mask: ImageBitmap | null, m
   const background = await png();
   context.clearRect(0, 0, width, height);
   context.putImageData(subject, 0, 0);
-  return { width, height, background, foreground: await png() };
+  return { width, height, background, foreground: await png(), subject: where };
 }

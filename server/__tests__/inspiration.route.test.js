@@ -9,7 +9,7 @@
  * The picture service and the lease broker are one stand-in server here that
  * records what it was asked.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,3 +127,46 @@ describe('the gallery of a universe', () => {
     expect(res.body.error).toMatch(/needs a ComfyUI picture service/);
   });
 });
+
+/**
+ * In Desk on a Mac the subject is found on the Mac (macOS's own subject lifting,
+ * through desk/native/lift.swift): "can't that app do the picture separation
+ * without sending to comfyui?" A stand-in helper writes the mask, or says it
+ * found no subject (exit 3).
+ */
+describe('separating on this Mac', () => {
+  const helper = path.join(scratch, 'contesora-lift');
+  const write = (code) => {
+    writeFileSync(helper, `#!${process.execPath}
+const fs = require('fs');
+if (${code} === 3) { process.stderr.write('no subject found'); process.exit(3); }
+fs.writeFileSync(process.argv[3], Buffer.from(${JSON.stringify(MASK.toString('base64'))}, 'base64'));
+`);
+    chmodSync(helper, 0o755);
+  };
+  afterAll(() => { delete process.env.CONTESORA_LIFT_BIN; });
+
+  it('finds the subject with the helper and asks the picture service nothing', async () => {
+    write(0);
+    process.env.CONTESORA_LIFT_BIN = helper;
+    asked.length = 0;
+    const res = await request(app).post(`/api/universe-view/${U}/inspiration/${picture}/layers`).send({});
+    expect(res.status).toBe(200);
+    expect(res.body.layered).toBe(true);
+    expect(asked).toEqual([]);
+    const mask = await request(app).get(`/api/universe-view/${U}/inspiration/${picture}/mask`);
+    expect(Buffer.from(mask.body).equals(MASK)).toBe(true);
+  });
+
+  it('works without any picture service, and says so plainly when there is no subject', async () => {
+    write(0);
+    process.env.CONTESORA_LIFT_BIN = helper;
+    const [{ id }] = (await request(app).get(`/api/universe-view/${bare}/inspiration`)).body.pictures;
+    expect((await request(app).post(`/api/universe-view/${bare}/inspiration/${id}/layers`).send({})).status).toBe(200);
+    write(3);
+    const none = await request(app).post(`/api/universe-view/${bare}/inspiration/${id}/layers`).send({});
+    expect(none.status).toBe(422);
+    expect(none.body.error).toBe('No subject was found in this picture to set apart from its background.');
+  });
+});
+

@@ -742,45 +742,66 @@
   .uview .uv-thread, .uview .uv-composer { padding-left: var(--editorial-space-4); padding-right: var(--editorial-space-4); }
 }
 
-/* Inspiration: a picture drifting slowly (components/Drift.tsx), two minutes to the left and back, growing a
-   little so no edge shows; its subject, when separated, drifts twice as far as the background. The frame covers
-   the space at the picture's own shape, measured against the drift itself (a size container). */
+/* Inspiration: a picture drifting slowly (components/Drift.tsx), two minutes to the left and back; its subject,
+   when separated, drifts twice as far as the background. Measured against the drift itself (a size container). */
 .uview .uv-drift { position: relative; overflow: hidden; container-type: size; background: var(--editorial-canvas); }
-.uview .uv-drift::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 62%, oklch(0.18 0.01 60 / 0.28)); }
-.uview .uv-drift__frame { position: absolute; left: 50%; top: 50%; width: max(100cqw, calc(100cqh * var(--uv-drift-ratio))); height: max(100cqh, calc(100cqw / var(--uv-drift-ratio))); transform: translate(-50%, -50%); animation: uv-drift-in 1.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.uview .uv-drift__frame { position: absolute; z-index: 1; animation: uv-drift-in 1.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.uview .uv-drift__frame--leaving { z-index: 0; }
 .uview .uv-drift__layer { position: absolute; inset: 0; display: block; width: 100%; height: 100%; will-change: transform; }
-.uview .uv-drift__back { animation: uv-drift-back 120s ease-in-out infinite alternate; }
-.uview .uv-drift__front { animation: uv-drift-front 120s ease-in-out infinite alternate; }
+.uview .uv-drift__failed { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; margin: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 @keyframes uv-drift-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* In the gallery: the picture whole, at its own shape, within the stage; a pan wide enough to see. */
+.uview .uv-drift--whole { width: min(100cqw, calc(100cqh * var(--uv-drift-ratio))); height: min(100cqh, calc(100cqw / var(--uv-drift-ratio))); border-radius: var(--editorial-radius-md); }
+.uview .uv-drift--whole .uv-drift__frame { inset: 0; }
+.uview .uv-drift--whole .uv-drift__back { animation: uv-drift-back-wide 120s ease-in-out infinite alternate; }
+.uview .uv-drift--whole .uv-drift__front { animation: uv-drift-front-wide 120s ease-in-out infinite alternate; }
+@keyframes uv-drift-back-wide { from { transform: translateX(4%) scale(1.09); } to { transform: translateX(-4%) scale(1.12); } }
+@keyframes uv-drift-front-wide { from { transform: translateX(8%) scale(1.09); } to { transform: translateX(-8%) scale(1.12); } }
+/* Just given depth: one quick pass to show what it did, then the slow drift. */
+.uview .uv-drift--sweep .uv-drift__back { animation: uv-drift-back-sweep 3s ease-in-out 2 alternate, uv-drift-back-wide 120s ease-in-out 6s infinite alternate; }
+.uview .uv-drift--sweep .uv-drift__front { animation: uv-drift-front-sweep 3s ease-in-out 2 alternate, uv-drift-front-wide 120s ease-in-out 6s infinite alternate; }
+@keyframes uv-drift-back-sweep { from { transform: translateX(4%) scale(1.09); } to { transform: translateX(-4%) scale(1.09); } }
+@keyframes uv-drift-front-sweep { from { transform: translateX(8%) scale(1.09); } to { transform: translateX(-8%) scale(1.09); } }
+
+/* Behind the universe page: covering its band, gently, the subject placed in the band when it is known. */
+.uview .uv-drift--cover .uv-drift__frame { --uv-fw: max(100cqw, calc(100cqh * var(--uv-drift-ratio))); --uv-fh: max(100cqh, calc(100cqw / var(--uv-drift-ratio))); left: 50%; top: 50%; width: var(--uv-fw); height: var(--uv-fh); transform: translate(-50%, -50%); }
+.uview .uv-drift--placed.uv-drift--cover .uv-drift__frame { top: clamp(calc(100cqh - var(--uv-fh)), calc(50cqh - var(--uv-subject-y, 0.5) * var(--uv-fh)), 0px); transform: translateX(-50%); }
+.uview .uv-drift--cover .uv-drift__back { animation: uv-drift-back 120s ease-in-out infinite alternate; }
+.uview .uv-drift--cover .uv-drift__front { animation: uv-drift-front 120s ease-in-out infinite alternate; }
 @keyframes uv-drift-back { from { transform: translateX(1.5%) scale(1.07); } to { transform: translateX(-1.5%) scale(1.11); } }
 @keyframes uv-drift-front { from { transform: translateX(3%) scale(1.07); } to { transform: translateX(-3%) scale(1.11); } }
 @media (prefers-reduced-motion: reduce) {
   .uview .uv-drift__frame { animation: none; }
   .uview .uv-drift__layer { animation: none; transform: scale(1.07); }
+  .uview .uv-drift--whole .uv-drift__layer { animation: none; transform: scale(1.09); }
 }
 
-/* Behind the universe page: the picture chosen in Inspiration, the stories over it on the canvas, mostly opaque. */
-.uview .uv-main__backdrop { position: absolute; inset: 0; z-index: 0; }
-.uview .uv-main--backdrop .uv-main__shelf { position: relative; z-index: 1; flex: 0 1 auto; margin: var(--editorial-space-5) var(--editorial-space-6) var(--editorial-space-4); border-radius: var(--editorial-radius-lg); background: color-mix(in oklch, var(--editorial-canvas) 90%, transparent); }
-.uview .uv-main--backdrop .uv-conversation { position: relative; z-index: 1; margin-top: auto; }
+/* Behind the universe page: the picture open across the top of the middle, the stories below it on the canvas. */
+.uview .uv-main--backdrop { --uv-band: clamp(10rem, 32vh, 20rem); padding-top: var(--uv-band); }
+.uview .uv-main__backdrop { position: absolute; top: 0; left: 0; right: 0; z-index: 0; height: var(--uv-band); }
+.uview .uv-main--backdrop .uv-main__shelf { position: relative; z-index: 1; background: var(--editorial-canvas); border-top: 1px solid var(--editorial-border-subtle); }
+.uview .uv-main--backdrop .uv-conversation { position: relative; z-index: 1; }
 
-/* The gallery: a picture at a time across the window, the strip of them below. */
+/* The gallery: a picture at a time, whole, the strip of them below. */
 .uview.uv-gallery { display: flex; flex-direction: column; }
-.uview .uv-gallery__bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--editorial-space-2) var(--editorial-space-4); padding: var(--editorial-space-3) var(--editorial-space-5); border-bottom: 1px solid var(--editorial-border-subtle); font-size: var(--editorial-font-size-sm); }
+.uview .uv-gallery__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-4); padding: var(--editorial-space-3) var(--editorial-space-5); border-bottom: 1px solid var(--editorial-border-subtle); font-size: var(--editorial-font-size-sm); }
 .uview .uv-gallery__title { margin: 0; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-lg); font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
 .uview .uv-gallery__count { color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
-.uview .uv-gallery__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-3); margin-left: auto; }
-.uview .uv-gallery__depth { color: var(--editorial-text-muted); }
-.uview .uv-gallery__stage { position: relative; flex: 1 1 0; min-height: 0; }
-.uview .uv-gallery__drift { position: absolute; inset: 0; }
-.uview .uv-gallery__step { position: absolute; top: 50%; z-index: 1; transform: translateY(-50%); font-size: var(--editorial-font-size-2xl); line-height: 1; background: color-mix(in oklch, var(--editorial-canvas) 72%, transparent); }
-.uview .uv-gallery__step--back { left: var(--editorial-space-4); }
-.uview .uv-gallery__step--on { right: var(--editorial-space-4); }
-.uview .uv-gallery__note { position: absolute; left: 50%; bottom: var(--editorial-space-5); z-index: 1; width: min(36rem, 90%); transform: translateX(-50%); padding: var(--editorial-space-3) var(--editorial-space-4); border: 1px solid var(--editorial-border-subtle); border-radius: var(--editorial-radius-lg); background: var(--editorial-surface); }
+.uview .uv-gallery__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-4); margin-left: auto; }
+.uview .uv-gallery__status { color: var(--editorial-text-muted); }
+.uview .uv-gallery__depth { display: flex; flex-direction: column; align-items: flex-end; gap: var(--editorial-space-1); }
+.uview .uv-gallery__aside { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+.uview .uv-gallery__stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--editorial-space-4) var(--editorial-space-8); container-type: size; }
+.uview .uv-gallery__step { position: absolute; top: 50%; z-index: 2; transform: translateY(-50%); font-size: var(--editorial-font-size-2xl); line-height: 1; border: 1px solid var(--editorial-border-strong); background: color-mix(in srgb, var(--editorial-canvas) 82%, transparent); }
+.uview .uv-gallery__step--back { left: var(--editorial-space-3); }
+.uview .uv-gallery__step--on { right: var(--editorial-space-3); }
+.uview .uv-gallery__note { position: absolute; left: 50%; bottom: var(--editorial-space-5); z-index: 2; width: min(36rem, 90%); transform: translateX(-50%); padding: var(--editorial-space-3) var(--editorial-space-4); border-radius: var(--editorial-radius-lg); background: var(--editorial-surface); box-shadow: var(--editorial-shadow-sm); }
 .uview .uv-gallery__strip { display: flex; gap: var(--editorial-space-2); overflow-x: auto; padding: var(--editorial-space-2) var(--editorial-space-5); border-top: 1px solid var(--editorial-border-subtle); }
-.uview .uv-gallery__thumb { flex: none; display: block; width: 6rem; height: 4rem; overflow: hidden; border: 2px solid transparent; border-radius: var(--editorial-radius-control); opacity: 0.72; transition: opacity 160ms ease-out; }
+.uview .uv-gallery__thumb { position: relative; flex: none; display: block; width: 6rem; height: 4rem; overflow: hidden; border: 2px solid transparent; border-radius: var(--editorial-radius-control); opacity: 0.72; transition: opacity 160ms ease-out; }
 .uview .uv-gallery__thumb:hover { opacity: 1; }
 .uview .uv-gallery__thumb[aria-current='true'] { border-color: var(--editorial-accent-primary); opacity: 1; }
 .uview .uv-gallery__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.uview .uv-gallery__tag { position: absolute; left: var(--editorial-space-1); bottom: var(--editorial-space-1); padding: 0 var(--editorial-space-1); border-radius: var(--editorial-radius-xs); background: var(--editorial-surface); color: var(--editorial-text-heading); font-size: var(--editorial-font-size-xs); }
 .uview .uv-gallery__empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-3); max-width: var(--editorial-measure-prose); margin: var(--editorial-space-6) auto; }
 

@@ -13,12 +13,14 @@ import '../styles/universe-view.css';
 /**
  * Inspiration (docs/story-shaping-intent.md, "Inspiration"; 2026-10-19: "an
  * Inspiration Gallery that you can view like a picture viewer - then select
- * (Use as background)"): the universe's pictures, one at a time, each drifting
- * slowly. "Give it depth" has the picture service separate its subject from its
- * background, once, and from then on the two drift apart. "Use as background"
- * puts the picture behind the universe page.
+ * (Use as background)"): the universe's pictures, one at a time, whole, each
+ * drifting slowly. "Use as background" puts the picture behind the universe
+ * page. "Give it depth" separates its subject from its background, once (on
+ * this Mac in Desk, else on the picture service), and from then on the two
+ * drift apart; one quick pass shows it.
  *
- * The arrow keys step through the pictures and Escape goes back to the universe.
+ * The arrow keys step through the pictures, the strip marks the one behind the
+ * universe page, and Escape goes back to the universe.
  */
 
 const appearanceNow = (): 'light' | 'dark' => {
@@ -39,15 +41,27 @@ export default function InspirationGallery() {
   const [making, setMaking] = useState<{ id: string; text: string; started: number } | null>(null);
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [swept, setSwept] = useState<string | null>(null);
   const stop = useRef<AbortController | null>(null);
+  const thumbs = useRef<Array<HTMLAnchorElement | null>>([]);
+  const stillness = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const pictures = list.data?.pictures ?? [];
+  const separatesOn = list.data?.separatesOn ?? null;
+  // Pictures with the same title are told apart by their place among them.
+  const labels = pictures.map((p) => {
+    const same = pictures.filter((o) => o.title === p.title);
+    return same.length > 1 ? `${p.title} (${same.indexOf(p) + 1} of ${same.length})` : p.title;
+  });
   const at = Math.max(0, pictures.findIndex((p) => p.id === pictureId));
   const shown = pictures[at] ?? null;
   const step = (by: number) => {
     if (!pictures.length) return;
+    setSwept(null);
     navigate(inspirationPath(universeId, pictures[(at + by + pictures.length) % pictures.length].id), { replace: true });
   };
-  const back = () => navigate(viewPath(universeId), { state: { whole: true } });
+  const back = () => navigate(viewPath(universeId), { state: { whole: true }, replace: true });
+  // The current picture's thumbnail stays in sight in the strip.
+  useEffect(() => { thumbs.current[at]?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [at, pictures.length]);
 
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -80,6 +94,7 @@ export default function InspirationGallery() {
         signal: controller.signal,
         onStage: (stage) => { if ('text' in stage) setMaking((m) => (m ? { ...m, text: stage.text } : m)); },
       });
+      setSwept(shown.id);
       list.retry();
     } catch (e) {
       if (!controller.signal.aborted) setFailed({ id: shown.id, message: e instanceof Error ? e.message : 'Its layers could not be made.' });
@@ -88,11 +103,9 @@ export default function InspirationGallery() {
       setMaking(null);
     }
   };
-  const toggleBackground = () => {
-    if (!shown) return;
-    const next = background === shown.id ? null : shown.id;
-    chooseBackground(universeId, next);
-    setBackground(next);
+  const setBehind = (pictureId: string | null) => {
+    chooseBackground(universeId, pictureId);
+    setBackground(pictureId);
   };
 
   const appearance = appearanceNow();
@@ -110,23 +123,36 @@ export default function InspirationGallery() {
     );
   }
   const busyHere = making?.id === shown.id;
+  const label = labels[at];
+  const depthAside = separatesOn === 'mac' ? 'Sets its subject apart from the background on this Mac, in a few seconds, once.'
+    : 'Sets its subject apart from the background on the picture service, once; it can take a minute.';
   return frame(
     <>
       <header className="uv-gallery__bar">
         <Link className="editorial-link" to={viewPath(universeId)} state={{ whole: true }}>{universe.data?.title ?? 'The universe'}</Link>
-        <h1 className="uv-gallery__title">{shown.title}</h1>
+        <h1 className="uv-gallery__title">{label}</h1>
         <span className="uv-gallery__count">{at + 1} of {pictures.length}</span>
+        <p className="uv-hidden" role="status">{`${label}, ${at + 1} of ${pictures.length}`}</p>
         <span className="uv-gallery__acts">
-          {shown.layered
-            ? <span className="uv-gallery__depth">It has depth</span>
-            : <button type="button" className="editorial-button editorial-button--secondary" disabled={Boolean(making)} onClick={() => void giveDepth()}>Give it depth</button>}
-          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={background === shown.id} onClick={toggleBackground}>
-            {background === shown.id ? 'The universe page’s background' : 'Use as background'}
-          </button>
+          {!shown.layered && separatesOn && !stillness && (
+            <span className="uv-gallery__depth">
+              <button type="button" className="editorial-link" disabled={Boolean(making)} onClick={() => void giveDepth()}>Give it depth</button>
+              <span className="uv-gallery__aside">{depthAside}</span>
+            </span>
+          )}
+          {shown.layered && <span className="uv-gallery__status">It has depth</span>}
+          {background === shown.id ? (
+            <>
+              <span className="uv-gallery__status">Behind the universe page</span>
+              <button type="button" className="editorial-link" onClick={() => setBehind(null)}>Stop using it</button>
+            </>
+          ) : (
+            <button type="button" className="editorial-button editorial-button--secondary" onClick={() => setBehind(shown.id)}>Use as background</button>
+          )}
         </span>
       </header>
       <main className="uv-gallery__stage">
-        <Drift key={shown.id} universeId={universeId} picture={shown} className="uv-gallery__drift" />
+        <Drift universeId={universeId} picture={shown} fit="whole" sweep={swept === shown.id} className="uv-gallery__drift" />
         <button type="button" className="editorial-button editorial-button--ghost uv-gallery__step uv-gallery__step--back" aria-label="The picture before" onClick={() => step(-1)}>‹</button>
         <button type="button" className="editorial-button editorial-button--ghost uv-gallery__step uv-gallery__step--on" aria-label="The next picture" onClick={() => step(1)}>›</button>
         {(busyHere || failed?.id === shown.id) && (
@@ -135,7 +161,7 @@ export default function InspirationGallery() {
               <div className="uv-working">
                 <span className="uv-working__pulse" aria-hidden="true" />
                 <div className="uv-working__words">
-                  <p className="uv-working__what" role="status">{making.text}</p>
+                  <p className="uv-working__what" role="status">{making.text}. Leaving the gallery stops it.</p>
                   <p className="uv-working__clock" aria-hidden="true">{clock(now - making.started)}</p>
                 </div>
                 <button type="button" className="editorial-button editorial-button--ghost" onClick={() => stop.current?.abort()}>Stop</button>
@@ -146,8 +172,10 @@ export default function InspirationGallery() {
       </main>
       <nav className="uv-gallery__strip" aria-label="The universe's pictures">
         {pictures.map((p, i) => (
-          <Link key={p.id} className="uv-gallery__thumb" to={inspirationPath(universeId, p.id)} replace aria-current={i === at ? 'true' : undefined} aria-label={p.title}>
+          <Link key={p.id} ref={(el) => { thumbs.current[i] = el; }} className="uv-gallery__thumb" to={inspirationPath(universeId, p.id)} replace
+            aria-current={i === at ? 'true' : undefined} aria-label={background === p.id ? `${labels[i]}, behind the universe page` : labels[i]}>
             <img src={mediaUrl(p.url)} alt="" loading="lazy" />
+            {background === p.id && <span className="uv-gallery__tag" aria-hidden="true">Background</span>}
           </Link>
         ))}
       </nav>

@@ -10,6 +10,12 @@
  * it, finds its subject and saves the mask as an image; the mask is collected
  * by asking for the graph's history, as server/imageAgent.js does.
  *
+ * In Desk, on a Mac, the subject is found on the Mac itself: macOS's own subject
+ * lifting (the engine behind "Lift subject from background" in Photos), through
+ * a small helper Desk carries (desk/native/lift.swift). Nothing is sent to the
+ * picture service then ("can't that app do the picture separation without
+ * sending to comfyui?", 2026-10-19). Elsewhere it is the picture service's.
+ *
  * The card may be shared with a language model that fills it (as on the first
  * try, 2026-10-19: out of memory with 28 MiB free). When the picture service's
  * options name a GPU lease broker and profile ({"lease": {"broker", "profile",
@@ -17,7 +23,13 @@
  * CONTESORA_GPU_LEASE_PROFILE), the separation holds a short lease, and the
  * broker gives the card back to whatever it moved when the lease is released.
  */
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { env } from './env.js';
 import { parseSourceOptions } from './pictureServices.js';
 
@@ -28,6 +40,37 @@ const wait = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
   signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('stopped')); }, { once: true });
 });
+
+/** The subject-lifting helper Desk carries, when this is a Mac that has it (or CONTESORA_LIFT_BIN names one). */
+export function liftHelper() {
+  const named = env('LIFT_BIN');
+  const carried = fileURLToPath(new URL('../bin/contesora-lift', import.meta.url));
+  if (named) return existsSync(named) ? named : null;
+  return process.platform === 'darwin' && existsSync(carried) ? carried : null;
+}
+
+/** A picture with no subject to set apart: said as it is, not as a failure. */
+export class NoSubject extends Error {}
+
+/** The picture's subject as a mask, found on this Mac by the helper. `signal` stops it. */
+export async function liftHere(helper, { bytes, contentType = 'image/png', signal }) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'contesora-lift-'));
+  try {
+    const input = path.join(dir, `picture${contentType === 'image/jpeg' ? '.jpg' : contentType === 'image/webp' ? '.webp' : '.png'}`);
+    const output = path.join(dir, 'mask.png');
+    await writeFile(input, bytes);
+    await new Promise((resolve, reject) => {
+      execFile(helper, [input, output], { timeout: 60_000, signal }, (error, _said, complaint) => {
+        if (!error) return resolve();
+        if (error.code === 3) return reject(new NoSubject('No subject was found in this picture to set apart from its background.'));
+        return reject(new Error(`This Mac could not separate it: ${String(complaint || error.message).trim().slice(0, 200)}`));
+      });
+    });
+    return await readFile(output);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 /** The lease to hold while separating with a picture service, or null when nothing names a broker. */
 export function leaseFor(source) {

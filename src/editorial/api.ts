@@ -2636,8 +2636,8 @@ export const editorialApi = {
   },
 
   /** The universe's pictures for Inspiration, each with whether its layers are made. */
-  async getInspiration(universeId: string, signal?: AbortSignal): Promise<{ pictures: InspirationPicture[] }> {
-    return request<{ pictures: InspirationPicture[] }>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
+  async getInspiration(universeId: string, signal?: AbortSignal): Promise<{ pictures: InspirationPicture[]; separatesOn: 'mac' | 'service' | null }> {
+    return request<{ pictures: InspirationPicture[]; separatesOn: 'mac' | 'service' | null }>('GET', `/universe-view/${encodeURIComponent(universeId)}/inspiration`, { signal });
   },
 
   /** A picture, or its subject's mask, from this server, so the browser can read its pixels to make the layers. */
