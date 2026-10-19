@@ -134,7 +134,7 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
     try {
       const answer = await editorialApi.viewConverse(universeId, {
         inView: askedAbout ? { kind: askedAbout.kind, id: askedAbout.id } : null,
-        thread: threadForAgent(before),
+        thread: threadForAgent(before.filter((t) => aboutKey(t.about) === aboutKey(askedAbout))),
         message,
       }, {
         signal: stop.signal,
@@ -225,6 +225,12 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
    * Puts the checked options in the box, labeled, as the author's own words to trim or add to.
    * Whatever is in the box already stays: the options go after it.
    */
+  /** The author leaves an answer's options undecided: they stop waiting, and the agent is told not to raise them again. */
+  const leaveOpen = (turn: number) => {
+    setMixing(null);
+    setTurns(latest.current.map((x, j) => (j === turn && x.role === 'agent' ? { ...x, setAside: true } : x)));
+    setNote('Left open. Ask about anything, or come back to them when you want.');
+  };
   const putInBox = (turn: number) => {
     const t = latest.current[turn];
     if (!t || t.role !== 'agent' || mixing?.turn !== turn) return;
@@ -246,7 +252,12 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   };
 
   const longDraft = draft.includes('\n');
-  const last = turns.at(-1);
+  // The conversation about what is in view: its exchanges, and where the others are.
+  const here = aboutKey(about);
+  const shown = turns.flatMap((t, i) => (aboutKey(t.about) === here ? [i] : []));
+  const lastShown = shown.at(-1) ?? -1;
+  const elsewhere = [...new Map(turns.filter((t) => aboutKey(t.about) !== here).map((t) => [aboutKey(t.about), t.about])).values()];
+  const last = lastShown >= 0 ? turns[lastShown] : undefined;
   // Only a suggestion about the thing in view, and not one the author put away.
   const suggestion = !working && !draft && last?.role === 'agent' && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
     ? (last.next ?? '').trim() : '';
@@ -257,18 +268,28 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   return (
     <section className="uv-conversation" aria-label="Conversation">
       <div className="uv-thread">
-        {turns.length === 0 && (
+        {shown.length === 0 && (
           <p className="uv-muted uv-thread__empty">Ask about {about ? about.name : 'anything in this universe'} in your own words.</p>
         )}
-        {turns.map((t, i) => {
-          const changed = i === 0 || aboutKey(turns[i - 1].about) !== aboutKey(t.about);
+        {elsewhere.length > 0 && (
+          <p className="uv-thread__elsewhere">
+            Other conversations:{' '}
+            {elsewhere.map((a, n) => (
+              <span key={a ? `${a.kind}:${a.id}` : 'universe'}>
+                {n > 0 && ', '}
+                {a
+                  ? <Link className="editorial-link" to={viewPath(universeId, a.kind, a.id)}>{a.name}</Link>
+                  : <Link className="editorial-link" to={viewPath(universeId)} state={{ whole: true }}>the universe as a whole</Link>}
+              </span>
+            ))}
+          </p>
+        )}
+        {shown.map((i) => {
+          const t = turns[i];
+          // Only the newest answer's options wait on the author, and only until they leave them open.
+          const open = t.role === 'agent' && i === lastShown && !t.setAside;
           return (
-            <div key={i} ref={i === turns.length - 1 ? newest : undefined} className="uv-turn-wrap">
-              {changed && t.role === 'author' && (
-                <div className="uv-about">About {t.about
-                  ? <Link className="editorial-link" to={viewPath(universeId, t.about.kind, t.about.id)}>{t.about.name}</Link>
-                  : 'the universe'}</div>
-              )}
+            <div key={i} ref={i === lastShown ? newest : undefined} className="uv-turn-wrap">
               {t.role === 'author' ? (
                 <>
                   <p className="uv-turn uv-turn--author">{t.text}</p>
@@ -298,7 +319,18 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                       <p className="uv-answer__prose">{t.new}</p>
                     </div>
                   )}
-                  {t.options.length > 0 && (
+                  {t.options.length > 0 && !open && (
+                    <div className="uv-options__past">
+                      <span className="uv-answer__label">{t.setAside ? 'Options, left open' : 'Options offered'}</span>
+                      <ul className="uv-options__pastlist">{t.options.map((o, n) => (
+                        <li key={n}>
+                          {String.fromCharCode(65 + n)}. {o.label}
+                          {t.chosen?.includes(o.label) && <span className="uv-option__chosen"><FontAwesomeIcon icon={faCheck} aria-hidden="true" />Chosen</span>}
+                        </li>
+                      ))}</ul>
+                    </div>
+                  )}
+                  {t.options.length > 0 && open && (
                     <>
                     <span id={`${hint}-mix-${i}`} className="uv-hidden">Check options to put several in the box together.</span>
                     <ol className="uv-options" aria-describedby={`${hint}-mix-${i}`}>{t.options.map((o, n) => {
@@ -323,6 +355,9 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
                         </li>
                       );
                     })}</ol>
+                    {mixing?.turn !== i && (
+                      <button type="button" className="editorial-button editorial-button--ghost uv-options__leave" disabled={waiting} onClick={() => leaveOpen(i)}>Leave these open</button>
+                    )}
                     </>
                   )}
                   {mixing?.turn === i && (

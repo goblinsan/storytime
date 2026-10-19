@@ -74,7 +74,7 @@ function inViewLines(item, picturesShown) {
 export function buildViewPrompt({ universe, index, item, picturesShown = 0, subject = null, mentions = [], namesakes = [], short = null, thread = [], message }) {
   return [
     'You are the author\'s collaborator on a story universe. The author is looking at something in it and talking',
-    'it over with you, one conversation that follows whatever they look at. Help them see their world, find what',
+    'it over with you; the conversation you are shown is the one about it. Help them see their world, find what',
     'is interesting in it, and decide what to make of it. Be specific and grounded.',
     '',
     'Reply with ONLY a JSON object:',
@@ -102,6 +102,10 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     'part, several together or trimmed, their wording is the decision: make exactly that, combined, and nothing they',
     'left out. Then "written" says in a sentence what is',
     'recorded now, and "new" what the changes would make true; the changes themselves show the rest.',
+    'Offer options only about what the author is asking now. When you have just made the edits for a decision, leave',
+    '"options" empty and do not raise the next open question: the author chooses what to take up next. Options the',
+    'conversation marks as left open are closed: do not offer them, or others like them, again unless the author',
+    'raises them. Never press the author to choose.',
     'You are shown the thing in view, the records found that mention it, and of everything else only names (and',
     'characters\' roles). When you find nothing, say that nothing you were shown says so, and point to any record',
     'whose name or role suggests it holds the answer, in "sources", rather than inventing a rival to it.',

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { editorialApi, type ViewAnswer, type ViewItem, type ViewRef } from '../api';
-import type { PickedChapter } from './StoryMovement';
+import { namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import type { ViewTurn } from '../viewThread';
@@ -21,6 +21,13 @@ import InView from './InView';
  * panel to the arranged view, unless the author chose the record, in which case
  * it stays and the switch marks that there is something new. Nothing moves
  * while the author reads.
+ *
+ * A story zoomed out has a third view, and opens on it: "On the chart", what
+ * the drawing in the middle shows, in words, for the layers switched on (the
+ * story arc, each character's arc, the turning points, the themes), with what
+ * is not shaped yet and the continuity questions (2026-10-19: "the right hand
+ * panel should be where I can see the details of any of the context
+ * information being viewed in the main panel").
  */
 
 interface Props {
@@ -31,9 +38,12 @@ interface Props {
   /** A chapter chosen on a story's movement: shown here instead, until the author goes back to the story. */
   picked?: PickedChapter | null;
   onUnpick?: () => void;
+  /** What the drawing of a story zoomed out shows, for "On the chart"; null when there is none. */
+  chart?: ChartView | null;
+  onPickChapter?: (chapter: number) => void;
 }
 
-type Mode = 'question' | 'record';
+type Mode = 'question' | 'record' | 'chart';
 type Answer = Extract<ViewTurn, { role: 'agent' }>;
 
 /** The latest answer about the thing in view, where it is, and the question it answered. */
@@ -74,23 +84,25 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
   // What the panel shows follows the author: new things open as their record; a new
   // answer arranges it, unless the author is holding the record. Kept as state, and
   // moved on here when the thing in view or its latest answer changes.
-  const [track, setTrack] = useState({ key, at, mode: 'record' as Mode, held: false, fresh: false });
+  // Until the author chooses, a story with a drawing opens on what the drawing shows, anything else on its record.
+  const [track, setTrack] = useState({ key, at, mode: null as Mode | null, held: false, fresh: false });
   let view = track;
   if (track.key !== key) {
-    view = { key, at, mode: 'record', held: false, fresh: false };
+    view = { key, at, mode: null, held: false, fresh: false };
     setTrack(view);
   } else if (track.at !== at) {
-    view = track.held ? { ...track, at, fresh: at >= 0 } : { ...track, at, mode: at >= 0 ? 'question' : 'record' };
+    view = track.held ? { ...track, at, fresh: at >= 0 } : { ...track, at, mode: at >= 0 ? 'question' : null };
     setTrack(view);
   }
-  const choose = (mode: Mode) => setTrack((t) => ({ ...t, mode, held: mode === 'record', fresh: mode === 'question' ? false : t.fresh }));
+  const mode: Mode = view.mode ?? (chart ? 'chart' : 'record');
+  const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
   if (picked) return <PickedPanel universeId={universeId} picked={picked} onUnpick={onUnpick} />;
 
@@ -105,7 +117,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
     );
   }
 
-  const arranged = view.mode === 'question' && latest;
+  const arranged = mode === 'question' && latest;
   const picture = item.pictures?.[0];
   return (
     <aside className="uv-focus" aria-label={`In view: ${item.name}`}>
@@ -119,13 +131,18 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
-      {latest ? (
+      {latest || chart ? (
         <div className="uv-focus__switch" role="group" aria-label="How this panel shows it">
-          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={view.mode === 'question'} onClick={() => choose('question')}>
-            For your question
-            {view.fresh && view.mode === 'record' ? <><span className="uv-focus__fresh" aria-hidden="true" /><span className="uv-hidden">, a new answer</span></> : null}
-          </button>
-          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={view.mode === 'record'} onClick={() => choose('record')}>The record</button>
+          {chart && (
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>On the chart</button>
+          )}
+          {latest && (
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'question'} onClick={() => choose('question')}>
+              For your question
+              {view.fresh && mode !== 'question' ? <><span className="uv-focus__fresh" aria-hidden="true" /><span className="uv-hidden">, a new answer</span></> : null}
+            </button>
+          )}
+          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'record'} onClick={() => choose('record')}>The record</button>
         </div>
       ) : (
         <p className="uv-focus__hint">Ask about it, and this panel also arranges itself around your question.</p>
@@ -133,9 +150,99 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
       <div className="uv-focus__body">
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
-          : <InView item={item} universeId={universeId} />}
+          : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} />
+            : <InView item={item} universeId={universeId} />}
       </div>
     </aside>
+  );
+}
+
+/**
+ * What the drawing shows, in words, for the layers switched on: the story arc (its question and where the
+ * stakes stand), each character's arc switched on, the turning points and the themes; then what is not
+ * shaped yet and the continuity questions. A chapter named here opens like one chosen on the drawing.
+ */
+function OnTheChart({ chart, onPickChapter }: { chart: ChartView; onPickChapter?: (chapter: number) => void }) {
+  const { movement, layers, chapters } = chart;
+  const tint = new Map(movement.threads.map((t, k) => [t.name, (k % 6) + 1]));
+  const names = namesIn(movement);
+  const arcs = movement.arcs.filter((a) => layers.arcs.includes(a.thread));
+  const titled = (n: number) => chapters.find((c) => c.number === n)?.title.replace(/^Chapter \d+:\s*/i, '') ?? '';
+  const chapter = (n: number) => (onPickChapter
+    ? <button type="button" className="editorial-link" onClick={() => onPickChapter(n)}>Chapter {n}</button>
+    : <>Chapter {n}</>);
+  const stakes = movement.tension;
+  const highest = stakes.indexOf(Math.max(...stakes)) + 1;
+  const lowest = stakes.indexOf(Math.min(...stakes)) + 1;
+  const swatch = (thread: string) => <span className={`uv-story__swatch uv-story__swatch--${tint.get(thread) ?? 1}`} aria-hidden="true" />;
+  const shown = layers.story || arcs.length > 0 || (layers.turns && movement.turns.length > 0) || (layers.themes && movement.themes.length > 0);
+  return (
+    <div className="uv-arranged">
+      {layers.story && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Story arc</h2>
+          {movement.question && <p className="uv-arranged__field"><span className="uv-arranged__name">The story's question</span> {movement.question}</p>}
+          {stakes.length > 1 && (
+            <p className="uv-arranged__field">
+              The stakes stand highest in {chapter(highest)} ({titled(highest)}) and lowest in {chapter(lowest)} ({titled(lowest)}).
+            </p>
+          )}
+        </section>
+      )}
+      {arcs.map((a) => (
+        <section key={a.thread} className="uv-section">
+          <h2 className="uv-section__label">{swatch(a.thread)} {shortName(a.thread)}&rsquo;s arc</h2>
+          {a.believes && <p className="uv-arranged__field"><span className="uv-arranged__name">Believes</span> {runOn(a.believes, names)}.</p>}
+          {a.breaks && (
+            <p className="uv-arranged__field">
+              <span className="uv-arranged__name">
+                <svg className="uv-story__glyph" viewBox="0 0 12 12" aria-hidden="true">
+                  <rect className={`uv-mv__break uv-mv__s${tint.get(a.thread) ?? 1}`} x="2.5" y="2.5" width="7" height="7" transform="rotate(45 6 6)" />
+                </svg>
+                Breaks
+              </span>
+              {' '}in {chapter(a.breaks.chapter)}: {runOn(a.breaks.text, names)}.
+            </p>
+          )}
+          {a.becomes && <p className="uv-arranged__field"><span className="uv-arranged__name">Becomes</span> {runOn(a.becomes, names)}.</p>}
+        </section>
+      ))}
+      {layers.turns && movement.turns.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Turning points</h2>
+          {[...movement.turns].sort((x, y) => x.chapter - y.chapter).map((t) => (
+            <p key={`${t.chapter}:${t.thread}:${t.label}`} className="uv-arranged__field">
+              {chapter(t.chapter)}{' '}<span className="uv-arranged__name">{t.label}</span> <span className="uv-arranged__label">({shortName(t.thread)})</span> {t.note}
+            </p>
+          ))}
+        </section>
+      )}
+      {layers.themes && movement.themes.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Themes</h2>
+          <ul className="uv-story__themes">
+            {movement.themes.map((t) => (
+              <li key={`${t.name}:${t.thread}`} className="uv-story__theme">
+                {swatch(t.thread)}{t.name} <span className="uv-story__aside">({shortName(t.thread)}, chapters {t.from} to {t.to})</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!shown && <p className="uv-arranged__field uv-muted">Switch on a layer above the drawing to read what it marks here.</p>}
+      {movement.unshaped.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Not shaped yet</h2>
+          <ul className="uv-story__list">{movement.unshaped.map((u) => <li key={u.question} className="uv-arranged__field">{u.question}</li>)}</ul>
+        </section>
+      )}
+      {movement.flags.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Continuity questions</h2>
+          {movement.flags.map((f) => <p key={`${f.chapter}:${f.text}`} className="uv-arranged__field">{chapter(f.chapter)}: {f.text}</p>)}
+        </section>
+      )}
+    </div>
   );
 }
 

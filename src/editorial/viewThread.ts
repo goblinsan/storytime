@@ -12,8 +12,8 @@ export type ViewTurn =
   // `pending` while an answer is on its way; `failed` when none came back (kept, to ask again);
   // `option` when the author chose one of an answer's options rather than writing.
   | { role: 'author'; text: string; about: ViewRef | null; pending?: boolean; failed?: boolean; option?: { label: string; text: string } }
-  // `chosen`: the labels of its options the author went with.
-  | ({ role: 'agent'; about: ViewRef | null; kept?: Kept; chosen?: string[] } & ViewAnswer);
+  // `chosen`: the labels of its options the author went with; `setAside` when the author left them open.
+  | ({ role: 'agent'; about: ViewRef | null; kept?: Kept; chosen?: string[]; setAside?: boolean } & ViewAnswer);
 
 /** What the author said, as the agent is told it: a chosen option, in full. */
 export const authorWords = (option: { label: string; text: string } | undefined, text: string) =>
@@ -41,7 +41,9 @@ export function threadForAgent(turns: ViewTurn[]) {
     role: t.role,
     about: t.about?.name,
     text: t.role === 'author' ? authorWords(t.option, t.text) : [
-      t.written, t.new, t.options.length ? `Options: ${t.options.map((o, n) => `${String.fromCharCode(65 + n)}. ${o.label}`).join('; ')}` : '', t.ask,
+      t.written, t.new,
+      t.options.length ? `Options${t.setAside ? ' (the author left these open: do not raise them again unless asked)' : ''}: ${t.options.map((o, n) => `${String.fromCharCode(65 + n)}. ${o.label}`).join('; ')}` : '',
+      t.ask,
       t.changes?.length ? `Proposed ${t.changes.length} changes: ${t.kept ? (t.kept.undone ? 'kept, then undone' : 'kept') : 'not kept'}` : '',
     ].filter(Boolean).join('\n'),
   }));

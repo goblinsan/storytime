@@ -61,12 +61,12 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(20rem, 26rem);
+  grid-template-columns: auto minmax(0, 1fr) min(var(--uv-panel, 26rem), 40vw);
 }
 
 /* The tree. */
 .uview .uv-nav {
-  width: 17rem;
+  width: min(var(--uv-tree, 17rem), 32vw);
   overflow-y: auto;
   padding: var(--editorial-space-3);
   border-right: 1px solid var(--editorial-border-subtle);
@@ -197,7 +197,20 @@
 
 /* The middle: the conversation, with all the height for a record; for the universe as a whole
    or a story, the stories side by side or the story zoomed out take it, above the box. */
-.uview .uv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.uview .uv-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* Handles to resize the tree, the panel and, zoomed out, the conversation: unseen until pointed at or focused. */
+.uview .uv-splitter { position: absolute; z-index: 3; touch-action: none; }
+.uview .uv-splitter::after { content: ''; position: absolute; background: transparent; transition: background-color 120ms ease-out; }
+.uview .uv-splitter--columns { top: 0; bottom: 0; width: 9px; cursor: col-resize; }
+.uview .uv-splitter--columns::after { top: 0; bottom: 0; left: 4px; width: 2px; }
+.uview .uv-splitter--tree { left: -5px; }
+.uview .uv-splitter--panel { right: -5px; }
+.uview .uv-splitter--rows { position: relative; flex: none; height: var(--editorial-space-2); margin: calc(-1 * var(--editorial-space-1)) 0; cursor: row-resize; }
+.uview .uv-splitter--rows::after { left: 0; right: 0; top: 3px; height: 2px; }
+.uview .uv-splitter:hover::after,
+.uview .uv-splitter:focus-visible::after { background: var(--editorial-accent-primary); }
+.uview .uv-body:has(.uv-nav--rail) .uv-splitter--tree { display: none; }
+.uview .uv-main.uv-main--sized .uv-conversation { flex: 0 0 var(--uv-conv); max-height: 80%; }
 .uview .uv-main__shelf { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); }
 .uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-4); }
 /* The box stays at the bottom while the stories or a story are zoomed out; the conversation above
@@ -249,10 +262,6 @@
 .uview .uv-story__note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-2); padding: var(--editorial-space-5); max-width: var(--editorial-measure-prose); }
 .uview .uv-story__working { margin: var(--editorial-space-5); align-items: center; }
 /* The chart's words, under it. */
-.uview .uv-story__notes { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3) var(--editorial-space-4) var(--editorial-space-4); border-top: 1px solid var(--editorial-border-hairline); }
-.uview .uv-story__line { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
-.uview .uv-story__key { margin-right: var(--editorial-space-1); font-size: var(--editorial-font-size-xs); font-weight: var(--editorial-weight-medium); letter-spacing: 0.06em; text-transform: uppercase; color: var(--editorial-text-muted); }
-.uview .uv-story__key--flag { color: var(--editorial-status-warning-text); }
 .uview .uv-story__themes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-4); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
 .uview .uv-story__theme { display: inline-flex; align-items: center; gap: var(--editorial-space-1); }
 .uview .uv-story__aside { color: var(--editorial-text-muted); }
@@ -443,7 +452,7 @@
 
 .uview .uv-thread__empty { margin-top: var(--editorial-space-2); }
 .uview .uv-turn-wrap { display: flex; flex-direction: column; gap: var(--editorial-space-2); scroll-margin-top: var(--editorial-space-3); }
-.uview .uv-about { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+.uview .uv-thread__elsewhere { margin: 0 0 var(--editorial-space-2); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 
 .uview .uv-turn { margin: 0; max-width: var(--editorial-measure-prose); line-height: var(--editorial-line-height-reading); }
 
@@ -487,6 +496,9 @@
 /* Checked: a ground, so the set reads at a glance. */
 .uview .uv-option--picked { background: var(--editorial-row-selected); }
 /* Several checked: put in the box, to trim and send as the author's own words; in sight while scrolling. */
+.uview .uv-options__leave { align-self: flex-start; }
+.uview .uv-options__past { display: flex; flex-direction: column; gap: var(--editorial-space-1); }
+.uview .uv-options__pastlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 .uview .uv-options__mix { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-3); padding: var(--editorial-space-2) 0; border-top: 1px solid var(--editorial-border-hairline); background: var(--editorial-surface); }
 .uview .uv-option__go { white-space: nowrap; }
 .uview .uv-option--chosen .uv-option__label { color: var(--editorial-accent-on-selected); }
@@ -677,11 +689,12 @@
 
 /* Not room for three columns: the panel sits above the conversation. */
 @media (min-width: 1181px) {
-  .uview .uv-body:has(.uv-main--story, .uv-main--universe) { grid-template-columns: auto minmax(0, 1fr) 20rem; }
+  .uview .uv-body:has(.uv-main--story, .uv-main--universe) { grid-template-columns: auto minmax(0, 1fr) min(var(--uv-panel, 20rem), 40vw); }
 }
 @media (max-width: 1180px) {
   .uview .uv-body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .uview .uv-nav { grid-row: 1 / span 2; }
+  .uview .uv-splitter--panel { display: none; }
   .uview .uv-focus { grid-column: 2; grid-row: 1; max-height: 34vh; border-left: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
   .uview .uv-body:has(.uv-main--story, .uv-main--universe) .uv-focus { max-height: 24vh; }
   .uview .uv-main { grid-column: 2; grid-row: 2; }
@@ -691,6 +704,7 @@
 @media (max-width: 900px) {
   .uview .uv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .uview .uv-nav { grid-row: 1; grid-column: 1; }
+  .uview .uv-splitter--tree { display: none; }
   .uview .uv-focus { grid-row: 2; grid-column: 1; max-height: 35vh; }
   .uview .uv-main { grid-row: 3; grid-column: 1; }
   .uview .uv-nav { width: auto; max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--editorial-border-subtle); }

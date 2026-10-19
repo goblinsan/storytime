@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { EditorialApiError, editorialApi, type ViewRef } from '../api';
+import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
-import StoryMovement, { type PickedChapter } from '../components/StoryMovement';
+import type { Layers } from '../components/MovementChart';
+import StoryMovement from '../components/StoryMovement';
 import StoryShelf from '../components/StoryShelf';
 import UniverseTree from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
+import Splitter from '../components/Splitter';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { universePath, viewPath } from '../paths';
 import { themeStyle } from '../themes';
 import { useAsync } from '../useAsync';
+import { keepLayers, pickedFor, readLayers, type ChartView, type PickedChapter } from '../storyChart';
 import { landOn, readViewThread, rememberInView, type ViewTurn } from '../viewThread';
 import '../styles/universe-view.css';
 
@@ -24,6 +27,17 @@ import '../styles/universe-view.css';
 
 /** Carried by the link to the universe as a whole, so choosing it is not mistaken for arriving. */
 const WHOLE = { whole: true };
+
+/** How wide the author has made the tree and the panel, and how tall the conversation under the stories, in pixels. */
+type Sizes = { tree?: number; panel?: number; conv?: number };
+const SIZES = 'contesora.view.sizes';
+const readSizes = (): Sizes => {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(SIZES) ?? 'null');
+    return v && typeof v === 'object' ? v : {};
+  } catch { return {}; }
+};
+const px = (n?: number) => (n ? `${n}px` : undefined);
 
 const appearanceNow = (): 'light' | 'dark' => {
   try {
@@ -44,9 +58,29 @@ export default function UniverseView() {
     [universeId, kind, itemId],
   );
   const [thread, setThread] = useState<ViewTurn[]>(() => readViewThread(universeId));
+  const [sizes, setSizes] = useState<Sizes>(readSizes);
+  const body = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const keepSize = (part: keyof Sizes, size: number | undefined) => {
+    const next = { ...sizes, [part]: size };
+    setSizes(next);
+    try { window.localStorage.setItem(SIZES, JSON.stringify(next)); } catch { /* not kept */ }
+  };
   // A chapter chosen on a story's movement, kept with the story it belongs to.
   const [picked, setPicked] = useState<{ storyId: string; value: PickedChapter } | null>(null);
   const pickedHere = kind === 'story' && picked && picked.storyId === itemId ? picked.value : null;
+  // The layers switched on, and the movement kept with the story in view: the drawing and the panel read both.
+  const [layers, setLayersState] = useState<Layers>(readLayers);
+  const setLayers = (next: Layers) => { setLayersState(next); keepLayers(next); };
+  const [kept, setKept] = useState<{ storyId: string; value: Kept } | null>(null);
+  const onKept = useCallback((storyId: string, value: Kept) => setKept({ storyId, value }), []);
+  const keptHere = kind === 'story' && kept && kept.storyId === itemId ? kept.value : null;
+  // A chapter chosen on the drawing or in the panel opens in the panel; choosing it again closes it.
+  const pickChapter = (n: number) => {
+    const next = item.data && keptHere ? pickedFor(item.data.name, keptHere, n) : null;
+    if (!next || !item.data || pickedHere?.chapter.id === next.chapter.id) { setPicked(null); return; }
+    setPicked({ storyId: item.data.id, value: next });
+  };
 
   // Land where the author left off, unless they chose the universe as a whole.
   useEffect(() => {
@@ -76,6 +110,10 @@ export default function UniverseView() {
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;
 
   const appearance = appearanceNow();
+  // The stories, or a story, zoomed out above the conversation.
+  const zoomed = !kind || kind === 'story';
+  const chart: ChartView | null = item.data && keptHere?.movement
+    ? { storyTitle: item.data.name, movement: keptHere.movement, chapters: keptHere.chapters, layers } : null;
   const about: ViewRef | null = item.data ? { kind: item.data.kind, id: item.data.id, name: item.data.name } : null;
 
   return (
@@ -93,13 +131,29 @@ export default function UniverseView() {
           <Link className="editorial-link" to={universePath(universeId)}>Today's pages</Link>
         </span>
       </header>
-      <div className="uv-body">
+      <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes.panel) } as CSSProperties}>
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
-        <main className={kind === 'story' ? 'uv-main uv-main--story' : !kind ? 'uv-main uv-main--universe' : 'uv-main'}>
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : ''}${zoomed && sizes.conv ? ' uv-main--sized' : ''}`}
+          style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
+          <Splitter label="Resize the tree" between="columns" className="uv-splitter--tree" value={sizes.tree ?? 272} min={200} max={520}
+            fromPointer={(e) => e.clientX - (body.current?.getBoundingClientRect().left ?? 0)}
+            onShow={(n) => body.current?.style.setProperty('--uv-tree', `${n}px`)} onKeep={(n) => keepSize('tree', n)}
+            onReset={() => { body.current?.style.removeProperty('--uv-tree'); keepSize('tree', undefined); }} />
+          <Splitter label="Resize the panel" between="columns" className="uv-splitter--panel" reversed value={sizes.panel ?? (zoomed ? 320 : 416)} min={260} max={720}
+            fromPointer={(e) => (body.current?.getBoundingClientRect().right ?? 0) - e.clientX}
+            onShow={(n) => body.current?.style.setProperty('--uv-panel', `${n}px`)} onKeep={(n) => keepSize('panel', n)}
+            onReset={() => { body.current?.style.removeProperty('--uv-panel'); keepSize('panel', undefined); }} />
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
           {kind === 'story' && item.data && (
             <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}
-              onPick={(p) => setPicked(p && item.data ? { storyId: item.data.id, value: p } : null)} />
+              kept={keptHere} onKept={onKept} layers={layers} onLayers={setLayers} onPickChapter={pickChapter} />
+          )}
+          {zoomed && (
+            <Splitter label="Resize the conversation" between="rows" className="uv-splitter--conv" value={sizes.conv ?? 240} min={160} max={900}
+              fromPointer={(e) => (main.current?.getBoundingClientRect().bottom ?? 0) - e.clientY}
+              onShow={(n) => { main.current?.classList.add('uv-main--sized'); main.current?.style.setProperty('--uv-conv', `${n}px`); }}
+              onKeep={(n) => keepSize('conv', n)}
+              onReset={() => { main.current?.classList.remove('uv-main--sized'); main.current?.style.removeProperty('--uv-conv'); keepSize('conv', undefined); }} />
           )}
           <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} />
         </main>
@@ -117,7 +171,7 @@ export default function UniverseView() {
           </aside>
         ) : (
           <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
-            picked={pickedHere} onUnpick={() => setPicked(null)} />
+            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} />
         )}
       </div>
     </div>
