@@ -229,11 +229,19 @@ agent can say which most needs refining next and why, when asked.
   opens the place beside the answer, with a way to go there fully: a one-off
   for that answer, which goes when the author moves on.
 - **Inspiration (2026-10-19):** a gallery of the universe's pictures, viewed
-  like a picture viewer, each drifting slowly (like a moving desktop picture);
-  "Give it depth" separates a picture's subject from its background on the
-  picture service, once, and then the two drift apart. "Use as background"
-  puts the picture behind the universe page ("behind the universe page, and
-  build the gallery").
+  like a picture viewer, each drifting slowly (like a moving desktop picture).
+  "Use as background" puts the picture behind the universe page ("behind the
+  universe page, and build the gallery"). "Give it depth" asks the author's
+  own ChatGPT, through Codex as their agent, for two pictures, once: the
+  outline of what is near (the subject and whatever it stands, sits or leans
+  on), and the far scene with that taken out and painted in. The near layer
+  is the picture's own pixels inside the outline. What is near and reaches
+  the picture's edges holds still while the far scene drifts behind it; what
+  floats free drifts twice as far ("Lyra is sitting on the Railing so she
+  should be moving with the railing"; "yes, build it that way"). With another
+  agent it says it needs ChatGPT. Setting the subject apart on its own
+  (BiRefNet, then macOS) left a smudge and a subject sliding off its seat, and
+  was dropped.
 
 ## Not decided yet
 

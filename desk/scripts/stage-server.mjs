@@ -42,18 +42,6 @@ cpSync(path.join(repo, 'server'), path.join(out, 'server'), {
 step('copying the runner\'s tool module');
 cpSync(path.join(repo, 'runner'), path.join(out, 'runner'), { recursive: true });
 
-// Inspiration separates a picture's subject on this Mac (server/pictureLayers.js), with macOS's own
-// subject lifting through a small Swift helper, built here; without a Swift compiler Desk does without it.
-if (process.platform === 'darwin') {
-  step('building the subject-lifting helper');
-  mkdirSync(path.join(out, 'bin'), { recursive: true });
-  try {
-    execFileSync('swiftc', ['-O', '-o', path.join(out, 'bin', 'contesora-lift'), path.join(desk, 'native', 'lift.swift')], { stdio: 'inherit' });
-  } catch (error) {
-    console.warn(`stage-server: the subject-lifting helper was not built (${error.message}); Give it depth will use the picture service`);
-  }
-}
-
 step('installing its production dependencies');
 for (const file of ['package.json', 'package-lock.json']) cpSync(path.join(repo, file), path.join(out, file));
 execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: out, stdio: 'inherit' });

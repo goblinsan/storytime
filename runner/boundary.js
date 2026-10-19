@@ -75,6 +75,22 @@ export const CODEX_LOCKED = [
 /** Codex in its read-only sandbox, with its shell and web search: it can read and research, and write nothing. */
 export const CODEX_LOOKUP = [...CODEX_ALWAYS, '--sandbox', 'read-only'];
 
+/**
+ * Codex drawing a picture for Inspiration (server/pictureLayers.js): a read-only sandbox,
+ * its image tool and nothing else: no shell, apps, browser, plugins, hooks or web search.
+ * Code mode stays on, because the image tool runs through it (with it off, Codex reports
+ * the tool as disabled; found 2026-10-19). The picture it makes is kept where Codex keeps
+ * the pictures it draws, and the answer names it.
+ */
+export const CODEX_DRAW = [
+  ...CODEX_ALWAYS,
+  '--sandbox', 'read-only',
+  '-c', 'web_search=disabled',
+  ...['shell_tool', 'apps', 'browser_use', 'browser_use_external', 'computer_use',
+    'in_app_browser', 'plugins', 'remote_plugin', 'multi_agent', 'hooks', 'goals',
+    'skill_search', 'shell_snapshot'].flatMap((feature) => ['--disable', feature]),
+];
+
 const withModel = (flag, model) => (model ? [flag, model] : []);
 const codexTail = ({ scratch, answerFile, model }) => [...withModel('--model', model), '-C', scratch, '-o', answerFile, '-'];
 
@@ -132,6 +148,8 @@ export const TOOLS = {
       answer: (ctx) => [...CODEX_LOCKED, ...codexTail(ctx)],
       lookup: (ctx) => [...CODEX_LOOKUP, ...codexMcp(ctx.mcp), ...codexTail(ctx)],
       full: null,
+      // Not a reach the author chooses: what Inspiration uses to have a picture drawn.
+      draw: (ctx) => [...CODEX_DRAW, ...codexTail(ctx)],
     },
     install: 'https://developers.openai.com/codex/cli',
   },

@@ -15,9 +15,10 @@ import '../styles/universe-view.css';
  * Inspiration Gallery that you can view like a picture viewer - then select
  * (Use as background)"): the universe's pictures, one at a time, whole, each
  * drifting slowly. "Use as background" puts the picture behind the universe
- * page. "Give it depth" separates its subject from its background, once (on
- * this Mac in Desk, else on the picture service), and from then on the two
- * drift apart; one quick pass shows it.
+ * page. "Give it depth" asks the author's ChatGPT, through Codex, for the
+ * outline of what is near and the far scene behind it, once
+ * (server/pictureLayers.js); from then on the two layers move apart, and one
+ * quick pass shows it. With another agent it says it needs ChatGPT.
  *
  * The arrow keys step through the pictures, the strip marks the one behind the
  * universe page, and Escape goes back to the universe.
@@ -46,7 +47,7 @@ export default function InspirationGallery() {
   const thumbs = useRef<Array<HTMLAnchorElement | null>>([]);
   const stillness = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const pictures = list.data?.pictures ?? [];
-  const separatesOn = list.data?.separatesOn ?? null;
+  const depth = list.data?.depth ?? null;
   // Pictures with the same title are told apart by their place among them.
   const labels = pictures.map((p) => {
     const same = pictures.filter((o) => o.title === p.title);
@@ -88,7 +89,7 @@ export default function InspirationGallery() {
     const started = Date.now();
     setNow(started);
     setFailed(null);
-    setMaking({ id: shown.id, text: `Asking the picture service to separate ${shown.title}`, started });
+    setMaking({ id: shown.id, text: 'Asking ChatGPT to give it depth', started });
     try {
       await editorialApi.makeLayers(universeId, shown.id, {
         signal: controller.signal,
@@ -124,8 +125,6 @@ export default function InspirationGallery() {
   }
   const busyHere = making?.id === shown.id;
   const label = labels[at];
-  const depthAside = separatesOn === 'mac' ? 'Sets its subject apart from the background on this Mac, in a few seconds, once.'
-    : 'Sets its subject apart from the background on the picture service, once; it can take a minute.';
   return frame(
     <>
       <header className="uv-gallery__bar">
@@ -134,11 +133,14 @@ export default function InspirationGallery() {
         <span className="uv-gallery__count">{at + 1} of {pictures.length}</span>
         <p className="uv-hidden" role="status">{`${label}, ${at + 1} of ${pictures.length}`}</p>
         <span className="uv-gallery__acts">
-          {!shown.layered && separatesOn && !stillness && (
+          {!shown.layered && depth === 'chatgpt' && !stillness && (
             <span className="uv-gallery__depth">
               <button type="button" className="editorial-link" disabled={Boolean(making)} onClick={() => void giveDepth()}>Give it depth</button>
-              <span className="uv-gallery__aside">{depthAside}</span>
+              <span className="uv-gallery__aside">Your ChatGPT paints the far scene and outlines what is near, once. About two minutes.</span>
             </span>
+          )}
+          {!shown.layered && depth === 'needs-chatgpt' && !stillness && (
+            <span className="uv-gallery__aside">Giving a picture depth needs ChatGPT: choose Codex as your agent in Desk settings.</span>
           )}
           {shown.layered && <span className="uv-gallery__status">It has depth</span>}
           {background === shown.id ? (

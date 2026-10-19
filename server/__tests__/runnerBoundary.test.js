@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  CLAUDE_LOCKED, CLAUDE_LOOKUP, CLAUDE_LOOKUP_TOOLS, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, discover, levelsOf, lockedEnv, runTool,
+  CLAUDE_LOCKED, CLAUDE_LOOKUP, CLAUDE_LOOKUP_TOOLS, CODEX_DRAW, CODEX_LOCKED, CODEX_LOOKUP, REACH, TOOLS, check, discover, levelsOf, lockedEnv, runTool,
 } from '../../runner/boundary.js';
 
 const STAND_IN = `#!${process.execPath}
@@ -92,6 +92,20 @@ describe('what each agent offers', () => {
     expect(CLAUDE_LOOKUP.join(' ')).not.toMatch(/bypassPermissions|dangerously|Bash|Write|Edit/);
     expect(CODEX_LOOKUP[CODEX_LOOKUP.indexOf('--sandbox') + 1]).toBe('read-only');
     expect(CODEX_LOOKUP.join(' ')).not.toMatch(/dangerously|danger-full-access|workspace-write/);
+  });
+});
+
+describe('drawing, for Inspiration', () => {
+  it('gives Codex its image tool and the code mode it runs through, and nothing more than answer only gives it', async () => {
+    const pairs = (args) => args.flatMap((a, i) => (a === '--disable' ? [] : args[i - 1] === '--disable' ? [`--disable ${a}`] : [a]));
+    expect(pairs(CODEX_DRAW)).toEqual(pairs(CODEX_LOCKED).filter((a) => a !== '--disable image_generation' && a !== '--disable code_mode_host'));
+    const seen = await report('draw', 'codex', { reach: 'draw' });
+    expect(seen.argv.slice(0, CODEX_DRAW.length)).toEqual(CODEX_DRAW);
+  });
+
+  it('is not a reach the author chooses, and no other agent can be asked to draw', async () => {
+    expect(levelsOf('codex')).not.toContain('draw');
+    await expect(runTool('claude', { path: claude }, 'draw', { reach: 'draw' })).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
 

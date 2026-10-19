@@ -742,8 +742,9 @@
   .uview .uv-thread, .uview .uv-composer { padding-left: var(--editorial-space-4); padding-right: var(--editorial-space-4); }
 }
 
-/* Inspiration: a picture drifting slowly (components/Drift.tsx), two minutes to the left and back; its subject,
-   when separated, drifts twice as far as the background. Measured against the drift itself (a size container). */
+/* Inspiration: a picture drifting slowly (components/Drift.tsx), two minutes to the left and back. Given depth,
+   what is near drifts twice as far as the far scene, or holds still when it reaches the picture's edges (below).
+   Measured against the drift itself (a size container). */
 .uview .uv-drift { position: relative; overflow: hidden; container-type: size; background: var(--editorial-canvas); }
 .uview .uv-drift__frame { position: absolute; z-index: 1; animation: uv-drift-in 1.2s cubic-bezier(0.22, 1, 0.36, 1); }
 .uview .uv-drift__frame--leaving { z-index: 0; }
@@ -771,6 +772,17 @@
 .uview .uv-drift--cover .uv-drift__front { animation: uv-drift-front 120s ease-in-out infinite alternate; }
 @keyframes uv-drift-back { from { transform: translateX(1.5%) scale(1.07); } to { transform: translateX(-1.5%) scale(1.11); } }
 @keyframes uv-drift-front { from { transform: translateX(3%) scale(1.07); } to { transform: translateX(-3%) scale(1.11); } }
+/* What is near reaches the picture's edges (a railing, the deck underfoot): it holds still, the far scene drifts
+   behind it. Only with motion; without, both layers rest where the picture has them. */
+@media (prefers-reduced-motion: no-preference) {
+  .uview .uv-drift__frame--anchored .uv-drift__layer.uv-drift__front { animation: none; transform: none; }
+  .uview .uv-drift--whole .uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far-wide 120s ease-in-out infinite alternate; }
+  .uview .uv-drift--sweep .uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far-sweep 3s ease-in-out 2 alternate, uv-drift-far-wide 120s ease-in-out 6s infinite alternate; }
+  .uview .uv-drift--cover .uv-drift__frame--anchored .uv-drift__back { animation: uv-drift-far 120s ease-in-out infinite alternate; }
+}
+@keyframes uv-drift-far-wide { from { transform: translateX(5%) scale(1.12); } to { transform: translateX(-5%) scale(1.12); } }
+@keyframes uv-drift-far-sweep { from { transform: translateX(5%) scale(1.12); } to { transform: translateX(-5%) scale(1.12); } }
+@keyframes uv-drift-far { from { transform: translateX(2%) scale(1.08); } to { transform: translateX(-2%) scale(1.08); } }
 @media (prefers-reduced-motion: reduce) {
   .uview .uv-drift__frame { animation: none; }
   .uview .uv-drift__layer { animation: none; transform: scale(1.07); }

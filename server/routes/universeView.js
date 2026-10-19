@@ -7,8 +7,8 @@
  *   GET  /api/universe-view/:id/item/:kind/:itemId   one thing in view, as it is recorded
  *   POST /api/universe-view/:id/converse             talk about what is in view, pictures included
  *   GET  /api/universe-view/:id/inspiration          its pictures for Inspiration, each with whether its layers are made
- *   GET  /api/universe-view/:id/inspiration/:pictureId/:which   a picture, or its subject's mask, from this server
- *   POST /api/universe-view/:id/inspiration/:pictureId/layers   separate a picture's subject from its background
+ *   GET  /api/universe-view/:id/inspiration/:pictureId/:which   a picture, the outline of what is near in it, or its far scene
+ *   POST /api/universe-view/:id/inspiration/:pictureId/layers   give a picture depth: its outline and far scene, drawn by ChatGPT
  *
  * The operator's instance and Desk only.
  */
@@ -18,8 +18,7 @@ import db from '../db.js';
 import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, keepBytes, readKept } from '../mediaStore.js';
-import { NoSubject, leaseFor, liftHelper, liftHere, separate, withLease } from '../pictureLayers.js';
-import { findPictureSource } from '../pictureServices.js';
+import { FAR_PROMPT, NEEDS_CHATGPT, OUTLINE_PROMPT, depthOffer, draw, drawer } from '../pictureLayers.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
@@ -667,18 +666,19 @@ router.post('/:id/movement/:storyId', async (req, res) => {
 
 /**
  * Inspiration (docs/story-shaping-intent.md, "Inspiration"): the universe's
- * pictures, each drifting slowly, its subject apart from its background. A
- * picture's mask is made on the universe's ComfyUI picture service and kept
+ * pictures, each drifting slowly. A picture is given depth by the author's
+ * ChatGPT, through Codex (server/pictureLayers.js): the outline of what is
+ * near, and the far scene with that taken out and painted in. Both are kept
  * as a generated draft of its own kind (picture_layers), the latest one per
- * picture, so no table changes; the browser makes the layers.
+ * picture, so no table changes; the browser makes the near layer.
  */
 const keptName = (url) => (String(url ?? '').startsWith(`${MEDIA_ROUTE}/`) ? String(url).slice(MEDIA_ROUTE.length + 1) : null);
 
-/** The mask kept for each picture of a universe, the latest per picture. */
+/** The depth kept for each picture of a universe, the latest per picture: { outline, far } as kept files. */
 async function layersOf(universeId) {
   const rows = await db.all(`SELECT payload FROM generated_drafts
     WHERE project_id = ? AND artifact_type = 'picture_layers' AND status = 'accepted' ORDER BY created_at`, universeId);
-  return new Map(rows.map((r) => parseJson(r.payload, {})).filter((p) => p?.pictureId && p.mask).map((p) => [p.pictureId, p]));
+  return new Map(rows.map((r) => parseJson(r.payload, {})).filter((p) => p?.pictureId && p.outline && p.far).map((p) => [p.pictureId, p]));
 }
 
 /** One picture of a universe (not a comic's panel), as it is recorded. */
@@ -696,34 +696,34 @@ router.get('/:id/inspiration', async (req, res) => {
     if (!keptName(r.url)) continue;
     pictures.push({ id: r.id, title: await pictureName(r), kind: r.kind, url: r.url, width: r.width, height: r.height, layered: layers.has(r.id) });
   }
-  // Where depth would be made, so the gallery can say what Give it depth does, or not offer it.
-  const service = liftHelper() ? null : await findPictureSource(db, universe.id, null);
-  const separatesOn = liftHelper() ? 'mac' : service?.kind === 'comfyui' && service.endpoint ? 'service' : null;
-  return res.json({ pictures, separatesOn });
+  // Whether Give it depth can be offered here, or should say it needs ChatGPT.
+  return res.json({ pictures, depth: await depthOffer() });
 });
+
+const FILES = new Set(['picture', 'outline', 'far']);
 
 router.get('/:id/inspiration/:pictureId/:which', async (req, res) => {
   const { which } = req.params;
-  if (which !== 'picture' && which !== 'mask') return res.status(404).json({ error: 'There is no such file.' });
+  if (!FILES.has(which)) return res.status(404).json({ error: 'There is no such file.' });
   const picture = await inspirationPicture(req.params.id, req.params.pictureId);
   if (!picture) return res.status(404).json({ error: 'There is no such picture in this universe.' });
-  const url = which === 'picture' ? picture.url : (await layersOf(req.params.id)).get(picture.id)?.mask;
+  const url = which === 'picture' ? picture.url : (await layersOf(req.params.id)).get(picture.id)?.[which];
   const kept = url ? await readKept(keptName(url) ?? '') : null;
-  if (!kept) return res.status(404).json({ error: which === 'mask' ? 'Its layers have not been made.' : 'That picture is not kept here.' });
+  if (!kept) return res.status(404).json({ error: which === 'picture' ? 'That picture is not kept here.' : 'It has not been given depth.' });
   return res.type(kept.contentType ?? 'image/png').set('Cache-Control', 'private, max-age=86400').send(kept.bytes);
 });
+
+/** The pictures being given depth now, so a second ask for one is not a second pair of drawings. */
+const giving = new Set();
 
 router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
   const picture = universe ? await inspirationPicture(universe.id, req.params.pictureId) : null;
   if (!picture) return res.status(404).json({ error: 'There is no such picture in this universe.' });
-  // On a Mac with Desk's helper, the subject is found on the Mac; otherwise on the universe's picture service.
-  const helper = liftHelper();
-  const found = await findPictureSource(db, universe.id, null);
-  const source = found && found.kind === 'comfyui' && found.endpoint ? found : null;
-  if (!helper && !source) {
-    return res.status(409).json({ error: 'Giving a picture depth needs a ComfyUI picture service: choose one in Desk settings, or give this universe an image source.' });
-  }
+  const who = await drawer();
+  if (!who) return res.status(409).json({ error: NEEDS_CHATGPT });
+  if (giving.has(picture.id)) return res.status(409).json({ error: 'This picture is already being given depth.' });
+  giving.add(picture.id);
 
   const streaming = /text\/event-stream/.test(req.get('accept') ?? '');
   const say = (event) => { if (streaming && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
@@ -741,34 +741,20 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
     if (!kept) throw new Error('That picture is not kept here.');
     const started = Date.now();
     beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
-    const words = {
-      leasing: 'Waiting for the GPU', uploading: `Sending ${title} to the picture service`,
-      separating: 'Finding its subject and setting it apart from the background', collecting: 'Collecting the cut-out',
-    };
-    const onStage = (stage) => say({ stage: 'asking', text: words[stage] ?? stage });
-    const onTheService = () => withLease(leaseFor(source), () => separate({
-      endpoint: source.endpoint, bytes: kept.bytes, contentType: kept.contentType, signal: stopped.signal, onStage,
-    }), { signal: stopped.signal, onStage });
-    let mask;
-    let model = 'BiRefNet';
-    if (helper) {
-      say({ stage: 'asking', text: 'Finding its subject on this Mac' });
-      try {
-        mask = await liftHere(helper, { bytes: kept.bytes, contentType: kept.contentType, signal: stopped.signal });
-        model = 'macOS subject lifting';
-      } catch (error) {
-        // No subject is the answer; anything else, the picture service can try, when there is one.
-        if (error instanceof NoSubject || !source || stopped.signal.aborted) throw error;
-        console.warn(`inspiration layers: this Mac could not separate it (${error.message}); trying the picture service`);
-      }
-    }
-    if (!mask) mask = await onTheService();
-    const stored = await keepBytes(mask, 'image/png');
-    if (!stored.stored) throw new Error(`The cut-out could not be kept: ${stored.detail}`);
+    const shown = { bytes: kept.bytes, mediaType: kept.contentType ?? 'image/png' };
+    say({ stage: 'asking', text: 'Asking ChatGPT for the outline of what is near' });
+    const outline = await draw(who, OUTLINE_PROMPT, [shown], { signal: stopped.signal });
+    say({ stage: 'asking', text: 'Asking ChatGPT to paint the far scene' });
+    const far = await draw(who, FAR_PROMPT, [shown, { bytes: outline.bytes, mediaType: outline.contentType }], { signal: stopped.signal });
+    const keptOutline = await keepBytes(outline.bytes, outline.contentType);
+    const keptFar = await keepBytes(far.bytes, far.contentType);
+    const lost = [keptOutline, keptFar].find((k) => !k.stored);
+    if (lost) throw new Error(`What ChatGPT drew could not be kept: ${lost.detail}`);
     const madeAt = new Date().toISOString();
+    const by = `ChatGPT through Codex${who.model ? ` (${who.model})` : ''}`;
     await db.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint)
       VALUES (?, ?, 'picture_layers', ?::jsonb, 'accepted', ?)`,
-    randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, mask: stored.url, model, madeAt }), `picture_layers:${picture.id}:${madeAt}`);
+    randomUUID(), universe.id, JSON.stringify({ pictureId: picture.id, outline: keptOutline.url, far: keptFar.url, by, madeAt }), `picture_layers:${picture.id}:${madeAt}`);
     const body = { pictureId: picture.id, layered: true, madeAt };
     if (!streaming) return res.json(body);
     say({ stage: 'answer', answer: body });
@@ -776,11 +762,12 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   } catch (error) {
     if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
     console.warn(`inspiration layers: ${error.message}`);
-    if (!streaming) return res.status(error instanceof NoSubject ? 422 : 502).json({ error: error.message });
+    if (!streaming) return res.status(502).json({ error: error.message });
     say({ stage: 'error', error: error.message });
     return res.end();
   } finally {
     clearInterval(beat);
+    giving.delete(picture.id);
   }
 });
 
