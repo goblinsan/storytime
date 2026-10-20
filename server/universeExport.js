@@ -1,5 +1,6 @@
 import db from './db.js';
 import { readKept } from './mediaStore.js';
+import { CHILDREN, LEFT_OUT } from './universeTables.js';
 import { zip } from './zip.js';
 
 /**
@@ -16,18 +17,6 @@ import { zip } from './zip.js';
 
 export const EXPORT_FORMAT = 'contesora.universe';
 export const EXPORT_VERSION = 1;
-
-const LEFT_OUT = new Set(['image_sources', 'universe_members']);
-
-/** Tables that belong to a universe through a parent rather than a column of their own. */
-const CHILDREN = {
-  arc_acts: 'SELECT x.* FROM arc_acts x JOIN story_arcs a ON a.id = x.arc_id WHERE a.project_id = ?',
-  bestiary_ranges: 'SELECT r.* FROM bestiary_ranges r JOIN bestiary b ON b.id = r.bestiary_id WHERE b.project_id = ?',
-  work_characters: 'SELECT c.* FROM work_characters c JOIN derivative_works w ON w.id = c.work_id WHERE w.project_id = ?',
-  work_drafts: 'SELECT d.* FROM work_drafts d JOIN derivative_works w ON w.id = d.work_id WHERE w.project_id = ?',
-  work_pages: 'SELECT p.* FROM work_pages p JOIN derivative_works w ON w.id = p.work_id WHERE w.project_id = ?',
-  work_panels: 'SELECT n.* FROM work_panels n JOIN work_pages p ON p.id = n.page_id JOIN derivative_works w ON w.id = p.work_id WHERE w.project_id = ?',
-};
 
 const KEPT = /^\/media-files\/([0-9a-f]{16}\.(?:png|jpe?g|webp|gif))$/;
 

@@ -61,11 +61,16 @@ const when = (iso) => {
 
 function status(s) {
   const st = s.storage;
+  if (st.awayBusy) return ['busy', st.awayBusy === 'taking' ? 'Taking a copy of every universe…' : 'Bringing the copy back…'];
   if (!st.chosen && !st.running) return ['idle', 'Choose where your universe lives, below.'];
   if (st.ask) return ['busy', 'Your Postgres is waiting for your word, below.'];
   if (s.error && !st.running) return ['bad', s.error];
   if (!st.running) return ['busy', 'Starting Contesora…'];
   if (s.current) return ['busy', `Answering ${s.current.label}${s.current.universe ? ` in ${s.current.universe}` : ''}.`];
+  if (st.away) {
+    const n = st.away.held.length;
+    return ['good', `Contesora is running on a copy on this Mac.${n ? ` ${n === 1 ? 'A universe waits' : `${n} universes wait`} for you, below.` : ''}`];
+  }
   return ['good', st.database === 'postgres' ? 'Contesora is running on your Postgres.' : 'Contesora is running on this Mac.'];
 }
 
@@ -115,9 +120,13 @@ function renderStorage(s) {
   $('postgres-detail').hidden = choice('database') !== 'postgres';
   $('s3-detail').hidden = choice('pictures') !== 's3';
   $('pictures-folder').textContent = st.folders.pictures;
-  $('summary-database').textContent = st.database === 'postgres' && st.postgres
-    ? `In your Postgres: ${st.postgres.user}@${st.postgres.host}/${st.postgres.database}`
-    : `On this Mac, in ${st.folders.database}`;
+  const postgres = st.postgres ? `${st.postgres.user}@${st.postgres.host}/${st.postgres.database}` : 'your Postgres';
+  $('summary-database').textContent = st.away ? `A copy on this Mac, of your Postgres: ${postgres}`
+    : st.database === 'postgres' && st.postgres ? `In your Postgres: ${postgres}`
+      : `On this Mac, in ${st.folders.database}`;
+  // Where it lives is not changed while a copy is away from it.
+  $('change-storage').hidden = Boolean(st.away || st.awayBusy);
+  renderAway(st);
   $('summary-pictures').textContent = st.pictures === 's3' && st.s3
     ? `In object storage: ${st.s3.bucket} at ${st.s3.endpoint}`
     : `On this Mac, in ${st.folders.pictures}`;
@@ -131,6 +140,85 @@ function renderStorage(s) {
     $('ask-yes').textContent = st.ask.state === 'empty' ? 'Set it up' : 'Update it';
   }
   for (const id of ['save-storage', 'test-postgres', 'test-s3', 'ask-yes']) $(id).disabled = busy;
+}
+
+// ── Away: a copy of every universe, to work on where the Postgres cannot be reached ──
+
+const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What a universe waiting for the author is waiting about. */
+function heldNote(u) {
+  if (u.held === 'deleted here') return 'You deleted it here. It is still at home.';
+  if (u.held === 'deleted at home') return 'It was deleted at home, and you changed it here.';
+  if (u.held === 'failed') return `It could not be written home: ${u.error}`;
+  const things = u.conflicts.map((c) => `${c.name ?? `A ${c.kind}`} (${c.kind}): ${c.how === 'changed in both places' && c.fields.length ? `${c.fields.join(', ')} changed in both places` : c.how}.`);
+  return [
+    ...things,
+    u.more ? `And ${count(u.more, 'more thing')}.` : '',
+    u.waiting ? `${count(u.waiting, 'other change')} here ${u.waiting === 1 ? 'waits' : 'wait'} with it.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** The two ways to settle a universe waiting for the author: their copy, or the one at home. */
+function heldChoices(u) {
+  const t = u.title;
+  if (u.held === 'deleted here') {
+    return [['Delete it at home too', `Delete ${t} at home too? Desk keeps what it deletes in a file.`], ['Keep it', `Keep ${t}? It comes back into your copy as it is at home.`]];
+  }
+  if (u.held === 'deleted at home') {
+    return [['Put it back at home', `Put ${t} back at home, as it is in your copy?`], ['Delete it here too', `Delete ${t} from your copy too? Desk keeps what it deletes in a file.`]];
+  }
+  return [
+    ['Use mine', `Use your copy of ${t}? The one at home becomes your copy, and what changed there while you were away is replaced. Desk keeps what it replaces in a file.`],
+    ['Use the one at home', `Use the one at home for ${t}? Your copy becomes the one at home, and what you changed in it here is replaced. Desk keeps what it replaces in a file.`],
+  ];
+}
+
+function heldRow(u, off) {
+  const [[mineLabel, mineAsk], [homeLabel, homeAsk]] = heldChoices(u);
+  const choose = (choices, question) => () => { if (window.confirm(question)) act(() => window.desk.bringBack(choices)); };
+  return el('li', { class: 'row' },
+    el('span', { class: 'row-name serif' }, u.title),
+    el('span', { class: 'row-actions' },
+      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: `held:${u.id}:mine` }, onclick: choose({ mine: [u.id] }, mineAsk) }, mineLabel),
+      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: `held:${u.id}:home` }, onclick: choose({ homes: [u.id] }, homeAsk) }, homeLabel)),
+    el('p', { class: 'row-note' }, heldNote(u)));
+}
+
+function renderAway(st) {
+  const box = $('away');
+  box.hidden = !(st.away || (st.database === 'postgres' && st.chosen && (st.running || st.awayBusy)));
+  if (box.hidden) return;
+  const off = busy || Boolean(st.awayBusy);
+  const said = st.awaySaid ? el('span', { class: 'check-result', role: 'status', dataset: { tone: st.awaySaid.tone } }, st.awaySaid.text) : null;
+  if (!st.away) {
+    box.replaceChildren(
+      el('h3', { class: 'away-title' }, 'Going away?'),
+      el('p', { class: 'hint' }, 'Take a copy of every universe to work on here, where your Postgres cannot be reached. When you are back, bring it back: what you changed goes home, and what changed at home meanwhile is kept.'),
+      el('p', { class: 'actions' },
+        el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:take' }, onclick: () => act(() => window.desk.takeAway()) },
+          st.awayBusy === 'taking' ? 'Taking a copy…' : 'Take a copy with me'),
+        said));
+    return;
+  }
+  const held = st.away.held;
+  box.replaceChildren(
+    el('h3', { class: 'away-title' }, 'Working on a copy'),
+    el('p', { class: 'hint' }, `A copy of ${count(st.away.universes, 'universe')}, taken ${day(st.away.takenAt)}. What you change stays on this Mac until you bring it back. When your Postgres can be reached, bring it back: your changes go home, and anything changed both here and at home waits for you to choose.`),
+    el('p', { class: 'actions' },
+      // A Postgres behind this version is updated first, with the author's word; bringing back alone would stop again.
+      st.awaySaid?.state === 'behind'
+        ? el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:bring' }, onclick: () => act(() => window.desk.updateThenBring()) },
+          st.awayBusy === 'bringing' ? 'Bringing it back…' : 'Update it, and bring it back')
+        : el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:bring' }, onclick: () => act(() => window.desk.bringBack({})) },
+          st.awayBusy === 'bringing' ? 'Bringing it back…' : held.length ? 'Bring it back again' : 'Bring it back'),
+      said),
+    ...(held.length ? [
+      el('ul', { class: 'rows held' }, ...held.map((u) => heldRow(u, off))),
+      el('p', { class: 'hint' }, 'Whatever a choice replaces, Desk keeps in a file. ',
+        st.keptExists ? el('button', { type: 'button', class: 'link', dataset: { focusKey: 'away:kept' }, onclick: () => act(() => window.desk.showKept()) }, 'Show the file') : null),
+    ] : []));
 }
 
 // ── Your agent: which one, and how much it may do ──

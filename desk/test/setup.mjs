@@ -9,6 +9,7 @@
  * - My Postgres (the test database): tested, saved, and Desk reads and writes
  *   the same data the server does.
  * - My Postgres, empty: Desk asks, and sets it up only when told to.
+ * - Away from my Postgres: a copy is taken, worked on, and brought back.
  * - Pictures in object storage (a stand-in): tested by writing a file.
  * - A wrong connection string, and refused object storage keys: said plainly,
  *   nothing saved.
@@ -64,6 +65,7 @@ const s3Settings = (secretKey = 'DESK-KEY') => ({
 const admin = new pg.Client({ connectionString: postgres });
 await admin.connect();
 const schema = `desk_setup_${process.pid}`;
+const awaySchema = `desk_away_${process.pid}`;
 const title = (what) => `Desk setup ${what} ${process.pid}`;
 try {
   console.log('On this Mac');
@@ -89,6 +91,17 @@ try {
   const d = await run({ CONTESORA_DESK_SMOKE_HOME: path.join(homes, 'empty'), CONTESORA_DESK_SMOKE_SETUP: 'postgres', CONTESORA_DESK_SMOKE_SETUP_URL: empty.toString(), CONTESORA_DESK_SMOKE_TITLE: title('empty') });
   expect(d.report.tested?.state === 'empty' && d.report.saved?.ask?.state === 'empty' && d.report.saved?.started === false, 'an empty Postgres is not touched until the author says so');
   expect(d.code === 0 && d.report.updated?.started && d.report.found, `told to, Desk sets it up and starts on it (${d.report.failures})`);
+
+  console.log('Away from my Postgres');
+  await admin.query(`CREATE SCHEMA ${awaySchema}`);
+  const awayHome = new URL(postgres);
+  awayHome.searchParams.set('options', `-c search_path=${awaySchema}`);
+  const k = await run({ CONTESORA_DESK_SMOKE_HOME: path.join(homes, 'away'), CONTESORA_DESK_SMOKE_SETUP: 'away', CONTESORA_DESK_SMOKE_SETUP_URL: awayHome.toString(), CONTESORA_DESK_SMOKE_TITLE: title('away') });
+  expect(k.report.taken?.ok && k.report.whileAway?.database === 'folder' && k.report.whileAway?.found && k.report.whileAway?.storage?.away?.universes === 1,
+    `taking a copy puts Contesora on it, with the universe in it (${k.report.failures}; ${JSON.stringify(k.report.taken)})`);
+  expect(k.report.brought?.ok && k.report.env?.database === 'postgres' && !k.report.storage?.away, `bringing it back puts Contesora on the Postgres again (${JSON.stringify(k.report.broughtSaid)})`);
+  const madeAway = await admin.query(`SELECT c.name FROM ${awaySchema}.characters c JOIN ${awaySchema}.stories s ON s.id = c.project_id WHERE s.title = $1`, [title('away')]);
+  expect(madeAway.rows.some((r) => r.name === 'Made on vacation'), 'what was made on the copy is in the Postgres');
 
   console.log('Pictures in object storage');
   const e = await run({ CONTESORA_DESK_SMOKE_HOME: path.join(homes, 's3'), CONTESORA_DESK_SMOKE_SETUP: 'local', CONTESORA_DESK_SMOKE_TITLE: title('s3'), ...s3Settings() });
@@ -125,6 +138,7 @@ let p = ''; process.stdin.on('data', (c) => { p += c; }).on('end', () => {
 } finally {
   await admin.query('DELETE FROM stories WHERE title = $1', [title('postgres')]).catch(() => {});
   await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => {});
+  await admin.query(`DROP SCHEMA IF EXISTS ${awaySchema} CASCADE`).catch(() => {});
   await admin.end();
   s3.close();
   rmSync(homes, { recursive: true, force: true });

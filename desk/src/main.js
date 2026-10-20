@@ -1,6 +1,8 @@
 import {
   BrowserWindow, Menu, Notification, Tray, WebContentsView, app, ipcMain, nativeImage, session, shell,
 } from 'electron';
+import { existsSync } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -297,6 +299,10 @@ async function view() {
         folders,
         running: Boolean(local),
         ask: databaseAsk,
+        away: s.away ? { takenAt: s.away.takenAt, universes: s.away.universes.length, held: s.away.held ?? [] } : null,
+        awayBusy,
+        awaySaid,
+        keptExists: existsSync(awayPaths().kept),
       };
     })(),
   };
@@ -309,10 +315,12 @@ async function push() {
 
 function statusLine() {
   const s = store.get();
+  if (awayBusy) return awayBusy === 'taking' ? 'Taking a copy of every universe…' : 'Bringing the copy back…';
   if (!s.storage && !local) return 'Choose where your universe lives';
   if (databaseAsk) return 'Your Postgres is waiting for your word';
   if (localError) return 'Contesora could not start: see Desk settings';
   if (!local) return 'Starting Contesora…';
+  if (s.away) return s.away.held?.length ? 'On a copy: a universe waits for you' : 'Working on a copy on this Mac';
   if (pairing) return 'Waiting for you to approve the code';
   if (!s.token) return live.connection === 'revoked' ? 'Disconnected on the site' : 'Not connected';
   if (s.paused) return 'Paused: your agent is not answering';
@@ -391,8 +399,9 @@ function serverSettings() {
   const folders = localStorage(app.getPath('userData'));
   const smokeUrl = SMOKE ? process.env.CONTESORA_DESK_DATABASE_URL : null;
   const database = smokeUrl ? { databaseUrl: smokeUrl }
-    : storage?.database === 'postgres' ? { databaseUrl: store.readSecret('postgres-url') }
-      : { databaseDir: folders.database };
+    : store.get().away ? { databaseDir: awayPaths().copy }
+      : storage?.database === 'postgres' ? { databaseUrl: store.readSecret('postgres-url') }
+        : { databaseDir: folders.database };
   const pictures = storage?.pictures === 's3'
     ? { picturesDir: null, extraEnv: s3Env(storage.s3, store.readSecret('s3-secret')) }
     : { picturesDir: folders.pictures, extraEnv: {} };
@@ -464,6 +473,11 @@ async function startLocal() {
     return null;
   }
   const settings = serverSettings();
+  if (store.get().away && !existsSync(path.join(awayPaths().copy, 'PG_VERSION'))) {
+    localError = 'The copy Desk took is no longer in its folder, so Contesora was not started on an empty one.';
+    refreshTray();
+    return null;
+  }
   // The author's own Postgres is looked at first, and changed only with their word.
   if (settings.databaseUrl) {
     const { result } = await databaseCommand('status', settings.databaseUrl);
@@ -633,6 +647,126 @@ async function updateDatabase() {
   if (result.state !== 'current') throw new Error(result.error ?? `The update did not finish (${result.state}).`);
   await restartLocal();
   return { started: Boolean(local) };
+}
+
+// ── Away: every universe copied onto this Mac, to work on where the Postgres cannot be reached ──
+//
+// "I'm about to head to vacation, and may like to continue working on this. how can we setup a local storage option
+// that can resync with my postgres when I'm back" (2026-10-20). server/awayCopy.js copies and brings back;
+// store.away is { takenAt, universes: [{ id, title }], held: [...] } while Contesora runs on the copy. Pictures stay
+// where they are.
+
+const awayDir = () => path.join(app.getPath('userData'), 'away');
+const awayPaths = () => ({
+  copy: path.join(awayDir(), 'copy'),
+  base: path.join(awayDir(), 'base.json'),
+  // Every row a choice writes over, in either place, a line each; never removed by Desk.
+  kept: path.join(awayDir(), 'written-over.jsonl'),
+});
+// 'taking' | 'bringing' while that runs; what the last one said, for Desk settings.
+let awayBusy = null;
+let awaySaid = null;
+
+const awayCommand = (args) => runServerCommand({
+  root: serverRoot(),
+  script: 'server/away.js',
+  args,
+  timeoutMs: 20 * 60_000,
+  env: {
+    CONTESORA_AWAY_HOME_URL: store.readSecret('postgres-url') ?? '',
+    CONTESORA_AWAY_DIR: awayPaths().copy,
+    CONTESORA_AWAY_BASE: awayPaths().base,
+    CONTESORA_AWAY_KEPT: awayPaths().kept,
+  },
+});
+
+/** What taking or bringing back said when it did not finish, for the author. */
+function awayWords(result) {
+  if (result.state === 'unreachable') return 'Your Postgres cannot be reached from here. Keep working on the copy, and bring it back when it can be.';
+  if (result.state === 'behind') return `${result.error} Anything else that uses it, another Desk or a Contesora server, should be on this version before you update it.`;
+  if (['ahead', 'empty', 'occupied', 'unfaithful', 'format'].includes(result.state)) return result.error;
+  return `It did not finish: ${result.error ?? 'Desk could not tell why'}.`;
+}
+
+/** Stops Contesora on this Mac while `work` copies or brings back, then starts it again on whatever is chosen after. */
+async function whileStopped(busy, work) {
+  if (awayBusy) throw new Error('Desk is already doing that.');
+  awayBusy = busy;
+  awaySaid = null;
+  local?.stop();
+  local = null;
+  appLoadedFor = null;
+  await push();
+  try {
+    return await work();
+  } finally {
+    awayBusy = null;
+    await restartLocal();
+  }
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Copies every universe from the author's Postgres onto this Mac, and runs Contesora on the copy. */
+async function takeAway() {
+  const s = store.get();
+  if (s.away) throw new Error('A copy is already on this Mac. Bring it back first.');
+  if (s.storage?.database !== 'postgres' || !store.readSecret('postgres-url')) throw new Error('A copy is taken from your Postgres, and Contesora is not on one.');
+  return whileStopped('taking', async () => {
+    const { copy, base } = awayPaths();
+    await mkdir(awayDir(), { recursive: true });
+    // The copy before this one was brought back (store.away was clear); it is kept one more time, aside.
+    await rm(path.join(awayDir(), 'previous-copy'), { recursive: true, force: true });
+    if (existsSync(copy)) await rename(copy, path.join(awayDir(), 'previous-copy'));
+    await rm(base, { force: true });
+    const { result } = await awayCommand(['take']);
+    if (!result.ok) {
+      await rm(copy, { recursive: true, force: true });
+      awaySaid = { tone: 'bad', text: awayWords(result) };
+      return { ok: false, error: awaySaid.text };
+    }
+    await store.update({ away: { takenAt: result.takenAt, universes: result.universes.map(({ id, title }) => ({ id, title })), held: [] } });
+    awaySaid = { tone: 'good', text: `Copied ${plural(result.universes.length, 'universe')}. Contesora is running on the copy.` };
+    return { ok: true };
+  });
+}
+
+/**
+ * Brings the copy back. `mine` and `homes` are universes the author has settled: the one at home becomes the copy,
+ * or the copy becomes the one at home. With nothing left waiting, Contesora is on the Postgres again.
+ */
+async function bringAway({ mine = [], homes = [] } = {}) {
+  const s = store.get();
+  if (!s.away) throw new Error('There is no copy to bring back.');
+  if (!store.readSecret('postgres-url')) throw new Error('Desk no longer has your Postgres connection string. Choose it again under Change.');
+  return whileStopped('bringing', async () => {
+    const { result } = await awayCommand(['bring', ...mine.flatMap((id) => ['--mine', id]), ...homes.flatMap((id) => ['--home', id])]);
+    if (!result.ok) {
+      awaySaid = { tone: 'bad', text: awayWords(result), state: result.state };
+      return { ok: false, error: awaySaid.text };
+    }
+    const waiting = result.universes.filter((u) => u.state === 'held' || u.state === 'failed').map((u) => ({
+      id: u.id, title: u.title, held: u.held ?? 'failed', conflicts: u.conflicts ?? [], more: u.more ?? 0, waiting: u.waiting ?? 0, error: u.error ?? null,
+    }));
+    const brought = result.universes.filter((u) => u.state === 'brought').length;
+    if (waiting.length) {
+      await store.update({ away: { ...s.away, held: waiting } });
+      awaySaid = { tone: 'warn', text: `${brought ? `Brought back ${plural(brought, 'universe')} with changes. ` : ''}${plural(waiting.length, 'universe')} ${waiting.length === 1 ? 'waits' : 'wait'} for you, below.` };
+    } else {
+      await store.update({ away: null });
+      awaySaid = { tone: 'good', text: brought ? `Brought back: ${plural(brought, 'universe')} had changes. Contesora is on your Postgres again.` : 'Brought back; nothing had changed. Contesora is on your Postgres again.' };
+    }
+    return { ok: true };
+  });
+}
+
+/** The author said yes: update their Postgres, then bring the copy back. */
+async function updateThenBring() {
+  const url = store.readSecret('postgres-url');
+  if (!url) throw new Error('No Postgres is chosen.');
+  const { result } = await databaseCommand('migrate', url);
+  if (result.state !== 'current') throw new Error(result.error ?? `The update did not finish (${result.state}).`);
+  return bringAway();
 }
 
 const ownPage = (url) => {
@@ -854,6 +988,13 @@ function registerIpc() {
   handle('desk:test-pictures', (s3) => testPictures(s3 ?? {}, String(s3?.secret ?? '') || (store.get().storage?.pictures === 's3' ? store.readSecret('s3-secret') : '')));
   handle('desk:save-storage', (choice) => saveStorage(choice ?? {}));
   handle('desk:update-database', () => updateDatabase());
+  handle('desk:take-away', () => takeAway());
+  handle('desk:bring-back', (choices) => bringAway({
+    mine: Array.isArray(choices?.mine) ? choices.mine.map(String) : [],
+    homes: Array.isArray(choices?.homes) ? choices.homes.map(String) : [],
+  }));
+  handle('desk:update-then-bring', () => updateThenBring());
+  handle('desk:show-kept', () => { if (existsSync(awayPaths().kept)) shell.showItemInFolder(awayPaths().kept); });
   handle('desk:open-app', () => { showApp(); });
 }
 
@@ -918,8 +1059,10 @@ async function smokeEndToEnd() {
  * step 2.2). `local` and `postgres` start from nothing and save that choice
  * (with CONTESORA_DESK_SMOKE_SETUP_URL for the Postgres, and the
  * CONTESORA_DESK_SMOKE_S3_* settings for pictures in object storage); `keep`
- * starts on whatever an earlier run chose in the same CONTESORA_DESK_SMOKE_HOME.
- * Makes or finds CONTESORA_DESK_SMOKE_TITLE, prints what happened, quits.
+ * starts on whatever an earlier run chose in the same CONTESORA_DESK_SMOKE_HOME;
+ * `away` starts on the Postgres, takes a copy, makes a character on it, and
+ * brings it back. Makes or finds CONTESORA_DESK_SMOKE_TITLE, prints what
+ * happened, quits.
  */
 async function smokeSetup(mode) {
   const report = { mode };
@@ -935,9 +1078,9 @@ async function smokeSetup(mode) {
         bucket: process.env.CONTESORA_DESK_SMOKE_S3_BUCKET, accessKeyId: process.env.CONTESORA_DESK_SMOKE_S3_KEY,
         secret: process.env.CONTESORA_DESK_SMOKE_S3_SECRET,
       } : null;
-      if (mode === 'postgres') report.tested = await testDatabase(process.env.CONTESORA_DESK_SMOKE_SETUP_URL ?? '');
+      if (mode === 'postgres' || mode === 'away') report.tested = await testDatabase(process.env.CONTESORA_DESK_SMOKE_SETUP_URL ?? '');
       report.saved = await saveStorage({
-        database: mode, url: process.env.CONTESORA_DESK_SMOKE_SETUP_URL, pictures: s3 ? 's3' : 'folder', s3,
+        database: mode === 'away' ? 'postgres' : mode, url: process.env.CONTESORA_DESK_SMOKE_SETUP_URL, pictures: s3 ? 's3' : 'folder', s3,
       });
       if (report.saved.ask) report.updated = await updateDatabase();
     }
@@ -952,6 +1095,14 @@ async function smokeSetup(mode) {
         stories = await (await api('/api/stories')).json();
       }
       report.found = stories.some((u) => u.title === title);
+      if (mode === 'away') {
+        report.taken = await takeAway();
+        const onCopy = (await (await api('/api/stories')).json()).find((u) => u.title === title);
+        if (onCopy) await api('/api/characters', { method: 'POST', body: JSON.stringify({ projectId: onCopy.id, name: 'Made on vacation' }) });
+        report.whileAway = { database: serverSettings().databaseUrl ? 'postgres' : 'folder', found: Boolean(onCopy), status: statusLine(), storage: (await view()).storage };
+        report.brought = await bringAway();
+        report.broughtSaid = awaySaid;
+      }
       // CONTESORA_DESK_SMOKE_AGENT_SETUP=name:reach sets up an agent (found through
       // CONTESORA_DESK_TOOL_PATHS in smoke runs) and has it answer a request and a question.
       if (process.env.CONTESORA_DESK_SMOKE_AGENT_SETUP) {

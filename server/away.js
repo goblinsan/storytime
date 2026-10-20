@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+/**
+ * Taking a copy of every universe to work on away from the author's Postgres,
+ * and bringing it back (server/awayCopy.js), as Contesora Desk asks:
+ *
+ *   node server/away.js take
+ *   node server/away.js bring [--mine <universe id>]... [--home <universe id>]...
+ *
+ * Reads CONTESORA_AWAY_HOME_URL (the author's Postgres), CONTESORA_AWAY_DIR
+ * (the folder the copy is kept in), CONTESORA_AWAY_BASE (the file of what the
+ * copy was when taken) and CONTESORA_AWAY_KEPT (where every row a choice
+ * writes over is kept first), and prints one line of JSON. Exit codes: 0 done
+ * (a universe may still be waiting for the author's word), 1 failed, 2 the
+ * Postgres was set up by a newer Contesora, 3 it could not be reached or
+ * signed in to, 4 it needs updating first, 5 there is already a copy or the
+ * copy did not read back the same, 64 usage. It never prints the connection
+ * string.
+ */
+import { AwayError, bringBack, takeCopy } from './awayCopy.js';
+
+const [command, ...rest] = process.argv.slice(2);
+const print = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const usage = () => {
+  process.stderr.write('usage: node server/away.js take | bring [--mine <id>]... [--home <id>]...\n');
+  process.exit(64);
+};
+
+if (!['take', 'bring'].includes(command)) usage();
+const mine = [];
+const homes = [];
+for (let i = 0; i < rest.length; i += 2) {
+  const [flag, id] = [rest[i], rest[i + 1]];
+  if (!id || !['--mine', '--home'].includes(flag)) usage();
+  (flag === '--mine' ? mine : homes).push(id);
+}
+const home = process.env.CONTESORA_AWAY_HOME_URL;
+const dir = process.env.CONTESORA_AWAY_DIR;
+const baseFile = process.env.CONTESORA_AWAY_BASE;
+if (!home || !dir || !baseFile) {
+  print({ ok: false, state: 'failed', error: 'Desk did not say where the copy is, or where your Postgres is.' });
+  process.exit(1);
+}
+const here = `pglite:${dir}`;
+
+const EXIT = { ahead: 2, behind: 4, empty: 4, occupied: 5, unfaithful: 5 };
+try {
+  const result = command === 'take'
+    ? await takeCopy({ home, here, baseFile })
+    : await bringBack({ here, home, baseFile, keptFile: process.env.CONTESORA_AWAY_KEPT || null, mine, homes });
+  print({ ok: true, ...result });
+} catch (error) {
+  if (error instanceof AwayError) {
+    print({ ok: false, state: error.reason, error: error.message, ...(error.pending ? { pending: error.pending } : {}) });
+    process.exitCode = EXIT[error.reason] ?? 1;
+  } else {
+    // Could not connect or sign in, as opposed to connected and then failed (as server/database.js tells them apart).
+    const unreachable = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|28P01|28000|3D000|57P03)$/.test(String(error.code))
+      || /certificate|SSL|self.signed/i.test(error.message);
+    print({ ok: false, state: unreachable ? 'unreachable' : 'failed', error: error.message, code: error.code ?? null });
+    process.exitCode = unreachable ? 3 : 1;
+  }
+}

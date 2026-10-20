@@ -311,6 +311,15 @@ code { font: 0.84em var(--mono); color: var(--ink); }
 .ask-text { margin: 0 0 6px; color: var(--ink); font-weight: 600; }
 .ask .hint { margin: 0 0 10px; }
 
+/* Away: a copy of every universe, on this Mac */
+.away { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.away-title { margin: 0 0 4px; font: 600 0.98rem/1.3 var(--serif); color: var(--ink); }
+.away .hint { margin: 0 0 12px; }
+#storage-summary .away .actions { margin-top: 0; }
+.away .held { margin: 14px 0 6px; }
+.away .held + .hint { margin: 0; }
+.check-result[data-tone="warn"] { color: var(--warn); }
+
 /* Your agent */
 .row-actions { display: flex; align-items: center; gap: 12px; }
 .detail.reach { grid-column: 1 / -1; margin: 10px 0 4px; }

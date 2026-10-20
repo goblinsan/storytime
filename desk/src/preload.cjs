@@ -27,6 +27,10 @@ contextBridge.exposeInMainWorld('desk', {
   testPictures: (s3) => ask('desk:test-pictures', s3),
   saveStorage: (choice) => ask('desk:save-storage', choice),
   updateDatabase: () => ask('desk:update-database'),
+  takeAway: () => ask('desk:take-away'),
+  bringBack: (choices) => ask('desk:bring-back', choices),
+  updateThenBring: () => ask('desk:update-then-bring'),
+  showKept: () => ask('desk:show-kept'),
   openApp: () => ask('desk:open-app'),
   onState: (fn) => {
     const listener = (_event, state) => fn(state);
