@@ -14,10 +14,12 @@
  * (a universe may still be waiting for the author's word), 1 failed, 2 the
  * Postgres was set up by a newer Contesora, 3 it could not be reached or
  * signed in to (state unreachable, signin, missing or ssl), 4 it needs
- * updating first, 5 there is already a copy or the
- * copy did not read back the same, 64 usage. It never prints the connection
- * string.
+ * updating first, 5 there is already a copy, the copy did not read back the
+ * same, or the copy to bring back is not there, 64 usage. It never prints the
+ * connection string.
  */
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { AwayError, bringBack, checkHome, takeCopy } from './awayCopy.js';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -42,8 +44,14 @@ if (!home || !dir || !baseFile) {
   process.exit(1);
 }
 const here = `pglite:${dir}`;
+// A copy that is not there is never brought back: PGlite would make an empty one, and every universe would look
+// deleted here.
+if (command === 'bring' && !existsSync(path.join(dir, 'PG_VERSION'))) {
+  print({ ok: false, state: 'nocopy', error: 'The copy is no longer on this Mac, so nothing on it can go home. Your Postgres has not been changed.' });
+  process.exit(5);
+}
 
-const EXIT = { ahead: 2, behind: 4, empty: 4, occupied: 5, unfaithful: 5 };
+const EXIT = { ahead: 2, behind: 4, empty: 4, occupied: 5, unfaithful: 5, nocopy: 5 };
 try {
   const result = command === 'take' ? await takeCopy({ home, here, baseFile })
     : command === 'check' ? await checkHome({ home, baseFile })

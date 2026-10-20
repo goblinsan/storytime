@@ -28,7 +28,9 @@ function refocus(key) {
   // A universe's row is gone once it is brought back: focus goes to bringing back the rest.
   (document.querySelector(`[data-focus-key="${CSS.escape(key)}"]:not(:disabled)`)
     ?? document.querySelector(`[data-focus-key^="${CSS.escape(row)}"]:not(:disabled)`)
-    ?? (key.startsWith('held:') || key.startsWith('away:') ? document.querySelector('[data-focus-key^="away:"]:not(:disabled)') : null))?.focus();
+    ?? (key.startsWith('held:') || key.startsWith('away:')
+      ? document.querySelector('[data-focus-key="away:bring"]:not(:disabled)') ?? document.querySelector('[data-focus-key^="away:"]:not(:disabled)')
+      : null))?.focus();
 }
 
 async function act(work) {
@@ -64,14 +66,18 @@ const when = (iso) => {
 function status(s) {
   const st = s.storage;
   if (st.awayBusy) return ['busy', st.awayBusy === 'taking' ? 'Taking a copy of every universe…' : 'Bringing the copy back…'];
+  if (st.away && st.awaySaid?.state === 'nocopy') return ['warn', 'The copy Desk took is no longer on this Mac. Your Postgres has not been changed.'];
   if (!st.chosen && !st.running) return ['idle', 'Choose where your universe lives, below.'];
   if (st.ask) return ['busy', 'Your Postgres is waiting for your word, below.'];
   if (s.error && !st.running) return ['bad', s.error];
   if (!st.running) return ['busy', 'Starting Contesora…'];
   if (s.current) return ['busy', `Answering ${s.current.label}${s.current.universe ? ` in ${s.current.universe}` : ''}.`];
   if (st.away) {
-    const n = st.away.held.length;
-    return [n ? 'warn' : 'good', `Contesora is running on a copy on this Mac.${n ? ` ${n === 1 ? 'A universe waits' : `${n} universes wait`} for your choice, below.` : ''}`];
+    const n = st.away.held.filter(needsChoice).length;
+    const retry = st.away.held.length - n;
+    if (n) return ['warn', `Contesora is running on a copy on this Mac. ${n === 1 ? 'A universe waits' : `${n} universes wait`} for your choice, below.`];
+    if (retry) return ['warn', `Contesora is running on a copy on this Mac. ${retry === 1 ? 'A universe has' : `${retry} universes have`} not gone home yet, below.`];
+    return ['good', 'Contesora is running on a copy on this Mac.'];
   }
   return ['good', st.database === 'postgres' ? 'Contesora is running on your Postgres.' : 'Contesora is running on this Mac.'];
 }
@@ -151,131 +157,154 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const quoted = (value) => (value === null ? 'empty' : `“${value}”`);
 const nameIn = (c) => c.name ?? `a ${c.kind}`;
+/** Waiting for the author's word, as opposed to waiting only to be tried again. */
+const needsChoice = (u) => !(u.held === 'failed' && u.why === 'connection');
 
-// What the author has chosen for each universe waiting, by id, until they bring it back: 'here' or 'home'.
+// What the author has chosen for each universe waiting, by id, with the clashes it was chosen on: { side, print }.
 let awayChoices = {};
 let connectionSaid = null;
+const chosenFor = (u) => (awayChoices[u.id] && awayChoices[u.id].print === u.print ? awayChoices[u.id].side : null);
 
-/** One line per thing changed in both places, with what each place has, so a choice is never made blind. */
-function clashLine(c) {
-  if (c.how === 'changed in both places' && c.fields.length) {
-    return `${capital(nameIn(c))} (${c.kind}), ${c.fields.map((f) => `${f.field}: ${quoted(f.here)} here, ${quoted(f.home)} at home`).join('; ')}.`;
-  }
-  return `${capital(nameIn(c))} (${c.kind}): ${c.how}.`;
+/** A thing changed in both places: its name, then what each place has, a line each, the values in body type. */
+function clashLines(c) {
+  const head = `${capital(nameIn(c))} (${c.kind})`;
+  if (c.how !== 'changed in both places' || !c.fields.length) return [el('p', {}, `${head}: ${c.how}.`)];
+  return c.fields.flatMap((f) => [
+    el('p', { class: 'clash-name' }, `${head}, ${f.field}`),
+    el('p', { class: 'clash-value' }, 'Here: ', el('span', {}, quoted(f.here))),
+    el('p', { class: 'clash-value' }, 'At home: ', el('span', {}, quoted(f.home))),
+  ]);
 }
 
-/** What waits, in words: each clash, or why the universe could not go home. */
+/** What waits, in words, as groups of lines: each clash, or why the universe could not go home. */
 function heldThings(u) {
-  if (u.held === 'deleted here') return ['You deleted it here. It is still at home.'];
-  if (u.held === 'deleted at home') return ['It was deleted at home, and you changed it here.'];
+  const stale = u.stale ? [[el('p', { class: 'clash-name' }, 'It changed since you chose. Look again.')]] : [];
+  if (u.held === 'deleted here') return [...stale, [el('p', {}, 'You deleted it here. It is still at home.')]];
+  if (u.held === 'deleted at home') return [...stale, [el('p', {}, 'It was deleted at home, and you changed it here.')]];
   if (u.held === 'failed') {
-    if (u.why === 'connection') return ['Desk lost the connection to your Postgres partway, so nothing in it went home. Bring it back again to try.'];
-    return [/foreign key/i.test(u.error ?? '')
-      ? 'It could not go home as it is: something in it points to something deleted at home.'
-      : `It could not go home as it is. Postgres said: ${u.error}`];
+    if (u.why === 'connection') return [[el('p', {}, 'Desk lost the connection to your Postgres partway, so nothing in it went home. It goes home the next time you bring it back.')]];
+    const amounts = u.changedHere !== null && u.changedAtHome !== null
+      ? ` Making home match your copy replaces ${count(u.changedAtHome, 'thing')} changed there; making your copy match home replaces ${count(u.changedHere, 'thing')} you changed here.`
+      : '';
+    return [[el('p', {}, `It could not go home as it is. ${u.broke ?? `Postgres said: ${u.error}`}${amounts}`)]];
   }
-  return u.conflicts.map(clashLine);
+  return [...stale, ...u.conflicts.map(clashLines)];
 }
 
 /** The two ways to settle a universe waiting, as [label, the bring-back choice], or none when trying again is the way. */
 function heldChoices(u) {
-  if (u.held === 'failed' && u.why === 'connection') return null;
-  if (u.held === 'deleted here') return [['Delete it at home too', { mine: [u.id] }], ['Restore it here', { homes: [u.id] }]];
-  if (u.held === 'deleted at home') return [['Put it back at home', { mine: [u.id] }], ['Delete it here too', { homes: [u.id] }]];
+  if (!needsChoice(u)) return null;
+  const named = u.print ? `${u.id}@${u.print}` : u.id;
+  if (u.held === 'deleted here') return [['Delete it at home too', { mine: [named] }], ['Restore it here', { homes: [named] }]];
+  if (u.held === 'deleted at home') return [['Put it back at home', { mine: [named] }], ['Delete it here too', { homes: [named] }]];
   if (u.held === 'failed') return [['Make home match my copy', { wholeMine: [u.id] }], ['Make my copy match home', { wholeHome: [u.id] }]];
-  return [['Use the one here', { mine: [u.id] }], ['Use the one at home', { homes: [u.id] }]];
+  return [['Use the one here', { mine: [named] }], ['Use the one at home', { homes: [named] }]];
 }
 
-/** What a choice will do, a line each, for the question asked before it is done. */
+/** What a choice will do, a line each (deletions first, three at most), for the question asked before it is done. */
 function consequences(u, side) {
   const t = u.title;
   if (u.held === 'deleted here') return [side === 'here' ? `${t} is deleted at home, with everything in it.` : `${t} comes back into your copy as it is at home.`];
   if (u.held === 'deleted at home') return [side === 'here' ? `${t} goes back home as it is in your copy.` : `${t} is deleted from your copy.`];
   if (u.held === 'failed') {
     return [side === 'here'
-      ? `${t} at home becomes exactly your copy; what changed there while you were away is replaced.`
-      : `Your copy of ${t} becomes exactly the one at home; what you changed in it here is replaced.`];
+      ? `At home it becomes exactly your copy, replacing ${count(u.changedAtHome ?? 0, 'thing')} changed there.`
+      : `Your copy becomes exactly the one at home, replacing ${count(u.changedHere ?? 0, 'thing')} you changed here.`];
   }
-  const where = side === 'here' ? 'at home' : 'in your copy';
-  const lines = u.conflicts.flatMap((c) => {
+  const deletions = [];
+  const changes = [];
+  for (const c of u.conflicts) {
     const who = capital(nameIn(c));
-    if (c.how === 'changed in both places') {
-      return c.fields.map((f) => {
-        const value = side === 'here' ? f.here : f.home;
-        return `${who}: ${f.field} ${value === null ? 'is emptied' : `becomes ${quoted(value)}`} ${where}.`;
-      });
+    if (c.how === 'deleted here, changed at home') (side === 'here' ? deletions : changes).push(side === 'here' ? `${who} is deleted at home.` : `${who} comes back into your copy.`);
+    else if (c.how === 'changed here, deleted at home') (side === 'here' ? changes : deletions).push(side === 'here' ? `${who} comes back at home.` : `${who} is deleted from your copy.`);
+    else if (c.how === 'added in both places') changes.push(side === 'here' ? `${who} at home becomes the one added here.` : `${who} in your copy becomes the one added at home.`);
+    else {
+      for (const f of c.fields) {
+        const [kept, lost, where] = side === 'here' ? [f.here, f.home, 'at home'] : [f.home, f.here, 'in your copy'];
+        changes.push(`${who}: ${f.field} ${kept === null ? 'is emptied' : `becomes ${quoted(kept)}`} ${where}, replacing ${quoted(lost)}.`);
+      }
     }
-    if (c.how === 'deleted here, changed at home') return [side === 'here' ? `${who} is deleted at home.` : `${who} comes back into your copy.`];
-    if (c.how === 'changed here, deleted at home') return [side === 'here' ? `${who} comes back at home.` : `${who} is deleted from your copy.`];
-    return [side === 'here' ? `${who} at home becomes the one added here.` : `${who} in your copy becomes the one added at home.`];
-  });
-  if (u.more) lines.push(`And ${count(u.more, 'more thing')} like these.`);
-  lines.push(side === 'here' ? 'Everything else you changed goes home, and what changed only at home stays.' : 'Everything else you changed still goes home.');
-  return lines;
+  }
+  const lines = [...deletions, ...changes];
+  const shown = lines.slice(0, 3);
+  const more = lines.length - shown.length + (u.more ?? 0);
+  if (more) shown.push(`And ${count(more, 'more thing')} like these.`);
+  shown.push(side === 'here' ? 'Everything else you changed goes home, and what changed only at home stays.' : 'Everything else you changed still goes home.');
+  return shown;
 }
 
 function heldRow(u, off) {
   const choices = heldChoices(u);
-  const things = heldThings(u);
+  const groups = heldThings(u);
   const titleId = `held-title-${u.id}`;
   const noteId = `held-note-${u.id}`;
+  const picked = chosenFor(u);
   const press = (side) => () => {
-    awayChoices = { ...awayChoices, [u.id]: awayChoices[u.id] === side ? undefined : side };
+    awayChoices = { ...awayChoices, [u.id]: picked === side ? undefined : { side, print: u.print } };
     render();
   };
   const choiceButton = ([label], side) => el('button', {
-    type: 'button', class: 'secondary choice-button', disabled: off, 'aria-pressed': String(awayChoices[u.id] === side),
+    type: 'button', class: 'secondary choice-button', disabled: off, 'aria-pressed': String(picked === side),
     'aria-describedby': `${titleId} ${noteId}`, dataset: { focusKey: `held:${u.id}:${side}` }, onclick: press(side),
   }, label);
-  // The first three things in the row; any more behind Show all.
-  const shown = things.slice(0, 3).map((line) => el('p', {}, line));
-  const rest = things.slice(3);
+  // Three things in the row; any more behind Show more.
+  const rest = groups.slice(3);
   return el('li', { class: 'row' },
     el('span', { class: 'row-name serif', id: titleId }, u.title),
     choices ? el('span', { class: 'row-actions' }, choiceButton(choices[0], 'here'), choiceButton(choices[1], 'home')) : el('span'),
     el('div', { class: 'row-note held-things', id: noteId },
-      ...shown,
-      rest.length ? el('details', {}, el('summary', {}, `Show all ${things.length}`), ...rest.map((line) => el('p', {}, line))) : null,
+      ...groups.slice(0, 3).map((lines) => el('div', { class: 'clash' }, ...lines)),
+      rest.length ? el('details', {}, el('summary', {}, `Show ${rest.length} more`), ...rest.map((lines) => el('div', { class: 'clash' }, ...lines))) : null,
       u.held === 'conflicts' && u.waiting ? el('p', {}, `${count(u.waiting, 'other change')} you made here ${u.waiting === 1 ? 'goes' : 'go'} home whichever you choose.`) : null));
 }
 
-/** Brings the copy back with every choice made, after saying what each will do; or, with none made, simply again. */
-async function bringBackWithChoices(held) {
-  const chosen = held.filter((u) => awayChoices[u.id] && heldChoices(u));
-  if (!chosen.length) return window.desk.bringBack({});
-  const detail = chosen.map((u) => [`${u.title}:`, ...consequences(u, awayChoices[u.id]).map((line) => `• ${line}`)].join('\n'));
+/**
+ * Brings the copy back with every choice made, after saying what each will do (and with a connection string entered
+ * again, when there is one); with none made, simply again.
+ */
+async function bringBackWithChoices(held, url = null) {
+  const chosen = held.filter((u) => chosenFor(u) && heldChoices(u));
+  const send = (choices) => (url === null ? window.desk.bringBack(choices) : window.desk.awayConnection(url, choices));
+  if (!chosen.length) return send({});
+  const detail = chosen.map((u) => [u.title, ...consequences(u, chosenFor(u)).map((line) => `• ${line}`)].join('\n'));
   const asked = await window.desk.confirm({
     message: chosen.length === 1 ? `Bring it back with your choice for ${chosen[0].title}?` : `Bring it back with your choices for ${chosen.length} universes?`,
-    detail: `${detail.join('\n\n')}\n\nDesk keeps whatever it replaces in a file.`,
+    detail: `${detail.join('\n\n')}\n\nDesk keeps whatever it replaces in a file in its folder.`,
     yes: 'Bring it back',
   });
   if (!asked.ok || !asked.value) return null;
   const choices = { mine: [], homes: [], wholeMine: [], wholeHome: [] };
   for (const u of chosen) {
-    const [, picked] = heldChoices(u)[awayChoices[u.id] === 'here' ? 0 : 1];
-    for (const [key, ids] of Object.entries(picked)) choices[key].push(...ids);
+    const [, pickedChoice] = heldChoices(u)[chosenFor(u) === 'here' ? 0 : 1];
+    for (const [key, ids] of Object.entries(pickedChoice)) choices[key].push(...ids);
   }
-  const answer = await window.desk.bringBack(choices);
-  awayChoices = {};
-  return answer;
+  return send(choices);
 }
 
-/** A line saying how the last copy or bring-back went, above what to do next. */
+/** A line saying how the last copy or bring-back went, read first, under the heading. */
 const saidLine = (said) => (said?.text
   ? el('p', { class: 'away-said', role: 'status' }, el('span', { class: 'dot', dataset: { tone: said.tone } }), el('span', {}, said.text))
   : null);
 
+const showKept = () => el('button', { type: 'button', class: 'link', dataset: { focusKey: 'away:kept' }, onclick: () => act(() => window.desk.showKept()) }, 'Show the file');
+
 function renderAway(st) {
   const box = $('away');
   box.hidden = !(st.away || (st.database === 'postgres' && st.chosen && (st.running || st.awayBusy)));
+  // While universes wait for the author's choice, the choice is the main thing on the page, not opening Contesora.
+  const waitingChoice = (st.away?.held ?? []).some(needsChoice);
+  $('open-app').className = waitingChoice ? 'secondary' : 'primary';
   if (box.hidden) return;
+  // Choices only for universes still waiting on the clashes they were made on.
+  awayChoices = Object.fromEntries(Object.entries(awayChoices).filter(([id, c]) => c && (st.away?.held ?? []).some((u) => u.id === id && u.print === c.print)));
   const off = busy || Boolean(st.awayBusy);
   const pictures = st.pictures === 's3' ? ' Pictures stay online, so they need a connection.' : '';
   if (!st.away) {
     box.replaceChildren(...[
       el('h3', { class: 'away-title' }, 'Going away?'),
-      el('p', { class: 'hint away-lede' }, `Take a copy of every universe onto this Mac, to keep working where your Postgres cannot be reached. Taking it only reads your Postgres; Contesora pauses while it copies, then opens on the copy.${pictures}`),
       saidLine(st.awaySaid),
+      st.awaySaid?.kept && st.keptExists ? el('p', { class: 'hint' }, 'What your choices replaced is kept in a file in Desk’s folder. ', showKept()) : null,
+      el('p', { class: 'hint away-lede' }, `Take a copy of every universe onto this Mac, to keep working where your Postgres cannot be reached. Taking it only reads your Postgres; Contesora pauses while it copies, then opens on the copy.${pictures}`),
       el('p', { class: 'actions' },
         el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:take' }, onclick: () => act(() => window.desk.takeAway()) },
           st.awayBusy === 'taking' ? 'Taking a copy…' : 'Take a copy with me')),
@@ -284,16 +313,25 @@ function renderAway(st) {
   }
   const held = st.away.held;
   const state = st.awaySaid?.state;
-  const chosen = held.filter((u) => awayChoices[u.id] && heldChoices(u)).length;
-  const bringLabel = st.awayBusy === 'bringing' ? 'Bringing it back…'
-    : chosen ? (chosen === 1 ? 'Bring it back with your choice' : `Bring it back with your ${chosen} choices`)
-      : held.length ? 'Bring it back again' : 'Bring it back';
-  const bring = el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:bring' }, onclick: () => act(() => bringBackWithChoices(held)) }, bringLabel);
-  const parts = [
-    el('h3', { class: 'away-title' }, 'Working on a copy'),
-    el('p', { class: 'hint away-lede' }, `A copy of ${count(st.away.universes, 'universe')}, taken ${day(st.away.takenAt)}. What you change stays on this Mac until you bring it back. When your Postgres can be reached, bring it back: your changes go home, and a universe where both places changed the same thing waits for you to choose.${pictures}`),
-    saidLine(st.awaySaid),
-  ];
+  const chosen = held.filter((u) => chosenFor(u) && heldChoices(u)).length;
+  const withChoices = chosen ? (chosen === 1 ? ' with your choice' : ` with your ${chosen} choices`) : '';
+  const bring = el('button', {
+    type: 'button', class: chosen ? 'primary' : 'secondary', disabled: off, dataset: { focusKey: 'away:bring' },
+    onclick: () => act(() => bringBackWithChoices(held)),
+  }, st.awayBusy === 'bringing' ? 'Bringing it back…' : held.length && !chosen ? 'Bring it back again' : `Bring it back${withChoices}`);
+  // Once something has been said, the explanation is cut to what still matters.
+  const lede = st.awaySaid?.text || held.length
+    ? `A copy of ${count(st.away.universes, 'universe')}, taken ${day(st.away.takenAt)}. What you change stays on this Mac until you bring it back.`
+    : `A copy of ${count(st.away.universes, 'universe')}, taken ${day(st.away.takenAt)}. What you change stays on this Mac until you bring it back. When your Postgres can be reached, bring it back: your changes go home, and a universe where both places changed the same thing waits for you to choose.${pictures}`;
+  const parts = [el('h3', { class: 'away-title' }, 'Working on a copy'), saidLine(st.awaySaid), state === 'nocopy' ? null : el('p', { class: 'hint away-lede' }, lede)];
+
+  if (state === 'nocopy') {
+    // Nothing on it can go home; the Postgres was never changed, so going back to it loses nothing that was there.
+    parts.push(el('p', { class: 'actions' },
+      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:leave' }, onclick: () => act(() => window.desk.leaveMissingCopy()) }, 'Go back to my Postgres')));
+    box.replaceChildren(...parts.filter(Boolean));
+    return;
+  }
   if (state === 'behind') {
     // Updating the Postgres at home is the author's word to give, as it is when Desk starts on one behind.
     parts.push(el('div', { class: 'ask' },
@@ -301,11 +339,9 @@ function renderAway(st) {
       el('p', { class: 'actions' },
         el('button', { type: 'button', class: 'primary', disabled: off, dataset: { focusKey: 'away:update' }, onclick: () => act(() => window.desk.updateThenBring()) },
           st.awayBusy === 'bringing' ? 'Bringing it back…' : 'Update my Postgres, then bring it back'))));
-  } else if (state !== 'signin' && state !== 'missing') {
-    // With the password turned down, trying again with it would only be turned down again: the field below is the way.
-    parts.push(el('p', { class: 'actions' }, bring));
   }
-  if (state === 'signin' || state === 'missing') {
+  const entering = ['signin', 'missing', 'ssl'].includes(state);
+  if (entering) {
     // The connection string again (a password changed at home): kept only if it holds the universes the copy came from.
     const field = el('input', { class: 'field', id: 'away-url', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'postgresql://user:password@host:5432/database', 'aria-describedby': 'away-url-hint' });
     parts.push(el('div', { class: 'detail away-connection' },
@@ -317,21 +353,22 @@ function renderAway(st) {
           type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:connection' },
           onclick: () => act(async () => {
             connectionSaid = null;
-            const answer = await window.desk.awayConnection(field.value);
-            const v = answer.ok ? answer.value : { ok: false, error: answer.error };
+            const answer = await bringBackWithChoices(held, field.value);
+            const v = answer?.ok ? answer.value : answer ? { ok: false, error: answer.error } : null;
             if (v && v.ok === false) connectionSaid = v.error;
           }),
-        }, 'Use it, and bring the copy back'),
+        }, `Use it, and bring it back${withChoices}`),
         connectionSaid ? el('span', { class: 'check-result', role: 'status', dataset: { tone: 'bad' } }, connectionSaid) : null)));
   }
   if (held.length) {
     parts.push(
-      el('p', { class: 'held-intro' }, 'Waiting for your choice. Nothing in these has gone home yet.'),
+      el('p', { class: 'held-intro' }, held.some(needsChoice) ? 'Waiting for your choice. Nothing in these has gone home yet.' : 'Not brought back yet. Nothing in these has gone home.'),
       el('ul', { class: 'rows held' }, ...held.map((u) => heldRow(u, off))),
-      el('p', { class: 'hint' }, 'Choose for each, then bring it back. Whatever a choice replaces, Desk keeps in a file. ',
-        st.keptExists ? el('button', { type: 'button', class: 'link', dataset: { focusKey: 'away:kept' }, onclick: () => act(() => window.desk.showKept()) }, 'Show the file') : null),
+      el('p', { class: 'hint' }, `${held.some(needsChoice) ? 'Choose for each, then bring it back. ' : ''}Whatever a choice replaces, Desk keeps in a file in its folder.`, st.keptExists ? ' ' : null, st.keptExists ? showKept() : null),
     );
   }
+  // After the list it acts on, when there is one; and never beside a turned-down password, where the field's button is the way.
+  if (state !== 'behind' && !entering) parts.push(el('p', { class: 'actions away-bring' }, bring));
   box.replaceChildren(...parts.filter(Boolean));
 }
 

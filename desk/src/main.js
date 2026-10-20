@@ -319,9 +319,10 @@ function statusLine() {
   if (!s.storage && !local) return 'Choose where your universe lives';
   if (databaseAsk) return 'Your Postgres is waiting for your word';
   if (localError) return 'Contesora could not start: see Desk settings';
+  if (s.away && !local && !copyThere()) return 'The copy is gone: see Desk settings';
   if (!local) return 'Starting Contesora…';
   if (s.away) {
-    const n = s.away.held?.length ?? 0;
+    const n = (s.away.held ?? []).filter((u) => !(u.held === 'failed' && u.why === 'connection')).length;
     return n ? `On a copy: ${n === 1 ? 'a universe waits' : `${n} universes wait`} for your choice` : 'Working on a copy on this Mac';
   }
   if (pairing) return 'Waiting for you to approve the code';
@@ -476,8 +477,10 @@ async function startLocal() {
     return null;
   }
   const settings = serverSettings();
-  if (store.get().away && !existsSync(path.join(awayPaths().copy, 'PG_VERSION'))) {
-    localError = 'The copy Desk took is no longer in its folder, so Contesora was not started on an empty one.';
+  if (store.get().away && !copyThere()) {
+    // Said once, in Desk settings, with the way on (never as an error and a notice both).
+    localError = null;
+    awaySaid = { tone: 'warn', state: 'nocopy', text: 'The copy is no longer on this Mac, so nothing on it can go home. Your Postgres has not been changed.' };
     refreshTray();
     return null;
   }
@@ -685,18 +688,33 @@ const awayCommand = (args, url = store.readSecret('postgres-url')) => runServerC
   },
 });
 
-/** What taking or bringing back said when it did not finish, for the author: { tone, text, state }. */
+/** What bringing back said when it did not finish, for the author: { tone, text, state }. */
 function awayWords(result) {
   const said = (tone, text) => ({ tone, text, state: result.state });
   // Expected while away: news, not an error.
   if (result.state === 'unreachable') return said('quiet', 'Your Postgres cannot be reached from here, so nothing was changed, here or at home. Keep working on the copy, and bring it back when it can be.');
   if (result.state === 'signin') return said('warn', 'Your Postgres turned down the password Desk has, so nothing was changed. If it changed, enter the connection string again below.');
   if (result.state === 'missing') return said('warn', 'Your Postgres no longer has the database this copy came from, so nothing was changed. If it moved, enter its connection string below.');
-  if (result.state === 'ssl') return said('warn', `Your Postgres would not make a secure connection with Desk, so nothing was changed: ${result.error}`);
+  if (result.state === 'ssl') return said('warn', 'Your Postgres would not make a secure connection with Desk, so nothing was changed. Check how it takes connections, or enter the connection string again below.');
+  if (result.state === 'nocopy') return said('warn', result.error);
   if (result.state === 'behind') return said('warn', result.error);
   if (['ahead', 'empty', 'occupied', 'unfaithful', 'format'].includes(result.state)) return said('bad', result.error);
   return said('bad', `It did not finish: ${result.error ?? 'Desk could not tell why'}.`);
 }
+
+/** What taking a copy said when it did not finish: no copy was taken, so nothing here may speak of one. */
+function takeWords(result) {
+  const said = (tone, text) => ({ tone, text, state: null });
+  if (result.state === 'unreachable') return said('warn', 'Your Postgres cannot be reached from here, so no copy was taken. Take one before you go, while it can be reached.');
+  if (result.state === 'signin') return said('warn', 'Your Postgres turned down the password Desk has, so no copy was taken. If it changed, enter it again under Change.');
+  if (result.state === 'missing') return said('warn', 'Your Postgres no longer has its Contesora database, so no copy was taken. If it moved, choose it again under Change.');
+  if (result.state === 'ssl') return said('warn', 'Your Postgres would not make a secure connection with Desk, so no copy was taken.');
+  if (['ahead', 'behind', 'empty', 'occupied', 'unfaithful'].includes(result.state)) return said('bad', `${result.error} No copy was taken.`);
+  return said('bad', `No copy was taken: ${result.error ?? 'Desk could not tell why'}.`);
+}
+
+/** Whether the copy Desk took is still in its folder. */
+const copyThere = () => existsSync(path.join(awayPaths().copy, 'PG_VERSION'));
 
 /** Stops Contesora on this Mac while `work` copies or brings back, then starts it again on whatever is chosen after. */
 async function whileStopped(busy, work) {
@@ -734,8 +752,8 @@ async function takeAway() {
     const { result } = await awayCommand(['take']);
     if (!result.ok) {
       await rm(copy, { recursive: true, force: true });
-      awaySaid = awayWords(result);
-      return { ok: false, error: awaySaid.text };
+      awaySaid = takeWords(result);
+      return { ok: true };
     }
     await store.update({ away: { takenAt: result.takenAt, universes: result.universes.map(({ id, title }) => ({ id, title })), held: [] } });
     awaySaid = { tone: 'good', text: `Copied ${plural(result.universes.length, 'universe')}. Contesora is running on the copy.` };
@@ -751,7 +769,18 @@ async function takeAway() {
 async function bringAway({ mine = [], homes = [], wholeMine = [], wholeHome = [] } = {}) {
   const s = store.get();
   if (!s.away) throw new Error('There is no copy to bring back.');
-  if (!store.readSecret('postgres-url')) throw new Error('Desk no longer has your Postgres connection string. Choose it again under Change.');
+  // Said in the page, with what to do about it there (Change is not offered while a copy is away).
+  if (!copyThere()) {
+    awaySaid = { tone: 'warn', state: 'nocopy', text: 'The copy is no longer on this Mac, so nothing on it can go home. Your Postgres has not been changed.' };
+    await push();
+    return { ok: true };
+  }
+  if (!store.readSecret('postgres-url')) {
+    awaySaid = { tone: 'warn', state: 'missing', text: 'Desk no longer has your Postgres connection string, so nothing was changed. Enter it again below.' };
+    await push();
+    return { ok: true };
+  }
+  const choices = mine.length + homes.length + wholeMine.length + wholeHome.length;
   return whileStopped('bringing', async () => {
     const { result } = await awayCommand([
       'bring',
@@ -764,15 +793,25 @@ async function bringAway({ mine = [], homes = [], wholeMine = [], wholeHome = []
       return ['quiet', 'warn'].includes(awaySaid.tone) ? { ok: true } : { ok: false, error: awaySaid.text };
     }
     const waiting = result.universes.filter((u) => u.state === 'held' || u.state === 'failed').map((u) => ({
-      id: u.id, title: u.title, held: u.held ?? 'failed', why: u.why ?? null, conflicts: u.conflicts ?? [], more: u.more ?? 0, waiting: u.waiting ?? 0, error: u.error ?? null,
+      id: u.id, title: u.title, held: u.held ?? 'failed', why: u.why ?? null, print: u.print ?? null, stale: Boolean(u.stale),
+      conflicts: u.conflicts ?? [], more: u.more ?? 0, waiting: u.waiting ?? 0, error: u.error ?? null,
+      broke: u.broke ?? null, changedHere: u.changedHere ?? null, changedAtHome: u.changedAtHome ?? null,
     }));
     const brought = result.universes.filter((u) => u.state === 'brought').length;
+    const how = choices ? 'with your choices' : 'with changes';
+    const kept = result.kept ?? 0;
     if (waiting.length) {
       await store.update({ away: { ...s.away, held: waiting } });
-      awaySaid = brought ? { tone: 'good', text: `Brought back ${plural(brought, 'universe')} with changes.` } : null;
+      awaySaid = brought
+        ? { tone: 'good', text: `Brought back ${plural(brought, 'universe')} ${how}.`, kept }
+        : { tone: 'quiet', text: `Nothing new went home. ${plural(waiting.length, 'universe')} still ${waiting.length === 1 ? 'waits' : 'wait'} for you.`, kept };
     } else {
       await store.update({ away: null });
-      awaySaid = { tone: 'good', text: brought ? `Brought back ${plural(brought, 'universe')} with changes. Contesora is on your Postgres again.` : 'Brought back; nothing had changed. Contesora is on your Postgres again.' };
+      awaySaid = {
+        tone: 'good',
+        text: brought ? `Brought back ${plural(brought, 'universe')} ${how}. Contesora is on your Postgres again.` : 'Brought back; nothing had changed. Contesora is on your Postgres again.',
+        kept,
+      };
     }
     return { ok: true };
   });
@@ -782,7 +821,7 @@ async function bringAway({ mine = [], homes = [], wholeMine = [], wholeHome = []
  * The connection string entered again while away (a password changed at home): kept only when it reaches the database
  * the copy came from, holding its universes; then the copy is brought back with it.
  */
-async function newAwayConnection(entered) {
+async function newAwayConnection(entered, choices = {}) {
   if (!store.get().away) throw new Error('There is no copy to bring back.');
   const url = String(entered ?? '').trim();
   const described = describePostgres(url);
@@ -792,7 +831,17 @@ async function newAwayConnection(entered) {
   if (!result.found) return { ok: false, error: 'That Postgres does not hold the universes this copy came from, so Desk did not keep it.' };
   await store.saveSecret('postgres-url', url);
   await store.update({ storage: { ...store.get().storage, postgres: described } });
-  return bringAway();
+  return bringAway(choices);
+}
+
+/** With the copy gone from its folder, the only way on: back to the Postgres, which was never changed. */
+async function leaveMissingCopy() {
+  if (!store.get().away) return { ok: true };
+  if (copyThere()) throw new Error('The copy is still on this Mac: bring it back instead.');
+  await store.update({ away: null });
+  awaySaid = { tone: 'good', text: 'Contesora is on your Postgres again. It was never changed.' };
+  await restartLocal();
+  return { ok: true };
 }
 
 /** The author said yes: update their Postgres, then bring the copy back. */
@@ -1029,7 +1078,11 @@ function registerIpc() {
     return bringAway({ mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });
   });
   handle('desk:update-then-bring', () => updateThenBring());
-  handle('desk:away-connection', (url) => newAwayConnection(url));
+  handle('desk:away-connection', (url, choices) => {
+    const ids = (key) => (Array.isArray(choices?.[key]) ? choices[key].map(String) : []);
+    return newAwayConnection(url, { mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });
+  });
+  handle('desk:away-leave-missing', () => leaveMissingCopy());
   handle('desk:show-kept', () => {
     const { kept, keptWords } = awayPaths();
     if (existsSync(keptWords)) shell.showItemInFolder(keptWords);

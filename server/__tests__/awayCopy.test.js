@@ -191,8 +191,8 @@ describe('taking a copy away and bringing it back', () => {
     expect(await row(home, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
     expect(await row(here, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
     expect((await kept()).filter((k) => k.side === 'home').map((k) => k.row.description)).toEqual(['Chose the ladder.']);
-    // And in words, beside it.
-    expect(await readFile(readableOf(keptFile), 'utf8')).toMatch(/Atlas of Brass, replaced at home: the character "Lyra"/);
+    // And in words beside it, with what was replaced, whole.
+    expect(await readFile(readableOf(keptFile), 'utf8')).toMatch(/Atlas of Brass, replaced at home: the character "Lyra"\n {4}description was: Chose the ladder\./);
 
     // The one at home where both changed the same thing; their other change still goes home.
     await here.query(`UPDATE characters SET description = 'Back to the railing.' WHERE id = 'c1'`);
@@ -204,6 +204,49 @@ describe('taking a copy away and bringing it back', () => {
     expect(await row(home, `SELECT role FROM characters WHERE id = 'c2'`)).toEqual({ role: 'helmsman' });
     expect((await kept()).some((k) => k.side === 'here' && k.row.description === 'Back to the railing.')).toBe(true);
     expect(await snapshot(here, ids.a)).toEqual(await snapshot(home, ids.a));
+  }, 60_000);
+
+  it('settles only what clashes in a row: other edits to the same row, in either place, survive the choice', async () => {
+    await here.query(`UPDATE characters SET description = 'Here, the railing.', background = 'Grew up on the Slipway.' WHERE id = 'c1'`);
+    await home.query(`UPDATE characters SET description = 'At home, the ladder.', role = 'quartermaster' WHERE id = 'c1'`);
+    const first = stateOf(await bring(), ids.a);
+    expect(first).toMatchObject({ state: 'held', conflicts: [{ name: 'Lyra', fields: [{ field: 'description', here: 'Here, the railing.', home: 'At home, the ladder.' }] }] });
+    expect(stateOf(await bring({ mine: [`${ids.a}@${first.print}`] }), ids.a)).toMatchObject({ state: 'brought', chose: 'mine' });
+    expect(await row(home, `SELECT description, role, background FROM characters WHERE id = 'c1'`))
+      .toEqual({ description: 'Here, the railing.', role: 'quartermaster', background: 'Grew up on the Slipway.' });
+
+    await here.query(`UPDATE characters SET description = 'Here again.', motivation = 'To see the sea.' WHERE id = 'c1'`);
+    await home.query(`UPDATE characters SET description = 'Home again.', location = 'The Warrens' WHERE id = 'c1'`);
+    const second = stateOf(await bring(), ids.a);
+    expect(stateOf(await bring({ homes: [`${ids.a}@${second.print}`] }), ids.a)).toMatchObject({ state: 'brought', chose: 'home' });
+    const merged = { description: 'Home again.', motivation: 'To see the sea.', location: 'The Warrens' };
+    expect(await row(home, `SELECT description, motivation, location FROM characters WHERE id = 'c1'`)).toEqual(merged);
+    expect(await row(here, `SELECT description, motivation, location FROM characters WHERE id = 'c1'`)).toEqual(merged);
+  }, 60_000);
+
+  it('keeps a universe waiting when it changed after the author chose', async () => {
+    await here.query(`UPDATE characters SET description = 'First thought.' WHERE id = 'c1'`);
+    await home.query(`UPDATE characters SET description = 'Home thought.' WHERE id = 'c1'`);
+    const shown = stateOf(await bring(), ids.a);
+    await here.query(`UPDATE characters SET description = 'Second thought.' WHERE id = 'c1'`);
+    const result = stateOf(await bring({ mine: [`${ids.a}@${shown.print}`] }), ids.a);
+    expect(result).toMatchObject({ state: 'held', stale: true });
+    expect(result.print).not.toBe(shown.print);
+    expect(await row(home, `SELECT description FROM characters WHERE id = 'c1'`)).toEqual({ description: 'Home thought.' });
+    expect(stateOf(await bring({ homes: [`${ids.a}@${result.print}`] }), ids.a)).toMatchObject({ state: 'brought', chose: 'home' });
+  }, 60_000);
+
+  it('says what broke when a universe cannot go home as it is, and settles it whole on the author\'s word', async () => {
+    await home.query(`INSERT INTO derivative_works (id, project_id, type, title) VALUES ('w2', $1, 'story', 'The Second Book')`, [ids.a]);
+    await bring();
+    await here.query(`INSERT INTO work_pages (id, work_id, page_number, created_at, updated_at) VALUES ('p9', 'w2', 1, '2026-10-02', '2026-10-02')`);
+    await home.query(`DELETE FROM derivative_works WHERE id = 'w2'`);
+    const failed = stateOf(await bring(), ids.a);
+    expect(failed).toMatchObject({ state: 'failed', why: 'data', broke: 'A page in it points to a work that was deleted at home.', changedHere: 1, changedAtHome: 1 });
+    expect(await row(home, `SELECT id FROM work_pages WHERE id = 'p9'`)).toBeNull();
+    expect(stateOf(await bring({ wholeMine: [ids.a] }), ids.a)).toMatchObject({ state: 'brought', chose: 'mine', whole: true });
+    expect(await row(home, `SELECT title FROM derivative_works WHERE id = 'w2'`)).toEqual({ title: 'The Second Book' });
+    expect(await row(home, `SELECT work_id FROM work_pages WHERE id = 'p9'`)).toEqual({ work_id: 'w2' });
   }, 60_000);
 
   it('settles whole a universe that could not be brought back: one place becomes the other', async () => {

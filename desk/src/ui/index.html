@@ -8,13 +8,13 @@
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
-  <main class="desk" id="desk" aria-live="polite">
+  <main class="desk" id="desk">
     <header class="masthead">
       <div class="masthead-row">
         <h1>Desk settings</h1>
         <button type="button" class="secondary" id="back-to-app" hidden>Back to Contesora</button>
       </div>
-      <p class="status" id="status"><span class="dot" id="status-dot"></span><span id="status-text">Starting…</span></p>
+      <p class="status" id="status" aria-live="polite"><span class="dot" id="status-dot"></span><span id="status-text">Starting…</span></p>
     </header>
 
     <p class="notice" id="notice" role="alert" hidden>

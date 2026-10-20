@@ -298,6 +298,11 @@ async function applyChanges(query, shape, order, changes) {
 const later = (a, b) => new Date(a ?? 0).getTime() > new Date(b ?? 0).getTime();
 
 /** A row changed in both places, as one, when they changed different things in it; null when they changed the same thing differently. */
+/**
+ * A row changed in both places, as one, when they changed different things in it. When they changed the same thing
+ * differently, the clashes, and the row each choice makes: everything else in it merged either way, so a choice
+ * settles only the things that clash (choosing never loses another field either place changed).
+ */
 function mergeRow(columns, base, mine, theirs, hereRow, homeRow) {
   const row = { ...homeRow };
   const clashes = [];
@@ -308,7 +313,10 @@ function mergeRow(columns, base, mine, theirs, hereRow, homeRow) {
       if (LATEST.has(c)) { if (later(hereRow[c], homeRow[c])) row[c] = hereRow[c]; } else clashes.push(c);
     }
   }
-  return clashes.length ? { clashes } : { row };
+  if (!clashes.length) return { row };
+  const ifMine = { ...row };
+  for (const c of clashes) ifMine[c] = hereRow[c];
+  return { clashes, ifMine, ifHome: row };
 }
 
 /**
@@ -342,10 +350,16 @@ export function planTables({ types, keysOf, columnsOf, tables, base, here, home 
         plan.write.push({ table: t, key, row: merged.row, target: homeRow });
         continue;
       }
-      plan.conflicts.push({ table: t, key, here: hereRow, home: homeRow, fields: merged.clashes });
+      // Deleted on one side, or added on both: no row to merge, so a choice takes one side's row as it is.
+      plan.conflicts.push({ table: t, key, here: hereRow, home: homeRow, fields: merged.clashes, ifMine: merged.ifMine ?? hereRow, ifHome: merged.ifHome ?? homeRow });
     }
   }
   return plan;
+}
+
+/** The clashes a universe waits on, as a short fingerprint: a choice made on these settles only these. */
+function printOfClashes(conflicts, printRow) {
+  return createHash('sha256').update(JSON.stringify(conflicts.map((c) => [c.table, c.key, c.fields ?? [], c.here && printRow(c.table, c.here), c.home && printRow(c.table, c.home)]))).digest('hex').slice(0, 12);
 }
 
 /** The changes that make `to`'s rows the same as `from`'s, table by table. */
@@ -401,6 +415,31 @@ const describe = (conflicts) => conflicts.slice(0, 20).map((c) => ({
   how: !c.here ? 'deleted here, changed at home' : !c.home ? 'changed here, deleted at home' : c.fields?.length ? 'changed in both places' : 'added in both places',
   fields: (c.fields ?? []).map((f) => ({ field: f.replace(/_/g, ' '), here: shown(c.here?.[f]), home: shown(c.home?.[f]) })),
 }));
+
+/** A value written out whole, for the record of what a choice replaced. */
+function written(value) {
+  if (value === null || value === undefined) return 'empty';
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return `a file of ${value.length} bytes (whole in written-over.jsonl)`;
+  const text = typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : JSON.stringify(value);
+  return text.replace(/\n/g, '\n        ');
+}
+// Not worth a line in the record: they say which row it is, or when it last changed.
+const BOOKKEEPING = new Set(['id', 'project_id', 'universe_id', 'created_at', 'updated_at']);
+
+/** What broke, in the author's words, when a universe could not go home as it is. */
+function brokeOf(error) {
+  if (error?.code === '23503') {
+    const missing = String(error.detail ?? '').match(/is not present in table "([^"]+)"/)?.[1];
+    return `${capital(an(kindOf(error.table ?? 'thing')))} in it points to ${missing ? an(kindOf(missing)) : 'something'} that was deleted at home.`;
+  }
+  if (error?.code === '23505') {
+    const column = String(error.detail ?? '').match(/^Key \(([^)]+)\)/)?.[1];
+    return `Another ${kindOf(error.table ?? 'thing')} already has that ${column ? column.replace(/_/g, ' ').replace(/^lower\(|\)$/g, '') : 'name'} at home.`;
+  }
+  return `Postgres said: ${error?.message ?? 'nothing'}`;
+}
+const an = (word) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A failure that is the connection's (try again), not the universe's (it cannot be merged as it is). */
 const lostConnection = (error) => /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EHOSTUNREACH|ENETUNREACH|57P01|57P02|57P03|08000|08001|08003|08004|08006)$/.test(String(error?.code))
@@ -586,16 +625,26 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
     const keysOf = (t) => homeShape.keys.get(t) ?? hereShape.keys.get(t) ?? ['id'];
     const columnsOf = (t) => base.columns[t] ?? (hereShape.columns.get(t) ?? []).filter((c) => homeShape.types.has(`${t}.${c}`));
     const ways = { types, keysOf, columnsOf };
-    // Every row a choice replaces: whole, a line each, to restore from; and in words beside it, for the author.
+    // Every row a choice replaces: whole, a line each, to restore from; and in words beside it, for the author, with
+    // what each replaced field said, whole.
+    let keptRows = 0;
     const keep = async (universe, title, side, changes) => {
       const kept = changes.filter((c) => c.target);
       if (!kept.length || !keptFile) return;
+      keptRows += kept.length;
       const at = now();
       await appendFile(keptFile, `${kept.map((c) => toFile({ at: at.toISOString(), universe, title, side, table: c.table, row: c.target })).join('\n')}\n`, { mode: 0o600 });
       const when = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-      const where = side === 'home' ? 'replaced at home' : 'replaced in your copy';
-      const words = kept.map((c) => `${when}  ${title}, ${where}: the ${kindOf(c.table)}${nameOf(c.target) ? ` "${nameOf(c.target)}"` : ''}`);
-      await appendFile(readableOf(keptFile), `${words.join('\n')}\n`, { mode: 0o600 });
+      const words = kept.map((c) => {
+        const where = c.row ? (side === 'home' ? 'replaced at home' : 'replaced in your copy') : (side === 'home' ? 'deleted at home' : 'deleted from your copy');
+        const columns = columnsOf(c.table).filter((col) => !BOOKKEEPING.has(col) && col in c.target);
+        const changed = c.row
+          ? columns.filter((col) => fingerprint(types, c.table, c.target, [col])[0] !== fingerprint(types, c.table, c.row, [col])[0])
+          : columns.filter((col) => c.target[col] !== null && c.target[col] !== '');
+        return [`${when}  ${title}, ${where}: the ${kindOf(c.table)}${nameOf(c.target) ? ` "${nameOf(c.target)}"` : ''}`,
+          ...changed.map((col) => `    ${col.replace(/_/g, ' ')} was: ${written(c.target[col])}`)].join('\n');
+      });
+      await appendFile(readableOf(keptFile), `${words.join('\n')}\n\n`, { mode: 0o600 });
     };
 
     // The shared characters and creatures first, so a universe's rows can point to one made here. Only added to or
@@ -621,7 +670,12 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
     const bringOne = async (id) => {
       const was = known.get(id) ?? null;
       const whole = wholeMine.includes(id) ? 'mine' : wholeHome.includes(id) ? 'home' : null;
-      const choice = whole ?? (mine.includes(id) ? 'mine' : homes.includes(id) ? 'home' : null);
+      // A choice can name the clashes it was made on (id@print): if they have changed since, the universe waits again.
+      const named = (list) => list.map((entry) => String(entry).split('@')).find(([chosen]) => chosen === id) ?? null;
+      const pickedMine = named(mine);
+      const pickedHome = named(homes);
+      const choice = whole ?? (pickedMine ? 'mine' : pickedHome ? 'home' : null);
+      const promised = (pickedMine ?? pickedHome)?.[1] ?? null;
       const outcome = await atOneSnapshot(to.db, async (query) => {
         const hereRows = await readUniverse(from.db, hereShape, id);
         const homeRows = await readUniverse({ query }, homeShape, id);
@@ -648,20 +702,25 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
           : flags.deletedHere ? 'deleted here'
             : flags.deletedAtHome && changedHere ? 'deleted at home'
               : null;
-        if (held && !choice) {
-          return { title, flags, held, conflicts: describe(plan.conflicts), more: Math.max(0, plan.conflicts.length - 20), waiting: changedHere, fromHome: plan.fromHome };
+        const print = held === 'conflicts' ? printOfClashes(plan.conflicts, (t, r) => fingerprint(types, t, r, columnsOf(t)).join()) : held;
+        const stale = Boolean(choice && promised && promised !== print);
+        if (held && (!choice || stale)) {
+          return { title, flags, held, print, stale, conflicts: describe(plan.conflicts), more: Math.max(0, plan.conflicts.length - 20), waiting: changedHere, fromHome: plan.fromHome };
         }
         // Deleted in one place: deleted in the other too, or put back from it, all of it.
         if (held === 'deleted here' || held === 'deleted at home') {
           if (choice === 'mine') return replace();
           return { title, flags, chose: 'home', wrote: 0, removed: 0, fromHome: plan.fromHome };
         }
-        // Wherever both changed the same thing, theirs or home's; everything else as it merges.
-        const theirs = choice === 'mine' ? plan.conflicts.map((c) => ({ table: c.table, key: c.key, row: c.here, target: c.home })) : [];
-        await keep(id, title, 'home', theirs);
-        await applyChanges(query, homeShape, homeShape.order, [...plan.write, ...plan.remove, ...theirs]);
+        // Wherever both changed the same thing, theirs or home's; everything else in those rows, and in the
+        // universe, as it merges.
+        const settled = choice === 'mine'
+          ? plan.conflicts.map((c) => ({ table: c.table, key: c.key, row: c.ifMine, target: c.home }))
+          : plan.conflicts.filter((c) => c.ifHome && c.home && c.ifHome !== c.home).map((c) => ({ table: c.table, key: c.key, row: c.ifHome, target: c.home }));
+        if (choice === 'mine') await keep(id, title, 'home', settled);
+        await applyChanges(query, homeShape, homeShape.order, [...plan.write, ...plan.remove, ...settled]);
         return {
-          title, flags, chose: choice, wrote: plan.write.length + theirs.filter((c) => c.row).length, removed: plan.remove.length + theirs.filter((c) => !c.row).length,
+          title, flags, chose: choice, wrote: plan.write.length + settled.filter((c) => c.row).length, removed: plan.remove.length + settled.filter((c) => !c.row).length,
           merged: plan.merged, fromHome: plan.fromHome, settled: choice ? plan.conflicts.length : 0,
         };
       });
@@ -680,10 +739,20 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
       return { id, state: quiet ? 'unchanged' : 'brought', ...outcome };
     };
 
-    // A universe not brought back: the connection's fault (try again), or its own (it cannot be merged as it is).
-    const failed = (id, error) => ({
-      id, state: 'failed', why: lostConnection(error) ? 'connection' : 'data', title: known.get(id)?.title ?? 'A universe', error: error.message,
-    });
+    // A universe not brought back: the connection's fault (try again), or its own (it cannot be merged as it is: what
+    // broke, and how much making one place match the other would replace in each).
+    const failed = async (id, error) => {
+      const title = known.get(id)?.title ?? 'A universe';
+      if (lostConnection(error)) return { id, state: 'failed', why: 'connection', title, error: error.message };
+      let counts = null;
+      try {
+        const hereRows = await readUniverse(from.db, hereShape, id);
+        const homeRows = await readUniverse(to.db, homeShape, id);
+        const plan = planTables({ ...ways, tables, base: known.get(id)?.rows ?? {}, here: hereRows, home: homeRows });
+        counts = { changedHere: plan.write.length + plan.remove.length + plan.conflicts.length, changedAtHome: plan.fromHome + plan.conflicts.length };
+      } catch { /* the counts are a help, not a need */ }
+      return { id, state: 'failed', why: 'data', title, error: error.message, broke: brokeOf(error), ...counts };
+    };
     const done = [];
     const again = [];
     for (const id of ids) {
@@ -692,17 +761,17 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
       } catch (error) {
         // A row pointing to one in a universe not brought back yet: tried again after the others.
         if (error.code === '23503') again.push(id);
-        else done.push(failed(id, error));
+        else done.push(await failed(id, error));
       }
     }
     for (const id of again) {
       try {
         done.push(await bringOne(id));
       } catch (error) {
-        done.push(failed(id, error));
+        done.push(await failed(id, error));
       }
     }
-    return { takenAt: base.takenAt, universes: done };
+    return { takenAt: base.takenAt, universes: done, kept: keptRows };
   } finally {
     await from.done();
     await to.done();

@@ -14,12 +14,13 @@ wherever there is a connection.
 ## The pieces
 
 - `server/awayCopy.js`: `takeCopy` and `bringBack`, the whole of the logic.
-- `server/away.js`: the command Desk runs (`take`, `bring --mine <id> --home <id> --whole-mine <id> --whole-home <id>`), one line of JSON out.
+- `server/away.js`: the command Desk runs (`take`, `check`, `bring --mine <id>[@print] --home <id>[@print] --whole-mine <id> --whole-home <id>`), one line of JSON out.
 - `desk/src/main.js`: `takeAway`, `bringAway`, `store.away`, and the server pointed at the copy while it is set.
 - `desk/src/ui/ui.js`: `renderAway`, the waiting universes and their two choices.
 - Desk keeps it all in `<userData>/away/`: `copy/` (PGlite), `base.json`
-  (a fingerprint of every row as taken), `written-over.jsonl` (every row a
-  choice replaced, in either place; Desk never removes it), and
+  (a fingerprint of every row as taken), `written-over.jsonl` and
+  `written-over.txt` (every row a choice replaced, in either place; Desk never
+  removes them), and
   `previous-copy/` (the copy before, once brought back, kept one more time).
 
 ## The rules
@@ -39,12 +40,25 @@ wherever there is a connection.
    takes the later time); a conflict when they changed the same column.
 4. **A universe with a conflict waits, all of it.** Nothing is written in either
    place until the author chooses, for the things both places changed: **Use
-   mine** or **Use the one at home**. Everything else in it then merges as in
-   rule 3, so a choice never throws away an unrelated change in either place.
-   A universe deleted here waits the same way; it is never deleted at home
+   the one here** or **Use the one at home**. A choice settles only the
+   clashing fields: everything else in those rows, and in the universe, merges
+   as in rule 3, so a choice never throws away an unrelated change in either
+   place. The author sees both values before choosing, and a choice names the
+   clashes it was made on (`id@print`): if they changed since, the universe
+   waits again rather than settling something the author did not see. A
+   universe deleted here waits the same way; it is never deleted at home
    without that word. One that cannot be brought back at all (a row it needs
-   is gone at home) is settled whole instead: home becomes the copy, or the
-   copy becomes home's.
+   is gone at home) says what broke and how much each way replaces, and is
+   settled whole on the author's word: home becomes the copy, or the copy
+   becomes home's. A dropped connection offers no choice: it goes home the
+   next time.
+8. **A copy that is not there is never brought back.** PGlite would make an
+   empty database in its place and every universe would look deleted here;
+   `away.js bring` refuses without the copy's `PG_VERSION`, and Desk offers
+   only "Go back to my Postgres", which was never changed.
+9. **What a choice replaces is kept twice:** each row whole in
+   `written-over.jsonl` (to restore from), and in words with each replaced
+   field's full text in `written-over.txt` (for the author).
 5. **One transaction per universe, at one snapshot.** A change made at home
    while it runs stops it (serialization failure) and it is tried again,
    rather than written over. Rows that trade a unique number (pages reordered)
