@@ -59,6 +59,13 @@ if (SMOKE) {
 
 if (!SMOKE && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => (local ? showApp() : showSettings()));
+// Opening Desk again while it runs (from Applications, Spotlight or the Dock) does not start a second one on macOS:
+// the one running is told to reopen. With its window closed (only hidden) that was ignored, and Desk could not be
+// opened at all short of quitting it (2026-10-20).
+app.on('activate', () => {
+  if (SMOKE || !mainWin) return;
+  if (local) showApp(); else showSettings();
+});
 
 
 // ── The author's agent, at the reach they chose (docs/contesora-desk-intent.md) ──
@@ -1120,6 +1127,17 @@ app.whenReady().then(async () => {
   icon.setTemplateImage(true);
   tray = new Tray(icon);
   refreshTray();
+  // Something to look at at once: Desk settings, saying Contesora is starting, until it has started. Starting reads
+  // the saved connection from the Keychain, and after an update macOS asks first; with nothing on screen, Desk
+  // looked as if it had not opened while that question waited (2026-10-20).
+  showSettings();
+  // Painted before anything that can wait on macOS: the page loaded, and a moment to draw it.
+  const contents = settingsView.webContents;
+  await Promise.race([
+    new Promise((resolve) => (contents.isLoading() ? contents.once('did-finish-load', resolve) : resolve())),
+    new Promise((resolve) => setTimeout(resolve, 2_000)),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 100));
   await startLocal();
   await start();
   refreshTray();
@@ -1261,6 +1279,7 @@ async function smoke() {
     drawing: [...document.querySelectorAll('#drawing-list .row-name')].map((n) => n.textContent),
   })`);
   if (!page.bridge) failures.push('the preload bridge is missing');
+  if (!app.listenerCount('activate')) failures.push('opening Desk again while it runs would do nothing (no activate handler)');
   if (!page.drawing.length) failures.push('Pictures made by is missing from the settings');
   if (page.node) failures.push('the page can reach Node');
 

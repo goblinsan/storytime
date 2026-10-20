@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFileLines, faPanorama, faTableCellsLarge } from '@fortawesome/free-solid-svg-icons';
+import { faFileLines, faGear, faPanorama, faTableCellsLarge } from '@fortawesome/free-solid-svg-icons';
+import { DESK_BUILD } from '../account';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import type { Layers } from '../components/MovementChart';
@@ -189,6 +190,13 @@ export default function UniverseView() {
           <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)} title="Today's pages">
             <FontAwesomeIcon icon={faFileLines} aria-hidden="true" /><span className="uv-bar__label">Today's pages</span>
           </Link>
+          {/* In Contesora Desk, its settings, from here too ("there was no way in from the new universe view"):
+              Desk catches this address and shows them over the app, as it does the sidebar's link. */}
+          {DESK_BUILD && (
+            <a className="editorial-button editorial-button--ghost" href="/desk/open-settings" title="Desk settings">
+              <FontAwesomeIcon icon={faGear} aria-hidden="true" /><span className="uv-bar__label">Desk settings</span>
+            </a>
+          )}
         </span>
       </header>
       <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes[panelKey]), '--uv-panel-tall': px(sizes.panelTall) } as CSSProperties}>
