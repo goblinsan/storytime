@@ -1,7 +1,7 @@
 {
   "name": "contesora-desk",
   "productName": "Contesora Desk",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "description": "Your own agent, answering your requests on Contesora.",
   "private": true,
   "type": "module",
