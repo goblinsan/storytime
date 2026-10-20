@@ -9,8 +9,8 @@ import { r2Enabled, r2Has, r2SignedUrl } from './r2.js';
  * is a new version, here and in desk/package.json.
  */
 export const DESK_RELEASE = {
-  version: '0.2.14',
-  key: 'downloads/contesora-desk/Contesora-Desk-0.2.14-arm64.dmg',
+  version: '0.2.15',
+  key: 'downloads/contesora-desk/Contesora-Desk-0.2.15-arm64.dmg',
   platform: 'macOS 13 or later, Apple silicon',
 };
 
