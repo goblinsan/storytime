@@ -116,8 +116,17 @@ describe('drawing through one way', () => {
     expect(asked.every((g) => g[1].inputs.ckpt_name === 'desk.safetensors')).toBe(true);
   }, 60_000);
 
-  it('uses the universe\'s own source over the Desk\'s choice', async () => {
+  // "yes, Desk's choice apply for image generation service to every universe" (the operator, 2026-10-19).
+  it('draws with the Desk\'s choice in a universe with its own source too', async () => {
     desk('desk.safetensors');
+    const before = graphs.length;
+    const payload = await settled(await file(owned, 'character_image_request', { characterId: ids.ownCharacterId }));
+    expect(payload.failed).toBeUndefined();
+    expect(graphs.slice(before).map((g) => g[1].inputs.ckpt_name)).toEqual(['desk.safetensors']);
+  });
+
+  it('draws with the universe\'s own source when nothing is chosen in Desk', async () => {
+    delete process.env.CONTESORA_DESK_PICTURES;
     const before = graphs.length;
     const payload = await settled(await file(owned, 'character_image_request', { characterId: ids.ownCharacterId }));
     expect(payload.failed).toBeUndefined();

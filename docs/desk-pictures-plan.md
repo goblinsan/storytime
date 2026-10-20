@@ -1,8 +1,10 @@
 # Pictures from Desk
 
 The author chooses where pictures come from, once, in Desk settings, and every
-universe draws with it. A universe's own image source still wins, so Void
-Requiem keeps its ComfyUI. Decided with the operator on 2026-09-26.
+universe draws with it. Decided with the operator on 2026-09-26; on 2026-10-19
+the operator made Desk's choice win over a universe's own image source too
+("yes, Desk's choice apply for image generation service to every universe"),
+so a universe's own source draws only when nothing is chosen in Desk.
 
 ## What the author can choose
 
@@ -33,10 +35,11 @@ Requiem keeps its ComfyUI. Decided with the operator on 2026-09-26.
   for pictures: `findPictureSource(projectId, sourceId)`, then
   `drawPictures(source, { positive, negative, width, height, seed })`. It
   hands back picture URLs the app already knows how to show.
-- **Where the source comes from.** The universe's default image source (a
-  row in `image_sources`, as today), else the Desk's choice, which Desk hands
-  its server in `CONTESORA_DESK_PICTURES` (JSON: service, model, address,
-  pictures per ask). The Desk's choice is never written to the shared
+- **Where the source comes from.** The Desk's choice, for every universe,
+  which Desk hands its server in a file it names
+  (`CONTESORA_DESK_PICTURES_FILE`, rewritten when the choice changes; or
+  `CONTESORA_DESK_PICTURES` outright), else the universe's default image
+  source (a row in `image_sources`). The Desk's choice is never written to the shared
   database: it belongs to this Mac, and the site and the workstation cannot
   use a key that is in this Mac's Keychain.
 - **Keys** stay out of the database, as today: a universe's source names an

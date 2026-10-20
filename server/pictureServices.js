@@ -6,12 +6,13 @@
  * creature, a technology, a panel -- finds its source here and draws through
  * here, so a new service is added once and every kind of picture gets it.
  *
- * A source is the universe's own default image source (a row in
- * image_sources), else the one chosen in Contesora Desk. The Desk's choice
- * belongs to that computer: Desk hands it to its server in
- * CONTESORA_DESK_PICTURES, and it is never written to the database, which the
- * site and the workstation share and whose servers cannot use a key kept in
- * this Mac's Keychain.
+ * A source is the one chosen in Contesora Desk, for every universe ("yes,
+ * Desk's choice apply for image generation service to every universe", the
+ * operator, 2026-10-19), else the universe's own default image source (a row
+ * in image_sources). The Desk's choice belongs to that computer: Desk hands it
+ * to its server (CONTESORA_DESK_PICTURES, or the file it names), and it is
+ * never written to the database, which the site and the workstation share and
+ * whose servers cannot use a key kept in this Mac's Keychain.
  */
 import { readFileSync } from 'node:fs';
 import { cannotDraw, codexReady, drawWithCodex, pictureRequest } from './codexDraw.js';
@@ -71,18 +72,20 @@ export const noPictureSource = () => (isDesk()
   : 'no image source is configured for this universe');
 
 /**
- * The source a request draws with: the one it names, else the universe's
- * default, else the Desk's choice. Null when there is none. Given the
- * database, so the prompt builders that use it stay free of one.
+ * The source a request draws with: the one it names, else the Desk's choice,
+ * which applies to every universe, else the universe's own default. Null when
+ * there is none. Given the database, so the prompt builders that use it stay
+ * free of one.
  */
 export async function findPictureSource(database, projectId, sourceId) {
   if (sourceId === 'desk') return deskPictureSource();
   if (sourceId) return (await database.get('SELECT * FROM image_sources WHERE id = ? AND project_id = ?', sourceId, projectId)) ?? null;
-  const own = await database.get(
+  const desk = deskPictureSource();
+  if (desk) return desk;
+  return (await database.get(
     'SELECT * FROM image_sources WHERE project_id = ? AND is_default ORDER BY updated_at DESC LIMIT 1',
     projectId,
-  );
-  return own ?? deskPictureSource();
+  )) ?? null;
 }
 
 /**
