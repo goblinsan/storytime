@@ -14,7 +14,7 @@ wherever there is a connection.
 ## The pieces
 
 - `server/awayCopy.js`: `takeCopy` and `bringBack`, the whole of the logic.
-- `server/away.js`: the command Desk runs (`take`, `bring --mine <id> --home <id>`), one line of JSON out.
+- `server/away.js`: the command Desk runs (`take`, `bring --mine <id> --home <id> --whole-mine <id> --whole-home <id>`), one line of JSON out.
 - `desk/src/main.js`: `takeAway`, `bringAway`, `store.away`, and the server pointed at the copy while it is set.
 - `desk/src/ui/ui.js`: `renderAway`, the waiting universes and their two choices.
 - Desk keeps it all in `<userData>/away/`: `copy/` (PGlite), `base.json`
@@ -38,9 +38,13 @@ wherever there is a connection.
    in both places: one row when they changed different columns (`updated_at`
    takes the later time); a conflict when they changed the same column.
 4. **A universe with a conflict waits, all of it.** Nothing is written in either
-   place until the author chooses: **Use mine** (home becomes the copy) or
-   **Use the one at home** (the copy becomes home's). A universe deleted here
-   waits the same way; it is never deleted at home without that word.
+   place until the author chooses, for the things both places changed: **Use
+   mine** or **Use the one at home**. Everything else in it then merges as in
+   rule 3, so a choice never throws away an unrelated change in either place.
+   A universe deleted here waits the same way; it is never deleted at home
+   without that word. One that cannot be brought back at all (a row it needs
+   is gone at home) is settled whole instead: home becomes the copy, or the
+   copy becomes home's.
 5. **One transaction per universe, at one snapshot.** A change made at home
    while it runs stops it (serialization failure) and it is tried again,
    rather than written over. Rows that trade a unique number (pages reordered)

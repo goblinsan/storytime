@@ -168,33 +168,55 @@ describe('taking a copy away and bringing it back', () => {
   }, 60_000);
 
   it('holds a universe changed the same way in both places until the author chooses, and keeps what a choice writes over', async () => {
+    const kept = async () => (await readFile(keptFile, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
     await here.query(`UPDATE characters SET description = 'Chose the railing.' WHERE id = 'c1'`);
     await here.query(`UPDATE characters SET role = 'navigator' WHERE id = 'c2'`);
     await home.query(`UPDATE characters SET description = 'Chose the ladder.' WHERE id = 'c1'`);
+    await home.query(`UPDATE characters SET role = 'broker' WHERE id = 'c3'`);
 
     const held = await bring();
     expect(stateOf(held, ids.a)).toMatchObject({
-      state: 'held', held: 'conflicts', waiting: 1,
+      state: 'held', held: 'conflicts', waiting: 1, fromHome: 1,
       conflicts: [{ kind: 'character', name: 'Lyra', how: 'changed in both places', fields: ['description'] }],
     });
     // Nothing is written either way while it waits.
     expect(await row(home, `SELECT role FROM characters WHERE id = 'c2'`)).toEqual({ role: 'admiral' });
     expect(await row(here, `SELECT description FROM characters WHERE id = 'c1'`)).toEqual({ description: 'Chose the railing.' });
 
+    // Theirs where both changed the same thing; everything else merges: their other change goes home, home's stays.
     const mine = await bring({ mine: [ids.a] });
-    expect(stateOf(mine, ids.a)).toMatchObject({ state: 'brought', chose: 'mine' });
-    expect(await row(home, `SELECT description, role FROM characters WHERE id = 'c1'`)).toMatchObject({ description: 'Chose the railing.' });
+    expect(stateOf(mine, ids.a)).toMatchObject({ state: 'brought', chose: 'mine', settled: 1 });
+    expect(await row(home, `SELECT description FROM characters WHERE id = 'c1'`)).toEqual({ description: 'Chose the railing.' });
     expect(await row(home, `SELECT role FROM characters WHERE id = 'c2'`)).toEqual({ role: 'navigator' });
-    const kept = (await readFile(keptFile, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-    expect(kept.some((k) => k.side === 'home' && k.table === 'characters' && k.row.description === 'Chose the ladder.')).toBe(true);
+    expect(await row(home, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
+    expect(await row(here, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
+    expect((await kept()).filter((k) => k.side === 'home').map((k) => k.row.description)).toEqual(['Chose the ladder.']);
 
+    // The one at home where both changed the same thing; their other change still goes home.
     await here.query(`UPDATE characters SET description = 'Back to the railing.' WHERE id = 'c1'`);
+    await here.query(`UPDATE characters SET role = 'helmsman' WHERE id = 'c2'`);
     await home.query(`UPDATE characters SET description = 'Back to the ladder.' WHERE id = 'c1'`);
     const homes = await bring({ homes: [ids.a] });
     expect(stateOf(homes, ids.a)).toMatchObject({ state: 'brought', chose: 'home' });
     expect(await row(here, `SELECT description FROM characters WHERE id = 'c1'`)).toEqual({ description: 'Back to the ladder.' });
-    const keptAfter = (await readFile(keptFile, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-    expect(keptAfter.some((k) => k.side === 'here' && k.row.description === 'Back to the railing.')).toBe(true);
+    expect(await row(home, `SELECT role FROM characters WHERE id = 'c2'`)).toEqual({ role: 'helmsman' });
+    expect((await kept()).some((k) => k.side === 'here' && k.row.description === 'Back to the railing.')).toBe(true);
+    expect(await snapshot(here, ids.a)).toEqual(await snapshot(home, ids.a));
+  }, 60_000);
+
+  it('settles whole a universe that could not be brought back: one place becomes the other', async () => {
+    await here.query(`UPDATE characters SET description = 'All of mine.' WHERE id = 'c1'`);
+    await home.query(`UPDATE characters SET role = 'only at home' WHERE id = 'c3'`);
+    expect(stateOf(await bring({ wholeMine: [ids.a] }), ids.a)).toMatchObject({ state: 'brought', chose: 'mine', whole: true });
+    expect(await row(home, `SELECT description FROM characters WHERE id = 'c1'`)).toEqual({ description: 'All of mine.' });
+    expect(await row(home, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
+
+    await here.query(`UPDATE characters SET role = 'only here' WHERE id = 'c2'`);
+    expect(stateOf(await bring({ wholeHome: [ids.a] }), ids.a)).toMatchObject({ state: 'brought', chose: 'home', whole: true });
+    expect(await row(here, `SELECT role FROM characters WHERE id = 'c2'`)).toEqual({ role: 'helmsman' });
+    const kept = (await readFile(keptFile, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    expect(kept.some((k) => k.side === 'home' && k.row.role === 'only at home')).toBe(true);
+    expect(kept.some((k) => k.side === 'here' && k.row.role === 'only here')).toBe(true);
     expect(await snapshot(here, ids.a)).toEqual(await snapshot(home, ids.a));
   }, 60_000);
 

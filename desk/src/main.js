@@ -584,7 +584,8 @@ async function renderPdfInDesk(url, { timeoutMs = 120_000 } = {}) {
 }
 
 async function restartLocal() {
-  local?.stop();
+  // The server before is gone, its database closed, before another opens it.
+  await local?.stop();
   local = null;
   appLoadedFor = null;
   const started = await startLocal();
@@ -693,11 +694,13 @@ async function whileStopped(busy, work) {
   if (awayBusy) throw new Error('Desk is already doing that.');
   awayBusy = busy;
   awaySaid = null;
-  local?.stop();
+  const stopping = local?.stop();
   local = null;
   appLoadedFor = null;
   await push();
   try {
+    // Nothing opens the copy while the server that had it open is still closing it.
+    await stopping;
     return await work();
   } finally {
     awayBusy = null;
@@ -732,15 +735,20 @@ async function takeAway() {
 }
 
 /**
- * Brings the copy back. `mine` and `homes` are universes the author has settled: the one at home becomes the copy,
- * or the copy becomes the one at home. With nothing left waiting, Contesora is on the Postgres again.
+ * Brings the copy back. `mine` and `homes` are universes the author has settled: theirs or home's wherever both
+ * changed the same thing; `wholeMine` and `wholeHome` settle one that could not be brought back at all, whole
+ * (server/awayCopy.js). With nothing left waiting, Contesora is on the Postgres again.
  */
-async function bringAway({ mine = [], homes = [] } = {}) {
+async function bringAway({ mine = [], homes = [], wholeMine = [], wholeHome = [] } = {}) {
   const s = store.get();
   if (!s.away) throw new Error('There is no copy to bring back.');
   if (!store.readSecret('postgres-url')) throw new Error('Desk no longer has your Postgres connection string. Choose it again under Change.');
   return whileStopped('bringing', async () => {
-    const { result } = await awayCommand(['bring', ...mine.flatMap((id) => ['--mine', id]), ...homes.flatMap((id) => ['--home', id])]);
+    const { result } = await awayCommand([
+      'bring',
+      ...mine.flatMap((id) => ['--mine', id]), ...homes.flatMap((id) => ['--home', id]),
+      ...wholeMine.flatMap((id) => ['--whole-mine', id]), ...wholeHome.flatMap((id) => ['--whole-home', id]),
+    ]);
     if (!result.ok) {
       awaySaid = { tone: 'bad', text: awayWords(result), state: result.state };
       return { ok: false, error: awaySaid.text };
@@ -989,10 +997,10 @@ function registerIpc() {
   handle('desk:save-storage', (choice) => saveStorage(choice ?? {}));
   handle('desk:update-database', () => updateDatabase());
   handle('desk:take-away', () => takeAway());
-  handle('desk:bring-back', (choices) => bringAway({
-    mine: Array.isArray(choices?.mine) ? choices.mine.map(String) : [],
-    homes: Array.isArray(choices?.homes) ? choices.homes.map(String) : [],
-  }));
+  handle('desk:bring-back', (choices) => {
+    const ids = (key) => (Array.isArray(choices?.[key]) ? choices[key].map(String) : []);
+    return bringAway({ mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });
+  });
   handle('desk:update-then-bring', () => updateThenBring());
   handle('desk:show-kept', () => { if (existsSync(awayPaths().kept)) shell.showItemInFolder(awayPaths().kept); });
   handle('desk:open-app', () => { showApp(); });

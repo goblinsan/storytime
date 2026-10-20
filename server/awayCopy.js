@@ -20,9 +20,11 @@
  *   things in it (the later time it was updated wins); when they changed the
  *   same thing differently it is a conflict. A universe with a conflict is
  *   held, all of it, and left as it is in both places until the author says
- *   which to use: theirs (the universe at home becomes the copy) or the one at
- *   home (the copy becomes the one at home). A universe deleted here is held
- *   the same way: it is never deleted at home without that word.
+ *   which to use where both changed the same thing: theirs, or the one at
+ *   home; everything else in it then merges as above. A universe deleted here
+ *   is held the same way: it is never deleted at home without that word. One
+ *   that cannot be brought back at all (a row it needs is gone at home) can be
+ *   settled whole: home becomes the copy, or the copy becomes home's.
  * Each universe goes home in one transaction that reads and writes at one
  * snapshot, so a change made at home meanwhile stops it, and it is tried
  * again, rather than being written over. After it, the copy of that universe
@@ -528,12 +530,15 @@ async function atOneSnapshot(db, fn) {
 }
 
 /**
- * Brings the copy back (see the top of this file). `mine` and `homes` are universes the author has settled: for
- * those in `mine` the universe at home becomes the copy; for those in `homes` the copy becomes the one at home.
- * Every row such a choice writes over is kept first, a line each, in `keptFile`. Either database may be a connection
- * string or an open driver. Resolves with what happened to each universe.
+ * Brings the copy back (see the top of this file). The author settles a universe that waits with `mine` or `homes`:
+ * wherever both places changed the same thing, theirs or the one at home; everything else merges as it would have.
+ * A universe deleted in one place is deleted in the other (`mine` for one deleted here, `homes` for one deleted at
+ * home) or put back from it. A universe that could not be brought back at all is settled whole with `wholeMine` (the
+ * one at home becomes the copy) or `wholeHome` (the copy becomes the one at home). Every row a choice writes over is
+ * kept first, a line each, in `keptFile`. Either database may be a connection string or an open driver. Resolves
+ * with what happened to each universe.
  */
-export async function bringBack({ here, home, baseFile, keptFile, mine = [], homes = [], now = () => new Date() }) {
+export async function bringBack({ here, home, baseFile, keptFile, mine = [], homes = [], wholeMine = [], wholeHome = [], now = () => new Date() }) {
   const base = await readBase(baseFile);
   const from = await reach(here);
   const to = await reach(home);
@@ -573,7 +578,8 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
 
     const bringOne = async (id) => {
       const was = known.get(id) ?? null;
-      const choice = mine.includes(id) ? 'mine' : homes.includes(id) ? 'home' : null;
+      const whole = wholeMine.includes(id) ? 'mine' : wholeHome.includes(id) ? 'home' : null;
+      const choice = whole ?? (mine.includes(id) ? 'mine' : homes.includes(id) ? 'home' : null);
       const outcome = await atOneSnapshot(to.db, async (query) => {
         const hereRows = await readUniverse(from.db, hereShape, id);
         const homeRows = await readUniverse({ query }, homeShape, id);
@@ -584,24 +590,38 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
           deletedHere: Boolean(was) && !hereRows.stories.length && homeRows.stories.length > 0,
           deletedAtHome: Boolean(was) && hereRows.stories.length > 0 && !homeRows.stories.length,
         };
-        if (choice === 'home') return { title, flags, chose: 'home', wrote: 0, removed: 0, fromHome: 0 };
-        if (choice === 'mine') {
+        // Whole: one place becomes the other, nothing merged (the copy taking home's is done below, as it always is).
+        const replace = async () => {
           const changes = differences({ ...ways, tables, from: hereRows, to: homeRows });
           await keep(id, 'home', changes);
           await applyChanges(query, homeShape, homeShape.order, changes);
-          return { title, flags, chose: 'mine', wrote: changes.filter((c) => c.row).length, removed: changes.filter((c) => !c.row).length, fromHome: 0 };
-        }
+          return { title, flags, chose: 'mine', whole: true, wrote: changes.filter((c) => c.row).length, removed: changes.filter((c) => !c.row).length, fromHome: 0 };
+        };
+        if (whole === 'home') return { title, flags, chose: 'home', whole: true, wrote: 0, removed: 0, fromHome: 0 };
+        if (whole === 'mine') return replace();
+
         const plan = planTables({ ...ways, tables, base: was?.rows ?? {}, here: hereRows, home: homeRows });
         const changedHere = plan.write.length + plan.remove.length;
         const held = plan.conflicts.length ? 'conflicts'
           : flags.deletedHere ? 'deleted here'
             : flags.deletedAtHome && changedHere ? 'deleted at home'
               : null;
-        if (held) {
+        if (held && !choice) {
           return { title, flags, held, conflicts: describe(plan.conflicts), more: Math.max(0, plan.conflicts.length - 20), waiting: changedHere, fromHome: plan.fromHome };
         }
-        await applyChanges(query, homeShape, homeShape.order, [...plan.write, ...plan.remove]);
-        return { title, flags, chose: null, wrote: plan.write.length, removed: plan.remove.length, merged: plan.merged, fromHome: plan.fromHome };
+        // Deleted in one place: deleted in the other too, or put back from it, all of it.
+        if (held === 'deleted here' || held === 'deleted at home') {
+          if (choice === 'mine') return replace();
+          return { title, flags, chose: 'home', wrote: 0, removed: 0, fromHome: plan.fromHome };
+        }
+        // Wherever both changed the same thing, theirs or home's; everything else as it merges.
+        const theirs = choice === 'mine' ? plan.conflicts.map((c) => ({ table: c.table, key: c.key, row: c.here, target: c.home })) : [];
+        await keep(id, 'home', theirs);
+        await applyChanges(query, homeShape, homeShape.order, [...plan.write, ...plan.remove, ...theirs]);
+        return {
+          title, flags, chose: choice, wrote: plan.write.length + theirs.filter((c) => c.row).length, removed: plan.remove.length + theirs.filter((c) => !c.row).length,
+          merged: plan.merged, fromHome: plan.fromHome, settled: choice ? plan.conflicts.length : 0,
+        };
       });
       if (outcome.held) return { id, state: 'held', ...outcome };
 

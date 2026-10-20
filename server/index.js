@@ -1,5 +1,5 @@
 import app from './app.js';
-import { databaseStatus, migrate, pendingMigrations } from './db.js';
+import { close, databaseStatus, migrate, pendingMigrations } from './db.js';
 import { deskStartup } from './deskDatabase.js';
 import { setDeskOrigin } from './deskAgent.js';
 import { startRelaySweep, startRequestSweep } from './routes/generatedDrafts.js';
@@ -90,3 +90,17 @@ const server = app.listen(PORT, host, () => {
     startRelaySweep();
   }
 });
+
+// Desk stops this server to start it again on another database (a copy taken away, or brought back). A database kept
+// in a folder (PGlite) is closed before the process goes, so whatever opens the folder next finds it whole; Desk waits
+// for this exit before it does.
+if (profile === 'desk') {
+  let closing = false;
+  process.on('SIGTERM', () => {
+    if (closing) return;
+    closing = true;
+    server.close();
+    setTimeout(() => process.exit(0), 4_000).unref();
+    close().catch(() => {}).finally(() => process.exit(0));
+  });
+}

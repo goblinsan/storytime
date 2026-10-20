@@ -107,13 +107,18 @@ export function startServer({
     });
   });
 
+  /** Stops it; resolves once the process has gone (its database closed), so nothing else opens that database first. */
   function stop() {
     stopping = true;
+    const gone = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => child.once('exit', () => resolve()));
     if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');
-      setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 5_000).unref();
+      setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, 5_000).unref();
     }
     log.end();
+    return gone;
   }
 
   return started;

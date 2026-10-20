@@ -4,7 +4,7 @@
  * and bringing it back (server/awayCopy.js), as Contesora Desk asks:
  *
  *   node server/away.js take
- *   node server/away.js bring [--mine <universe id>]... [--home <universe id>]...
+ *   node server/away.js bring [--mine <id>]... [--home <id>]... [--whole-mine <id>]... [--whole-home <id>]...
  *
  * Reads CONTESORA_AWAY_HOME_URL (the author's Postgres), CONTESORA_AWAY_DIR
  * (the folder the copy is kept in), CONTESORA_AWAY_BASE (the file of what the
@@ -21,17 +21,16 @@ import { AwayError, bringBack, takeCopy } from './awayCopy.js';
 const [command, ...rest] = process.argv.slice(2);
 const print = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const usage = () => {
-  process.stderr.write('usage: node server/away.js take | bring [--mine <id>]... [--home <id>]...\n');
+  process.stderr.write('usage: node server/away.js take | bring [--mine <id>]... [--home <id>]... [--whole-mine <id>]... [--whole-home <id>]...\n');
   process.exit(64);
 };
 
 if (!['take', 'bring'].includes(command)) usage();
-const mine = [];
-const homes = [];
+const chosen = { '--mine': [], '--home': [], '--whole-mine': [], '--whole-home': [] };
 for (let i = 0; i < rest.length; i += 2) {
   const [flag, id] = [rest[i], rest[i + 1]];
-  if (!id || !['--mine', '--home'].includes(flag)) usage();
-  (flag === '--mine' ? mine : homes).push(id);
+  if (!id || !chosen[flag]) usage();
+  chosen[flag].push(id);
 }
 const home = process.env.CONTESORA_AWAY_HOME_URL;
 const dir = process.env.CONTESORA_AWAY_DIR;
@@ -46,7 +45,10 @@ const EXIT = { ahead: 2, behind: 4, empty: 4, occupied: 5, unfaithful: 5 };
 try {
   const result = command === 'take'
     ? await takeCopy({ home, here, baseFile })
-    : await bringBack({ here, home, baseFile, keptFile: process.env.CONTESORA_AWAY_KEPT || null, mine, homes });
+    : await bringBack({
+      here, home, baseFile, keptFile: process.env.CONTESORA_AWAY_KEPT || null,
+      mine: chosen['--mine'], homes: chosen['--home'], wholeMine: chosen['--whole-mine'], wholeHome: chosen['--whole-home'],
+    });
   print({ ok: true, ...result });
 } catch (error) {
   if (error instanceof AwayError) {

@@ -160,29 +160,45 @@ function heldNote(u) {
   ].filter(Boolean).join(' ');
 }
 
-/** The two ways to settle a universe waiting for the author: their copy, or the one at home. */
+/**
+ * The two ways to settle a universe waiting for the author, as [label, question, choices]: where both places changed
+ * the same thing, theirs or the one at home (everything else still merges); one deleted in one place, deleted in the
+ * other or put back; one that could not be brought back at all, whole.
+ */
 function heldChoices(u) {
   const t = u.title;
   if (u.held === 'deleted here') {
-    return [['Delete it at home too', `Delete ${t} at home too? Desk keeps what it deletes in a file.`], ['Keep it', `Keep ${t}? It comes back into your copy as it is at home.`]];
+    return [
+      ['Delete it at home too', `Delete ${t} at home too? Desk keeps what it deletes in a file.`, { mine: [u.id] }],
+      ['Keep it', `Keep ${t}? It comes back into your copy as it is at home.`, { homes: [u.id] }],
+    ];
   }
   if (u.held === 'deleted at home') {
-    return [['Put it back at home', `Put ${t} back at home, as it is in your copy?`], ['Delete it here too', `Delete ${t} from your copy too? Desk keeps what it deletes in a file.`]];
+    return [
+      ['Put it back at home', `Put ${t} back at home, as it is in your copy?`, { mine: [u.id] }],
+      ['Delete it here too', `Delete ${t} from your copy too? Desk keeps what it deletes in a file.`, { homes: [u.id] }],
+    ];
+  }
+  if (u.held === 'failed') {
+    return [
+      ['Use mine', `Make ${t} at home the same as your copy? What changed there while you were away is replaced. Desk keeps what it replaces in a file.`, { wholeMine: [u.id] }],
+      ['Use the one at home', `Make your copy of ${t} the same as the one at home? What you changed in it here is replaced. Desk keeps what it replaces in a file.`, { wholeHome: [u.id] }],
+    ];
   }
   return [
-    ['Use mine', `Use your copy of ${t}? The one at home becomes your copy, and what changed there while you were away is replaced. Desk keeps what it replaces in a file.`],
-    ['Use the one at home', `Use the one at home for ${t}? Your copy becomes the one at home, and what you changed in it here is replaced. Desk keeps what it replaces in a file.`],
+    ['Use mine', `Where both places changed the same thing in ${t}, use what you did here? Everything else you changed still goes home, and what changed only at home stays. Desk keeps what it replaces in a file.`, { mine: [u.id] }],
+    ['Use the one at home', `Where both places changed the same thing in ${t}, keep what is at home? Everything else you changed still goes home. Desk keeps what it replaces in a file.`, { homes: [u.id] }],
   ];
 }
 
 function heldRow(u, off) {
-  const [[mineLabel, mineAsk], [homeLabel, homeAsk]] = heldChoices(u);
+  const [[mineLabel, mineAsk, mineChoice], [homeLabel, homeAsk, homeChoice]] = heldChoices(u);
   const choose = (choices, question) => () => { if (window.confirm(question)) act(() => window.desk.bringBack(choices)); };
   return el('li', { class: 'row' },
     el('span', { class: 'row-name serif' }, u.title),
     el('span', { class: 'row-actions' },
-      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: `held:${u.id}:mine` }, onclick: choose({ mine: [u.id] }, mineAsk) }, mineLabel),
-      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: `held:${u.id}:home` }, onclick: choose({ homes: [u.id] }, homeAsk) }, homeLabel)),
+      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: `held:${u.id}:mine` }, onclick: choose(mineChoice, mineAsk) }, mineLabel),
+      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: `held:${u.id}:home` }, onclick: choose(homeChoice, homeAsk) }, homeLabel)),
     el('p', { class: 'row-note' }, heldNote(u)));
 }
 
