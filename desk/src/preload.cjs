@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('desk', {
   bringBack: (choices) => ask('desk:bring-back', choices),
   updateThenBring: () => ask('desk:update-then-bring'),
   showKept: () => ask('desk:show-kept'),
+  awayConnection: (url) => ask('desk:away-connection', url),
+  confirm: (asked) => ask('desk:confirm', asked),
   openApp: () => ask('desk:open-app'),
   onState: (fn) => {
     const listener = (_event, state) => fn(state);

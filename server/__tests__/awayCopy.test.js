@@ -10,7 +10,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AwayError, bringBack, readUniverse, shapeOf, takeCopy } from '../awayCopy.js';
+import { AwayError, bringBack, readableOf, readUniverse, shapeOf, takeCopy } from '../awayCopy.js';
 import { migrateWith, openDriver } from '../dbDrivers.js';
 
 const connectionString = process.env.CONTESORA_TEST_DATABASE_URL || process.env.STORYTIME_TEST_DATABASE_URL;
@@ -177,7 +177,7 @@ describe('taking a copy away and bringing it back', () => {
     const held = await bring();
     expect(stateOf(held, ids.a)).toMatchObject({
       state: 'held', held: 'conflicts', waiting: 1, fromHome: 1,
-      conflicts: [{ kind: 'character', name: 'Lyra', how: 'changed in both places', fields: ['description'] }],
+      conflicts: [{ kind: 'character', name: 'Lyra', how: 'changed in both places', fields: [{ field: 'description', here: 'Chose the railing.', home: 'Chose the ladder.' }] }],
     });
     // Nothing is written either way while it waits.
     expect(await row(home, `SELECT role FROM characters WHERE id = 'c2'`)).toEqual({ role: 'admiral' });
@@ -191,6 +191,8 @@ describe('taking a copy away and bringing it back', () => {
     expect(await row(home, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
     expect(await row(here, `SELECT role FROM characters WHERE id = 'c3'`)).toEqual({ role: 'broker' });
     expect((await kept()).filter((k) => k.side === 'home').map((k) => k.row.description)).toEqual(['Chose the ladder.']);
+    // And in words, beside it.
+    expect(await readFile(readableOf(keptFile), 'utf8')).toMatch(/Atlas of Brass, replaced at home: the character "Lyra"/);
 
     // The one at home where both changed the same thing; their other change still goes home.
     await here.query(`UPDATE characters SET description = 'Back to the railing.' WHERE id = 'c1'`);

@@ -313,11 +313,25 @@ code { font: 0.84em var(--mono); color: var(--ink); }
 
 /* Away: a copy of every universe, on this Mac */
 .away { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
-.away-title { margin: 0 0 4px; font: 600 0.98rem/1.3 var(--serif); color: var(--ink); }
+.away-title { margin: 0 0 4px; font: 600 1rem/1.3 var(--serif); color: var(--ink); }
 .away .hint { margin: 0 0 12px; }
+.away .away-lede { color: var(--body); font-size: 0.93rem; }
 #storage-summary .away .actions { margin-top: 0; }
-.away .held { margin: 14px 0 6px; }
+/* How the last copy or bring-back went: read first, in the body's own type, its tone on a dot rather than in the
+   text (in light mode the bad tone is the link color). */
+.away-said { display: flex; align-items: flex-start; gap: 8px; max-width: 60ch; margin: 0 0 12px; color: var(--ink); font-size: 0.93rem; }
+.away .ask { margin: 0 0 12px; }
+.away .ask .hint { margin: 0 0 10px; }
+.away-connection { margin: 12px 0 0; max-width: 60ch; }
+.held-intro { margin: 18px 0 0; color: var(--ink); font-weight: 600; font-size: 0.93rem; }
+.away .held { margin: 6px 0 6px; }
 .away .held + .hint { margin: 0; }
+.held-things p { margin: 0 0 2px; }
+.held-things details { margin: 2px 0; }
+.held-things summary { color: var(--accent); cursor: pointer; }
+.choice-button[aria-pressed="true"] { border-color: var(--accent); background: var(--linen); font-weight: 600; }
+.dot[data-tone="warn"] { background: var(--warn); }
+.dot[data-tone="quiet"] { background: var(--muted); }
 .check-result[data-tone="warn"] { color: var(--warn); }
 
 /* Your agent */

@@ -384,13 +384,30 @@ const nameOf = (row) => {
   return null;
 };
 const kindOf = (table) => KINDS[table] ?? table.replace(/_/g, ' ');
+
+/** A value as the author reads it, kept short: what each place has, so a choice is never made blind. */
+function shown(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return `a file of ${value.length} bytes`;
+  const text = typeof value === 'string' ? value : value instanceof Date ? value.toISOString().slice(0, 10) : JSON.stringify(value);
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > 140 ? `${flat.slice(0, 139)}…` : flat;
+}
+
 const describe = (conflicts) => conflicts.slice(0, 20).map((c) => ({
   table: c.table,
   kind: kindOf(c.table),
   name: nameOf(c.here ?? c.home),
   how: !c.here ? 'deleted here, changed at home' : !c.home ? 'changed here, deleted at home' : c.fields?.length ? 'changed in both places' : 'added in both places',
-  fields: (c.fields ?? []).map((f) => f.replace(/_/g, ' ')),
+  fields: (c.fields ?? []).map((f) => ({ field: f.replace(/_/g, ' '), here: shown(c.here?.[f]), home: shown(c.home?.[f]) })),
 }));
+
+/** A failure that is the connection's (try again), not the universe's (it cannot be merged as it is). */
+const lostConnection = (error) => /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EHOSTUNREACH|ENETUNREACH|57P01|57P02|57P03|08000|08001|08003|08004|08006)$/.test(String(error?.code))
+  || /connection terminated|connection (was )?closed|connection error/i.test(String(error?.message));
+
+/** The file in words beside the file of rows a choice replaced. */
+export const readableOf = (keptFile) => keptFile.replace(/\.jsonl$/, '') + '.txt';
 
 /** JSON for the files kept, with bytes as text. */
 const toFile = (value) => JSON.stringify(value, (_key, v) => {
@@ -515,6 +532,24 @@ export async function takeCopy({ home, here, baseFile, now = new Date() }) {
   }
 }
 
+/**
+ * Whether `home` is the database the copy came from, before Desk keeps a connection string the author entered again
+ * (a password changed at home, say): how many of the copy's universes it holds, and where its schema stands.
+ */
+export async function checkHome({ home, baseFile }) {
+  const base = await readBase(baseFile);
+  const to = await reach(home);
+  try {
+    const status = await statusWith(to.db);
+    if (status.state === 'empty') return { state: 'empty', found: 0, of: base.universes.length };
+    const ids = base.universes.map((u) => u.id);
+    const found = ids.length ? (await to.db.query("SELECT count(*)::int AS n FROM stories WHERE type = 'universe' AND id = ANY($1)", [ids])).rows[0].n : 0;
+    return { state: status.state, found, of: ids.length };
+  } finally {
+    await to.done();
+  }
+}
+
 /** Runs `fn` in one transaction that reads and writes at one snapshot, again when a change made meanwhile stops it. */
 async function atOneSnapshot(db, fn) {
   for (let attempt = 1; ; attempt += 1) {
@@ -551,9 +586,16 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
     const keysOf = (t) => homeShape.keys.get(t) ?? hereShape.keys.get(t) ?? ['id'];
     const columnsOf = (t) => base.columns[t] ?? (hereShape.columns.get(t) ?? []).filter((c) => homeShape.types.has(`${t}.${c}`));
     const ways = { types, keysOf, columnsOf };
-    const keep = async (universe, side, changes) => {
-      const lines = changes.filter((c) => c.target).map((c) => toFile({ at: now().toISOString(), universe, side, table: c.table, row: c.target }));
-      if (lines.length && keptFile) await appendFile(keptFile, `${lines.join('\n')}\n`, { mode: 0o600 });
+    // Every row a choice replaces: whole, a line each, to restore from; and in words beside it, for the author.
+    const keep = async (universe, title, side, changes) => {
+      const kept = changes.filter((c) => c.target);
+      if (!kept.length || !keptFile) return;
+      const at = now();
+      await appendFile(keptFile, `${kept.map((c) => toFile({ at: at.toISOString(), universe, title, side, table: c.table, row: c.target })).join('\n')}\n`, { mode: 0o600 });
+      const when = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+      const where = side === 'home' ? 'replaced at home' : 'replaced in your copy';
+      const words = kept.map((c) => `${when}  ${title}, ${where}: the ${kindOf(c.table)}${nameOf(c.target) ? ` "${nameOf(c.target)}"` : ''}`);
+      await appendFile(readableOf(keptFile), `${words.join('\n')}\n`, { mode: 0o600 });
     };
 
     // The shared characters and creatures first, so a universe's rows can point to one made here. Only added to or
@@ -593,7 +635,7 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
         // Whole: one place becomes the other, nothing merged (the copy taking home's is done below, as it always is).
         const replace = async () => {
           const changes = differences({ ...ways, tables, from: hereRows, to: homeRows });
-          await keep(id, 'home', changes);
+          await keep(id, title, 'home', changes);
           await applyChanges(query, homeShape, homeShape.order, changes);
           return { title, flags, chose: 'mine', whole: true, wrote: changes.filter((c) => c.row).length, removed: changes.filter((c) => !c.row).length, fromHome: 0 };
         };
@@ -616,7 +658,7 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
         }
         // Wherever both changed the same thing, theirs or home's; everything else as it merges.
         const theirs = choice === 'mine' ? plan.conflicts.map((c) => ({ table: c.table, key: c.key, row: c.here, target: c.home })) : [];
-        await keep(id, 'home', theirs);
+        await keep(id, title, 'home', theirs);
         await applyChanges(query, homeShape, homeShape.order, [...plan.write, ...plan.remove, ...theirs]);
         return {
           title, flags, chose: choice, wrote: plan.write.length + theirs.filter((c) => c.row).length, removed: plan.remove.length + theirs.filter((c) => !c.row).length,
@@ -629,7 +671,7 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
       const homeNow = await readUniverse(to.db, homeShape, id);
       const hereNow = await readUniverse(from.db, hereShape, id);
       const changes = differences({ ...ways, tables, from: homeNow, to: hereNow });
-      if (outcome.chose === 'home') await keep(id, 'here', changes);
+      if (outcome.chose === 'home') await keep(id, outcome.title, 'here', changes);
       if (changes.length) await from.db.exclusive((query) => applyChanges(query, hereShape, hereShape.order, changes));
       base.universes = base.universes.filter((u) => u.id !== id);
       if (homeNow.stories.length) base.universes.push({ id, title: homeNow.stories[0].title, rows: printsOf({ ...ways, tables, rows: homeNow }) });
@@ -638,6 +680,10 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
       return { id, state: quiet ? 'unchanged' : 'brought', ...outcome };
     };
 
+    // A universe not brought back: the connection's fault (try again), or its own (it cannot be merged as it is).
+    const failed = (id, error) => ({
+      id, state: 'failed', why: lostConnection(error) ? 'connection' : 'data', title: known.get(id)?.title ?? 'A universe', error: error.message,
+    });
     const done = [];
     const again = [];
     for (const id of ids) {
@@ -646,14 +692,14 @@ export async function bringBack({ here, home, baseFile, keptFile, mine = [], hom
       } catch (error) {
         // A row pointing to one in a universe not brought back yet: tried again after the others.
         if (error.code === '23503') again.push(id);
-        else done.push({ id, state: 'failed', title: known.get(id)?.title ?? 'A universe', error: error.message });
+        else done.push(failed(id, error));
       }
     }
     for (const id of again) {
       try {
         done.push(await bringOne(id));
       } catch (error) {
-        done.push({ id, state: 'failed', title: known.get(id)?.title ?? 'A universe', error: error.message });
+        done.push(failed(id, error));
       }
     }
     return { takenAt: base.takenAt, universes: done };

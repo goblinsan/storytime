@@ -1,5 +1,5 @@
 import {
-  BrowserWindow, Menu, Notification, Tray, WebContentsView, app, ipcMain, nativeImage, session, shell,
+  BrowserWindow, Menu, Notification, Tray, WebContentsView, app, dialog, ipcMain, nativeImage, session, shell,
 } from 'electron';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
@@ -302,7 +302,7 @@ async function view() {
         away: s.away ? { takenAt: s.away.takenAt, universes: s.away.universes.length, held: s.away.held ?? [] } : null,
         awayBusy,
         awaySaid,
-        keptExists: existsSync(awayPaths().kept),
+        keptExists: existsSync(awayPaths().keptWords) || existsSync(awayPaths().kept),
       };
     })(),
   };
@@ -320,7 +320,10 @@ function statusLine() {
   if (databaseAsk) return 'Your Postgres is waiting for your word';
   if (localError) return 'Contesora could not start: see Desk settings';
   if (!local) return 'Starting Contesora…';
-  if (s.away) return s.away.held?.length ? 'On a copy: a universe waits for you' : 'Working on a copy on this Mac';
+  if (s.away) {
+    const n = s.away.held?.length ?? 0;
+    return n ? `On a copy: ${n === 1 ? 'a universe waits' : `${n} universes wait`} for your choice` : 'Working on a copy on this Mac';
+  }
   if (pairing) return 'Waiting for you to approve the code';
   if (!s.token) return live.connection === 'revoked' ? 'Disconnected on the site' : 'Not connected';
   if (s.paused) return 'Paused: your agent is not answering';
@@ -661,32 +664,38 @@ const awayDir = () => path.join(app.getPath('userData'), 'away');
 const awayPaths = () => ({
   copy: path.join(awayDir(), 'copy'),
   base: path.join(awayDir(), 'base.json'),
-  // Every row a choice writes over, in either place, a line each; never removed by Desk.
+  // Every row a choice writes over, in either place, a line each, and the same in words; never removed by Desk.
   kept: path.join(awayDir(), 'written-over.jsonl'),
+  keptWords: path.join(awayDir(), 'written-over.txt'),
 });
 // 'taking' | 'bringing' while that runs; what the last one said, for Desk settings.
 let awayBusy = null;
 let awaySaid = null;
 
-const awayCommand = (args) => runServerCommand({
+const awayCommand = (args, url = store.readSecret('postgres-url')) => runServerCommand({
   root: serverRoot(),
   script: 'server/away.js',
   args,
   timeoutMs: 20 * 60_000,
   env: {
-    CONTESORA_AWAY_HOME_URL: store.readSecret('postgres-url') ?? '',
+    CONTESORA_AWAY_HOME_URL: url ?? '',
     CONTESORA_AWAY_DIR: awayPaths().copy,
     CONTESORA_AWAY_BASE: awayPaths().base,
     CONTESORA_AWAY_KEPT: awayPaths().kept,
   },
 });
 
-/** What taking or bringing back said when it did not finish, for the author. */
+/** What taking or bringing back said when it did not finish, for the author: { tone, text, state }. */
 function awayWords(result) {
-  if (result.state === 'unreachable') return 'Your Postgres cannot be reached from here. Keep working on the copy, and bring it back when it can be.';
-  if (result.state === 'behind') return `${result.error} Anything else that uses it, another Desk or a Contesora server, should be on this version before you update it.`;
-  if (['ahead', 'empty', 'occupied', 'unfaithful', 'format'].includes(result.state)) return result.error;
-  return `It did not finish: ${result.error ?? 'Desk could not tell why'}.`;
+  const said = (tone, text) => ({ tone, text, state: result.state });
+  // Expected while away: news, not an error.
+  if (result.state === 'unreachable') return said('quiet', 'Your Postgres cannot be reached from here, so nothing was changed, here or at home. Keep working on the copy, and bring it back when it can be.');
+  if (result.state === 'signin') return said('warn', 'Your Postgres turned down the password Desk has, so nothing was changed. If it changed, enter the connection string again below.');
+  if (result.state === 'missing') return said('warn', 'Your Postgres no longer has the database this copy came from, so nothing was changed. If it moved, enter its connection string below.');
+  if (result.state === 'ssl') return said('warn', `Your Postgres would not make a secure connection with Desk, so nothing was changed: ${result.error}`);
+  if (result.state === 'behind') return said('warn', result.error);
+  if (['ahead', 'empty', 'occupied', 'unfaithful', 'format'].includes(result.state)) return said('bad', result.error);
+  return said('bad', `It did not finish: ${result.error ?? 'Desk could not tell why'}.`);
 }
 
 /** Stops Contesora on this Mac while `work` copies or brings back, then starts it again on whatever is chosen after. */
@@ -725,7 +734,7 @@ async function takeAway() {
     const { result } = await awayCommand(['take']);
     if (!result.ok) {
       await rm(copy, { recursive: true, force: true });
-      awaySaid = { tone: 'bad', text: awayWords(result) };
+      awaySaid = awayWords(result);
       return { ok: false, error: awaySaid.text };
     }
     await store.update({ away: { takenAt: result.takenAt, universes: result.universes.map(({ id, title }) => ({ id, title })), held: [] } });
@@ -750,22 +759,40 @@ async function bringAway({ mine = [], homes = [], wholeMine = [], wholeHome = []
       ...wholeMine.flatMap((id) => ['--whole-mine', id]), ...wholeHome.flatMap((id) => ['--whole-home', id]),
     ]);
     if (!result.ok) {
-      awaySaid = { tone: 'bad', text: awayWords(result), state: result.state };
-      return { ok: false, error: awaySaid.text };
+      awaySaid = awayWords(result);
+      // The author can act on these in the page (a field, or an update), so the page says them, not a notice.
+      return ['quiet', 'warn'].includes(awaySaid.tone) ? { ok: true } : { ok: false, error: awaySaid.text };
     }
     const waiting = result.universes.filter((u) => u.state === 'held' || u.state === 'failed').map((u) => ({
-      id: u.id, title: u.title, held: u.held ?? 'failed', conflicts: u.conflicts ?? [], more: u.more ?? 0, waiting: u.waiting ?? 0, error: u.error ?? null,
+      id: u.id, title: u.title, held: u.held ?? 'failed', why: u.why ?? null, conflicts: u.conflicts ?? [], more: u.more ?? 0, waiting: u.waiting ?? 0, error: u.error ?? null,
     }));
     const brought = result.universes.filter((u) => u.state === 'brought').length;
     if (waiting.length) {
       await store.update({ away: { ...s.away, held: waiting } });
-      awaySaid = { tone: 'warn', text: `${brought ? `Brought back ${plural(brought, 'universe')} with changes. ` : ''}${plural(waiting.length, 'universe')} ${waiting.length === 1 ? 'waits' : 'wait'} for you, below.` };
+      awaySaid = brought ? { tone: 'good', text: `Brought back ${plural(brought, 'universe')} with changes.` } : null;
     } else {
       await store.update({ away: null });
-      awaySaid = { tone: 'good', text: brought ? `Brought back: ${plural(brought, 'universe')} had changes. Contesora is on your Postgres again.` : 'Brought back; nothing had changed. Contesora is on your Postgres again.' };
+      awaySaid = { tone: 'good', text: brought ? `Brought back ${plural(brought, 'universe')} with changes. Contesora is on your Postgres again.` : 'Brought back; nothing had changed. Contesora is on your Postgres again.' };
     }
     return { ok: true };
   });
+}
+
+/**
+ * The connection string entered again while away (a password changed at home): kept only when it reaches the database
+ * the copy came from, holding its universes; then the copy is brought back with it.
+ */
+async function newAwayConnection(entered) {
+  if (!store.get().away) throw new Error('There is no copy to bring back.');
+  const url = String(entered ?? '').trim();
+  const described = describePostgres(url);
+  if (!described) return { ok: false, error: 'That is not a Postgres connection string (it starts postgres:// or postgresql://).' };
+  const { result } = await awayCommand(['check'], url);
+  if (!result.ok) return { ok: false, error: awayWords(result).text };
+  if (!result.found) return { ok: false, error: 'That Postgres does not hold the universes this copy came from, so Desk did not keep it.' };
+  await store.saveSecret('postgres-url', url);
+  await store.update({ storage: { ...store.get().storage, postgres: described } });
+  return bringAway();
 }
 
 /** The author said yes: update their Postgres, then bring the copy back. */
@@ -1002,7 +1029,22 @@ function registerIpc() {
     return bringAway({ mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });
   });
   handle('desk:update-then-bring', () => updateThenBring());
-  handle('desk:show-kept', () => { if (existsSync(awayPaths().kept)) shell.showItemInFolder(awayPaths().kept); });
+  handle('desk:away-connection', (url) => newAwayConnection(url));
+  handle('desk:show-kept', () => {
+    const { kept, keptWords } = awayPaths();
+    if (existsSync(keptWords)) shell.showItemInFolder(keptWords);
+    else if (existsSync(kept)) shell.showItemInFolder(kept);
+  });
+  // A question before something is replaced, in the system's own dialog: the button says what it does, and Return
+  // (or Escape) is Cancel.
+  handle('desk:confirm', async (asked) => {
+    const yes = String(asked?.yes ?? 'OK');
+    const { response } = await dialog.showMessageBox(mainWin, {
+      type: 'question', buttons: [yes, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+      message: String(asked?.message ?? ''), detail: String(asked?.detail ?? ''),
+    });
+    return response === 0;
+  });
   handle('desk:open-app', () => { showApp(); });
 }
 
