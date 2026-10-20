@@ -37,6 +37,10 @@ interface Props {
 type Shown = {
   key: string; pictureId: string; far: string; near: string | null; ratio: number;
   subject: { x: number; y: number } | null; anchored: boolean; margins: Layers['margins'];
+  /** Where the flat picture stood when this frame came in over it (the same picture given depth). */
+  settleFrom?: string | null;
+  /** Under a picture of another shape: shown whole within the new frame, never squeezed into it. */
+  otherShape?: boolean;
 };
 const forget = (shown: Shown | null) => { if (shown) [shown.far, shown.near].forEach((u) => { if (u) URL.revokeObjectURL(u); }); };
 
@@ -68,13 +72,16 @@ const decoded = async (url: string) => {
 };
 
 /**
- * How much more the far layer is zoomed so the edges the lined-up painting does not reach never come into view:
- * for its pan and zoom as the keyframes in universe-view.css have them, at the end of the drift that shows most.
+ * How much more the far layer is zoomed so the side edges the lined-up painting does not reach never come into view
+ * as it pans: for its pan and zoom as the keyframes in universe-view.css have them, at the end of the drift that
+ * shows most. Not for a band along the top or bottom: zooming to hide one moved the far scene's horizon away from
+ * the author's; that band takes a soft fill instead (src/editorial/drift.ts).
  */
 function fartherZoom(m: Layers['margins'], fit: 'whole' | 'cover', anchored: boolean): number {
   const [pan, zoom] = fit === 'whole' ? (anchored ? [0.05, 1.12] : [0.04, 1.09]) : (anchored ? [0.02, 1.08] : [0.015, 1.07]);
-  const room = (edge: number) => Math.max(0.05, 0.5 - edge);
-  const need = Math.max((0.5 + pan) / room(m.left), (0.5 + pan) / room(m.right), 0.5 / room(m.top), 0.5 / room(m.bottom));
+  // With room for the few pixels over which the painting's edge fades into the band (drift.ts), so neither shows.
+  const room = (edge: number) => Math.max(0.05, 0.5 - (edge > 0 ? edge + 0.015 : 0));
+  const need = Math.max((0.5 + pan) / room(m.left), (0.5 + pan) / room(m.right));
   // Never more than a little: zoomed further, the far scene looks magnified; what little of a band shows is soft.
   return Math.min(1.08, Math.max(1, need / zoom));
 }
@@ -92,14 +99,22 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
   const [waiting, setWaiting] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
   const current = useRef<Shown | null>(null);
+  const frames = useRef<HTMLDivElement | null>(null);
+  const wanted = picture.width && picture.height ? picture.width / picture.height : null;
 
   useEffect(() => {
     const stop = new AbortController();
     const before = current.current;
     const samePicture = before?.pictureId === picture.id;
     if (before && !samePicture) {
-      // Another picture: it shows at once, as itself, over the one before, while its layers are made.
-      setUnder((u) => { if (u && u !== before) forget(u); return before; });
+      // Another picture: it shows at once, as itself, over the one before, while its layers are made. The one before
+      // stays under it until the new picture has loaded, fitted whole within the frame if it is another shape:
+      // filling the frame it showed squeezed or stretched, under the new picture's name; taken away, nothing showed.
+      const sameShape = wanted !== null && Math.abs(before.ratio - wanted) / wanted < 0.01;
+      setUnder((u) => {
+        if (u && u !== before) forget(u);
+        return sameShape ? before : { ...before, otherShape: true };
+      });
       setShown(null);
       current.current = null;
     }
@@ -126,15 +141,21 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
       };
       await Promise.all([next.far, next.near].filter((u): u is string => Boolean(u)).map(decoded));
       if (stop.signal.aborted) { forget(next); return; }
-      // The same picture given depth comes in over itself, which holds still underneath.
+      // The same picture given depth comes in over itself, which holds still underneath; what is near starts where
+      // the flat picture stood and settles into place, so it is never seen twice while the layers come in.
       const prior = current.current;
+      if (prior) {
+        const flat = frames.current?.querySelector<HTMLImageElement>(`[data-frame="${CSS.escape(prior.key)}"] .uv-drift__back`);
+        const stood = flat ? getComputedStyle(flat).transform : null;
+        if (prior.pictureId === next.pictureId && stood && stood !== 'none') next.settleFrom = stood;
+        setUnder((u) => { if (u && u !== prior) forget(u); return prior; });
+      }
       current.current = next;
-      if (prior) setUnder((u) => { if (u && u !== prior) forget(u); return prior; });
       setShown(next);
       setFailed(null);
     })().catch(() => { if (!stop.signal.aborted) setFailed(key); });
     return () => stop.abort();
-  }, [universeId, picture.id, layered, key]);
+  }, [universeId, picture.id, layered, key, wanted]);
 
   // Once the new frame has come in, what was under it, and the picture itself, go.
   useEffect(() => {
@@ -151,25 +172,30 @@ export default function Drift({ universeId, picture, fit = 'cover', sweep = fals
   // A portrait behind the universe page shows its top, where a face usually is, not its middle; so does a square
   // picture of a character (a square emblem keeps its middle).
   const tall = ratio < 0.9 || (ratio <= 1.05 && picture.subject === 'character');
-  const frame = (s: Shown, place: 'top' | 'under') => (
-    <div key={s.key} aria-hidden="true"
-      className={`uv-drift__frame${s.near && s.anchored ? ' uv-drift__frame--anchored' : ''}${s.near && sweep && place === 'top' ? ' uv-drift__frame--sweep' : ''}${place === 'under' ? ' uv-drift__frame--under' : ''}`}
+  const frame = (s: Shown, place: 'top' | 'under') => {
+    const settle = place === 'top' && s.near && s.anchored && Boolean(s.settleFrom);
+    return (
+    <div key={s.key} aria-hidden="true" data-frame={s.key}
+      className={`uv-drift__frame${s.near && s.anchored ? ' uv-drift__frame--anchored' : ''}${s.near && sweep && place === 'top' ? ' uv-drift__frame--sweep' : ''}${settle ? ' uv-drift__frame--settle' : ''}${place === 'under' ? ' uv-drift__frame--under' : ''}${place === 'under' && s.otherShape ? ' uv-drift__frame--other-shape' : ''}`}
       style={{
         '--uv-far-extra': s.near ? fartherZoom(s.margins, fit, s.anchored) : 1,
+        ...(settle ? { '--uv-settle-from': s.settleFrom } : {}),
         ...(s.subject ? { '--uv-subject-x': s.subject.x, '--uv-subject-y': s.subject.y } : {}),
       } as CSSProperties}>
       <img className="uv-drift__layer uv-drift__back" src={mediaUrl(s.far)} alt="" />
       {s.near && <img className="uv-drift__layer uv-drift__front" src={mediaUrl(s.near)} alt="" />}
     </div>
-  );
+    );
+  };
   return (
-    <div className={`uv-drift uv-drift--${fit}${shown?.subject ? ' uv-drift--placed' : ''}${tall ? ' uv-drift--tall' : ''} ${className}`}
+    <div ref={frames} className={`uv-drift uv-drift--${fit}${shown?.subject ? ' uv-drift--placed' : ''}${tall ? ' uv-drift--tall' : ''} ${className}`}
       style={{ '--uv-drift-ratio': ratio } as CSSProperties} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       {under && frame(under, 'under')}
       {waiting && (
         // The picture itself, while its layers are made, standing where its drift begins.
         <div aria-hidden="true" className={`uv-drift__frame uv-drift__frame--waiting${layered ? ' uv-drift__frame--waiting-depth' : ''}`}>
-          <img className="uv-drift__layer uv-drift__still" src={mediaUrl(picture.url)} alt="" />
+          <img className="uv-drift__layer uv-drift__still" src={mediaUrl(picture.url)} alt=""
+            onLoad={() => setUnder((u) => { if (u && u.pictureId !== picture.id) { forget(u); return null; } return u; })} />
         </div>
       )}
       {shown && frame(shown, 'top')}

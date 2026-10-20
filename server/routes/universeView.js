@@ -19,7 +19,8 @@ import db from '../db.js';
 import { agentEnabled, agentLabel, runAgent } from '../canonAgent.js';
 import { describeRecord } from '../recordContext.js';
 import { MEDIA_ROUTE, keepBytes, readKept } from '../mediaStore.js';
-import { cannotDraw, codexReady, drawWithCodex } from '../codexDraw.js';
+import { BoundaryError } from '../../runner/boundary.js';
+import { NotDrawn, cannotDraw, codexReady, drawWithCodex } from '../codexDraw.js';
 import { FAR_PROMPT, OUTLINE_PROMPT, depthOffer } from '../pictureLayers.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
@@ -788,12 +789,15 @@ function giveDepth({ universeId, picture, ready }) {
     if (!stopped) console.warn(`inspiration layers: ${error.message}`);
     endings.set(picture.id, {
       pictureId: picture.id, universeId, at: Date.now(), stopped, outlineKept: Boolean(error.outlineKept),
-      error: runEnded(error, run), said: stopped ? null : error.message,
+      error: runEnded(error, run), said: stopped ? null : error.message, by: whoseFault(error),
     });
   }).finally(() => runs.delete(picture.id));
   runs.set(picture.id, run);
   return run;
 }
+
+/** Whose part of the run failed: ChatGPT drawing, or Contesora keeping what it drew. */
+const whoseFault = (error) => (error instanceof NotDrawn || error instanceof BoundaryError ? 'chatgpt' : 'contesora');
 
 /** What went wrong, in the author's words, and whether anything is kept for next time. */
 function runEnded(error, run) {
@@ -830,7 +834,7 @@ router.post('/:id/inspiration/:pictureId/layers', async (req, res) => {
   } catch (error) {
     if (res.destroyed || res.writableEnded) return undefined;
     const stopped = run.controller.signal.aborted;
-    const ended = { error: runEnded(error, run), stopped, outlineKept: Boolean(error.outlineKept), said: stopped ? null : error.message };
+    const ended = { error: runEnded(error, run), stopped, outlineKept: Boolean(error.outlineKept), said: stopped ? null : error.message, by: whoseFault(error) };
     if (!streaming) return res.status(stopped ? 409 : 502).json(ended);
     say({ stage: 'error', ...ended });
     return res.end();

@@ -27,8 +27,11 @@ describe('Codex in Desk', () => {
     // Installed and signed in while Desk was open: Desk rewrites the file, and the server knows at once.
     writeFileSync(file, JSON.stringify({ kind: 'codex', codex: { path: '/opt/stand-in/codex', signIn: 'chatgpt' } }));
     expect(await codexReady()).toEqual({ here: { path: '/opt/stand-in/codex' }, signIn: 'chatgpt' });
-    writeFileSync(file, JSON.stringify({ codex: { path: '/opt/stand-in/codex', signIn: 'signed-out' } }));
+    writeFileSync(file, JSON.stringify({ codex: { path: '/opt/stand-in/codex', signIn: 'signed-out', checkedAt: Date.now() } }));
     expect((await codexReady()).signIn).toBe('signed-out');
+    // A "not signed in" an hour old is asked of Codex again here (this stand-in path has no Codex, so it cannot tell).
+    writeFileSync(file, JSON.stringify({ codex: { path: '/opt/stand-in/codex', signIn: 'signed-out', checkedAt: Date.now() - 3_600_000 } }));
+    expect((await codexReady()).signIn).toBe('unknown');
   });
 });
 

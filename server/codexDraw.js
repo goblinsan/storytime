@@ -79,9 +79,11 @@ let known = { at: 0, path: null, signIn: null };
 export async function codexReady() {
   const here = await codexHere();
   if (!here) return { here: null, signIn: null };
-  // In Desk, Desk says how Codex is signed in, checking again when the author asks it to.
+  // In Desk, Desk says how Codex is signed in, checking again when the author asks it to; a "not signed in" more
+  // than a minute old is asked again here, as the author may have signed in at a terminal since.
   const told = isDesk() ? deskCodex() : null;
-  if (told?.signIn && told.path === here.path) return { here, signIn: told.signIn };
+  const fresh = told?.signIn === 'chatgpt' || (told?.checkedAt && Date.now() - told.checkedAt < 60_000);
+  if (told?.signIn && told.path === here.path && fresh) return { here, signIn: told.signIn };
   if (known.path !== here.path || Date.now() - known.at > 60_000) known = { at: Date.now(), path: here.path, signIn: await codexSignIn(here) };
   return { here, signIn: known.signIn };
 }

@@ -2726,7 +2726,7 @@ export type InspirationDepth = 'chatgpt' | 'needs-chatgpt' | null;
 /** A picture being given depth now, on the server: it carries on when the page that began it goes. */
 export interface InspirationGiving { pictureId: string; started: number; stage: string }
 /** How the last run for a picture ended, when it did not end with depth (kept on the server for half an hour). */
-export interface InspirationEnded { pictureId: string; at: number; stopped: boolean; outlineKept: boolean; error: string; said: string | null }
+export interface InspirationEnded { pictureId: string; at: number; stopped: boolean; outlineKept: boolean; error: string; said: string | null; by?: 'chatgpt' | 'contesora' }
 export interface InspirationList {
   pictures: InspirationPicture[]; depth: InspirationDepth; depthNote: string | null; giving: InspirationGiving[];
   ended?: InspirationEnded[];
@@ -2799,19 +2799,21 @@ export type ViewStage =
   | { stage: 'reading' | 'asking'; text: string }
   | { stage: 'waiting'; seconds: number }
   | { stage: 'answer'; answer: unknown }
-  | { stage: 'error'; error: string; stopped?: boolean; outlineKept?: boolean; said?: string | null };
+  | { stage: 'error'; error: string; stopped?: boolean; outlineKept?: boolean; said?: string | null; by?: 'chatgpt' | 'contesora' };
 
 /** A streamed answer that ended without one: what the server said, and for depth, whether it was stopped and what it kept. */
 export class StageError extends Error {
   stopped: boolean;
   outlineKept: boolean;
   said: string | null;
-  constructor(message: string, { stopped = false, outlineKept = false, said = null }: { stopped?: boolean; outlineKept?: boolean; said?: string | null } = {}) {
+  by: 'chatgpt' | 'contesora';
+  constructor(message: string, { stopped = false, outlineKept = false, said = null, by = 'chatgpt' }: { stopped?: boolean; outlineKept?: boolean; said?: string | null; by?: 'chatgpt' | 'contesora' } = {}) {
     super(message);
     this.name = 'StageError';
     this.stopped = stopped;
     this.outlineKept = outlineKept;
     this.said = said;
+    this.by = by;
   }
 }
 
@@ -2833,7 +2835,7 @@ async function readStages<T>(response: Response, onStage?: (stage: ViewStage) =>
       if (!data) continue;
       const stage = JSON.parse(data) as ViewStage;
       if (stage.stage === 'answer') return stage.answer as T;
-      if (stage.stage === 'error') throw new StageError(stage.error, { stopped: stage.stopped, outlineKept: stage.outlineKept, said: stage.said });
+      if (stage.stage === 'error') throw new StageError(stage.error, { stopped: stage.stopped, outlineKept: stage.outlineKept, said: stage.said, by: stage.by });
       onStage?.(stage);
     }
   }

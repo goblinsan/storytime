@@ -201,22 +201,23 @@ function drawingRow(d) {
   const codex = d.codex;
   const using = d.by === 'codex';
   const signedOut = codex.signIn === 'signed-out' || codex.signIn === 'api-key';
-  const [tone, word] = !codex.found ? ['muted', 'Not installed']
-    : codex.signIn === 'signed-out' ? ['warn', 'Not signed in']
+  const [tone, word] = !codex.found ? ['muted', using ? 'In use, not installed' : 'Not installed']
+    : codex.signIn === 'signed-out' ? ['warn', using ? 'In use, not signed in' : 'Not signed in']
       : codex.signIn === 'api-key' ? ['warn', 'Signed in with an API key']
         : using ? ['good', 'In use'] : ['muted', 'Ready'];
   const actions = [];
   if (codex.found && !signedOut && !using) actions.push(el('button', { type: 'button', class: 'secondary', disabled: busy, dataset: { focusKey: 'drawing:use' }, onclick: () => act(() => window.desk.picturesBy('codex')) }, 'Use this'));
   if (using) actions.push(el('button', { type: 'button', class: 'link', disabled: busy, dataset: { focusKey: 'drawing:stop' }, onclick: () => act(() => window.desk.picturesBy(null)) }, 'Stop using it'));
-  if (signedOut) {
+  if (signedOut || !codex.found) {
     actions.push(el('button', {
       type: 'button', class: 'secondary', disabled: busy, dataset: { focusKey: 'drawing:check' },
       onclick: () => act(async () => { await window.desk.checkCodex(); drawingChecked = Date.now(); }),
     }, 'Check again'));
   }
-  if (drawingChecked && Date.now() - drawingChecked < 15_000 && signedOut) actions.push(el('span', { class: 'check-result', role: 'status' }, 'Checked just now: still not signed in.'));
-  const note = !codex.found ? ['Install Codex and sign in with ChatGPT to draw with it.']
-    : signedOut ? ['Codex needs to be signed in with ChatGPT: in Terminal, run ', el('code', {}, 'codex login'), ', then press Check again.']
+  // What Check again found goes in the note, so the button does not move.
+  const justChecked = drawingChecked && Date.now() - drawingChecked < 8_000 && (signedOut || !codex.found) ? 'Checked just now. ' : '';
+  const note = !codex.found ? [`${justChecked}Install Codex and sign in with ChatGPT to draw with it, then press Check again.`]
+    : signedOut ? [`${justChecked}Codex needs to be signed in with ChatGPT: in Terminal, run `, el('code', {}, 'codex login'), ', then press Check again.']
       : ['Draws with your ChatGPT plan, whatever agent answers; Codex uses its image tool and nothing else. It also gives pictures depth in Inspiration, even when it is not chosen here.'];
   return el('li', { class: 'row' },
     el('span', { class: 'row-name' }, 'ChatGPT, through Codex', el('span', { class: 'chip', dataset: { tone } }, word)),

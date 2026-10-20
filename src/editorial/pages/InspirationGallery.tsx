@@ -51,8 +51,12 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 
 /** A picture being given depth, as the gallery shows it. */
 type Working = { id: string; text: string; started: number };
-/** How the last run for a picture ended, when it did not end with depth. */
-type Ended = { id: string; stopped: boolean; outlineKept: boolean; said: string | null; message: string; told: boolean };
+/** How the last run for a picture ended, when it did not end with depth; `away` when it ended with no gallery watching. */
+type Ended = { id: string; stopped: boolean; outlineKept: boolean; said: string | null; message: string; told: boolean; away?: string; by?: 'chatgpt' | 'contesora' };
+
+// Endings the author has dismissed, by picture and when, so one seen is not told again.
+const SEEN = 'contesora.inspiration.seenEndings';
+const readSeen = (): string[] => { try { return JSON.parse(window.localStorage.getItem(SEEN) ?? '[]'); } catch { return []; } };
 
 export default function InspirationGallery() {
   const { id: universeId = '', pictureId } = useParams();
@@ -72,6 +76,14 @@ export default function InspirationGallery() {
   // Pictures given depth while the gallery was open: their quick pass plays the first time each is shown.
   const [fresh, setFresh] = useState<string[]>([]);
   const [said, setSaid] = useState('');
+  const [seen, setSeen] = useState<string[]>(readSeen);
+  // Depth made on this page, known before the list says so, so the offer does not flash back as it arrives.
+  const [madeHere, setMadeHere] = useState<string[]>([]);
+  const [saidOpen, setSaidOpen] = useState(false);
+  // A moment after a run ends, its button ignores presses (a second press on Stop landed on Give it depth and began a
+  // new paid run), and the list's entry for it, from before it ended, is not believed.
+  const [justEnded, setJustEnded] = useState<string | null>(null);
+  const saidBox = useRef<HTMLDetailsElement | null>(null);
   const stream = useRef<AbortController | null>(null);
   // Runs this page is hearing from as they go; any other run is watched through the list until it ends.
   const streamed = useRef<Set<string>>(new Set());
@@ -102,6 +114,41 @@ export default function InspirationGallery() {
     navigate(inspirationPath(universeId, pictures[(at + by + pictures.length) % pictures.length].id), { replace: true });
   };
   const back = () => navigate(viewPath(universeId), { state: { whole: true }, replace: true });
+  const sawEnding = (key: string | undefined) => {
+    if (!key) return;
+    setSeen((was) => {
+      const next = [...was.filter((k) => k !== key), key].slice(-50);
+      try { window.localStorage.setItem(SEEN, JSON.stringify(next)); } catch { /* not kept */ }
+      return next;
+    });
+  };
+
+  // What Codex said closes with Escape (without leaving the gallery) and with a click anywhere else.
+  useEffect(() => {
+    if (!saidOpen) return undefined;
+    const away = (e: PointerEvent) => { if (!saidBox.current?.contains(e.target as Node)) setSaidOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [saidOpen]);
+
+  // The pictures either side are made ready while the author looks, so a step shows the next one at once.
+  const nextUrl = pictures.length > 1 ? mediaUrl(pictures[(at + 1) % pictures.length].url) : null;
+  const beforeUrl = pictures.length > 1 ? mediaUrl(pictures[(at - 1 + pictures.length) % pictures.length].url) : null;
+  // Kept, decoded, until used: an image let go is decoded again when shown, and the step showed nothing meanwhile.
+  const readied = useRef(new Map<string, HTMLImageElement>());
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const url of [nextUrl, beforeUrl]) {
+        if (!url || readied.current.has(url)) continue;
+        const image = new Image();
+        image.src = url;
+        image.decode().catch(() => {});
+        readied.current.set(url, image);
+        while (readied.current.size > 6) readied.current.delete(readied.current.keys().next().value as string);
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [nextUrl, beforeUrl]);
 
   // What was said about one picture is not said over the next, however it is reached.
   useEffect(() => { setSaid(''); }, [pictureId]);
@@ -124,7 +171,7 @@ export default function InspirationGallery() {
 
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || saidOpen) return;
       if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], details')) return;
       if (e.key === 'ArrowRight') step(1);
       else if (e.key === 'ArrowLeft') step(-1);
@@ -147,11 +194,12 @@ export default function InspirationGallery() {
       } else {
         const e = data.ended?.find((x) => x.pictureId === id);
         if (e) {
-          setEnded({ id, told: true, stopped: e.stopped, outlineKept: e.outlineKept, said: e.said, message: e.error });
+          setEnded({ id, told: true, stopped: e.stopped, outlineKept: e.outlineKept, said: e.said, message: e.error, by: e.by });
           setSaid(e.stopped ? `Stopped giving ${nameOf(id)} depth.` : `${nameOf(id)} did not get depth: ChatGPT didn't finish.`);
         }
       }
       if (id === shown?.id) focusNext.current = 'after';
+      setJustEnded(id);
     }
     if (stopping && !going.has(stopping)) setStopping(null);
     watching.current = going;
@@ -164,7 +212,12 @@ export default function InspirationGallery() {
     return () => window.clearInterval(timer);
   }, [giving.length, making, unreachable, retry]);
 
-  const serverRun = shown ? giving.find((g) => g.pictureId === shown.id) : undefined;
+  useEffect(() => {
+    if (!justEnded) return undefined;
+    const timer = window.setTimeout(() => setJustEnded(null), 900);
+    return () => window.clearTimeout(timer);
+  }, [justEnded]);
+  const serverRun = shown && justEnded !== shown.id ? giving.find((g) => g.pictureId === shown.id) : undefined;
   const runHere: Working | null = shown && making?.id === shown.id ? making
     : serverRun ? { id: serverRun.pictureId, text: serverRun.stage, started: serverRun.started } : null;
   const runAnywhere = making ?? (giving[0] ? { id: giving[0].pictureId, text: giving[0].stage, started: giving[0].started } : null);
@@ -211,15 +264,16 @@ export default function InspirationGallery() {
         signal: controller.signal,
         onStage: (stage) => { if ('text' in stage) setMaking((m) => (m?.id === id ? { ...m, text: stage.text } : m)); },
       });
+      setMadeHere((m) => (m.includes(id) ? m : [...m, id]));
       setFresh((f) => (f.includes(id) ? f : [...f, id]));
       setSaid(`${name} has depth now.`);
     } catch (e) {
       if (controller.signal.aborted) return;
       if (e instanceof StageError) {
-        setEnded({ id, told: true, stopped: e.stopped, outlineKept: e.outlineKept, said: e.said, message: e.message });
+        setEnded({ id, told: true, stopped: e.stopped, outlineKept: e.outlineKept, said: e.said, message: e.message, by: e.by });
         setSaid(e.stopped ? `Stopped giving ${name} depth.` : `${name} did not get depth: ChatGPT didn't finish.`);
-      } else if (e instanceof Error && /stopped before it arrived/.test(e.message)) {
-        // Only the telling broke: the run may well carry on; the list watches it to the end.
+      } else if (e instanceof TypeError || (e instanceof Error && /stopped before it arrived/.test(e.message))) {
+        // Only the telling broke (the connection, not the run): it may well carry on; the list watches it to the end.
         streamed.current.delete(id);
         watching.current.add(id);
       } else {
@@ -228,6 +282,7 @@ export default function InspirationGallery() {
     } finally {
       if (stream.current === controller) stream.current = null;
       streamed.current.delete(id);
+      setJustEnded(id);
       setMaking((m) => (m?.id === id ? null : m));
       setStopping((s) => (s === id ? null : s));
       focusNext.current = 'after';
@@ -248,7 +303,11 @@ export default function InspirationGallery() {
   const frame = (body: ReactNode) => (
     <div className="editorial-app uview uv-gallery" style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)} data-appearance={appearance}>{body}</div>
   );
-  if (!data && list.error) return frame(<ErrorState title="The pictures could not be opened" error={list.error} onRetry={list.retry} />);
+  if (!data && list.error) {
+    // Contesora's own words, not the request line it failed on.
+    const plain = /^(GET|POST) /.test(list.error.message) ? new Error("Contesora didn't answer. If it has just started, try again in a moment.") : list.error;
+    return frame(<ErrorState title="The pictures could not be opened" error={plain} onRetry={list.retry} />);
+  }
   if (!data) return frame(<LoadingState label="Opening the pictures" />);
   if (!shown) {
     return frame(
@@ -259,18 +318,26 @@ export default function InspirationGallery() {
     );
   }
   const behind = background === shown.id;
+  const hasDepth = shown.layered || madeHere.includes(shown.id);
+  const drifting = hasDepth && !shown.layered ? { ...shown, layered: true } : shown;
   // Depth is offered for pictures of scenes and people (a map has nothing near to set apart), and only with motion;
   // a run already going is shown either way, so it can be stopped.
   const offerHere = !stillness && shown.kind !== 'map';
-  // What ended last is not shown over a picture that has since got depth, or is being given it again.
-  const endedHere = ended?.id === shown.id && !shown.layered && !runHere ? ended : null;
+  // What ended last is not shown over a picture that has since got depth, or is being given it again: told here,
+  // or, if it ended with no gallery watching, listed by the server until the author dismisses it.
+  const listed = data.ended?.find((e) => e.pictureId === shown.id);
+  const listedKey = listed ? `${listed.pictureId}:${listed.at}` : undefined;
+  const awayEnding: Ended | null = listed && listedKey && !seen.includes(listedKey)
+    ? { id: shown.id, told: true, stopped: listed.stopped, outlineKept: listed.outlineKept, said: listed.said, message: listed.error, away: listedKey, by: listed.by }
+    : null;
+  const endedHere = !hasDepth && !runHere ? (ended?.id === shown.id ? ended : awayEnding) : null;
   const keptHere = data.kept?.includes(shown.id) ?? false;
   const elsewhere = runAnywhere && runAnywhere.id !== shown.id ? nameOf(runAnywhere.id) : null;
   const offer = (note: ReactNode) => (
     <>
       <span className="uv-gallery__controls">
         <button type="button" className="editorial-button editorial-button--secondary" disabled={Boolean(runAnywhere)}
-          aria-describedby="uv-gallery-depth-note" onClick={() => void giveDepth()}>
+          aria-describedby="uv-gallery-depth-note" onClick={() => { if (justEnded !== shown.id) void giveDepth(); }}>
           <FontAwesomeIcon icon={faLayerGroup} aria-hidden="true" />Give it depth
         </button>
       </span>
@@ -285,37 +352,41 @@ export default function InspirationGallery() {
       return (
         <>
           <span className="uv-gallery__controls">
-            <button ref={stopButton} type="button" className="editorial-button editorial-button--secondary" aria-disabled={halting || undefined} onClick={() => stopDepth(runHere.id)}>
+            <button ref={stopButton} type="button" className="editorial-button editorial-button--secondary" aria-disabled={halting || undefined}
+              title="It keeps going if you leave the gallery; this stops it" onClick={() => stopDepth(runHere.id)}>
               {halting ? 'Stopping' : 'Stop'}
             </button>
             <span className="uv-working__pulse" aria-hidden="true" />
             <span className="uv-gallery__clock" aria-hidden="true">{clock(now - runHere.started)}</span>
           </span>
-          <span className="uv-gallery__note" role="status">
-            {runHere.text}{long ? ' · slower than usual' : ''} · keeps going if you close the gallery
+          <span className="uv-gallery__note">
+            <span role="status">{runHere.text}{long ? ' · slower than usual' : ''}</span>
           </span>
         </>
       );
     }
     if (endedHere?.stopped) {
-      return offer(endedHere.outlineKept ? 'Stopped. The outline ChatGPT drew is kept for half an hour.' : 'Stopped. Nothing was kept.');
+      return offer(endedHere.outlineKept ? 'Stopped. The outline is kept for half an hour, so trying again asks for one picture.' : 'Stopped. Nothing was kept.');
     }
     if (endedHere) {
       const headline = !endedHere.told ? endedHere.message
-        : `ChatGPT didn't finish. ${endedHere.outlineKept ? 'The outline is kept: trying again asks for one picture.' : 'Nothing was kept; your picture is unchanged.'}`;
+        : endedHere.by === 'contesora' ? `Contesora couldn't keep what ChatGPT drew${endedHere.away ? ' while you were away' : ''}. Your picture is unchanged.`
+          : `ChatGPT didn't finish${endedHere.away ? ' while you were away' : ''}. ${endedHere.outlineKept ? 'The outline is kept: trying again asks for one picture.' : 'Nothing was kept; your picture is unchanged.'}`;
       return (
         <>
           <span className="uv-gallery__controls">
-            <button type="button" className="editorial-button editorial-button--secondary" disabled={Boolean(runAnywhere)} onClick={() => void giveDepth()}>Try again</button>
-            <button type="button" className="editorial-button editorial-button--icon" aria-label="Dismiss" onClick={() => { focusNext.current = 'after'; setEnded(null); }}>
+            <button type="button" className="editorial-button editorial-button--secondary" disabled={Boolean(runAnywhere)} onClick={() => { if (justEnded === shown.id) return; sawEnding(endedHere.away); void giveDepth(); }}>Try again</button>
+            <button type="button" className="editorial-button editorial-button--icon" aria-label="Dismiss" onClick={() => { focusNext.current = 'after'; sawEnding(endedHere.away); setEnded(null); }}>
               <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
             </button>
           </span>
           <span className="uv-gallery__note uv-gallery__note--failed" role="alert">
             {headline}
             {endedHere.said && (
-              <details className="uv-gallery__said">
-                <summary>What Codex said</summary>
+              <details className="uv-gallery__said" ref={saidBox} open={saidOpen}
+                onToggle={(e) => setSaidOpen(e.currentTarget.open)}
+                onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setSaidOpen(false); } }}>
+                <summary>{endedHere.by === 'contesora' ? 'What went wrong' : 'What Codex said'}</summary>
                 <span className="uv-gallery__said-text">{endedHere.said}</span>
               </details>
             )}
@@ -323,15 +394,17 @@ export default function InspirationGallery() {
         </>
       );
     }
-    if (shown.layered) {
-      return <span className="uv-gallery__note uv-gallery__has"><FontAwesomeIcon icon={faLayerGroup} aria-hidden="true" />It has depth</span>;
+    if (hasDepth) {
+      return <span className="uv-gallery__controls uv-gallery__has"><FontAwesomeIcon icon={faLayerGroup} aria-hidden="true" />{stillness ? 'It has depth; it moves when motion is on' : 'It has depth'}</span>;
     }
     if (!offerHere) return null;
     if (depth === 'chatgpt') return offer(elsewhere ? `ChatGPT is still working on ${elsewhere}.` : cost);
     if (depth === 'needs-chatgpt') {
       return (
         <span className="uv-gallery__note uv-gallery__note--alone">
-          To give a picture depth: {depthNote}{DESK_BUILD && <> <a className="editorial-link" href="/desk/open-settings">Open Desk settings</a></>}
+          {DESK_BUILD
+            ? <>To give a picture depth, Codex needs to be on this Mac and signed in with ChatGPT. <a className="editorial-link" href="/desk/open-settings">Open Desk settings</a></>
+            : <>To give a picture depth: {depthNote}</>}
         </span>
       );
     }
@@ -350,11 +423,11 @@ export default function InspirationGallery() {
         </button>
         <h1 className="uv-gallery__title" title={label}>{label}</h1>
         <span className="uv-gallery__count">{at + 1} of {pictures.length}</span>
-        {unreachable && <span className="uv-gallery__offline">Can't reach Contesora right now; still trying.</span>}
+        {unreachable && <span className="uv-gallery__offline" title="Can't reach Contesora right now; still trying."><span className="uv-gallery__long">Can't reach Contesora right now; still trying.</span><span className="uv-gallery__short">Offline; still trying</span></span>}
         <p className="uv-hidden" role="status">{said || `${label}, ${at + 1} of ${pictures.length}`}</p>
       </header>
       <main className="uv-gallery__stage">
-        <Drift universeId={universeId} picture={shown} fit="whole" sweep={fresh.includes(shown.id)} label={label} className="uv-gallery__drift" />
+        <Drift universeId={universeId} picture={drifting} fit="whole" sweep={fresh.includes(shown.id)} label={label} className="uv-gallery__drift" />
         {stepButton(-1, 'stage')}
         {stepButton(1, 'stage')}
       </main>

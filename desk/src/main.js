@@ -429,7 +429,7 @@ const picturesFile = () => path.join(app.getPath('userData'), 'desk-pictures.jso
 let picturesWritten = null;
 async function writePicturesChoice() {
   const chosen = store.get().picturesBy === 'codex' ? { kind: 'codex', label: 'ChatGPT, through Codex' } : {};
-  const codex = codexSeen.path ? { path: codexSeen.path, signIn: codexSeen.signIn } : null;
+  const codex = codexSeen.path ? { path: codexSeen.path, signIn: codexSeen.signIn, checkedAt: codexSeen.at } : null;
   const text = JSON.stringify({ ...chosen, codex });
   if (text === picturesWritten) return;
   const { writeFile } = await import('node:fs/promises');

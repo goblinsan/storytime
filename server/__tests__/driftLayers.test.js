@@ -136,6 +136,16 @@ describe('filling the outline', () => {
     expect(count(out) - count(drawn)).toBe(36);
   });
 
+  it('leaves a lattice open where the painting agrees with the picture, and fills where it gets the scene wrong', () => {
+    const width = 60; const height = 40;
+    // A tower's lattice: bars 3 wide with 3-pixel slots between them.
+    const lattice = mask(width, height, (x, y) => y >= 5 && y < 35 && x >= 10 && x < 40 && x % 6 < 3);
+    const agrees = filledOutline(lattice, width, height, { gap: 4, may: () => false });
+    expect(count(agrees)).toBe(count(lattice));
+    const wrong = filledOutline(lattice, width, height, { gap: 4, may: () => true });
+    expect(wrong[20 * width + 13]).toBe(1);
+  });
+
   it('fills a narrow gap between two parts, as between a walker\'s legs, and not a wider one', () => {
     const width = 100; const height = 60;
     const legs = (x, y) => y >= 20 && y < 50 && ((x >= 30 && x < 36) || (x >= 40 && x < 46));
