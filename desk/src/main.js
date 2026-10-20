@@ -804,7 +804,7 @@ async function bringAway({ mine = [], homes = [], wholeMine = [], wholeHome = []
       await store.update({ away: { ...s.away, held: waiting } });
       awaySaid = brought
         ? { tone: 'good', text: `Brought back ${plural(brought, 'universe')} ${how}.`, kept }
-        : { tone: 'quiet', text: `Nothing new went home. ${plural(waiting.length, 'universe')} still ${waiting.length === 1 ? 'waits' : 'wait'} for you.`, kept };
+        : { tone: 'quiet', text: `Nothing new went home. ${plural(waiting.length, 'universe')} ${waiting.length === 1 ? 'has' : 'have'} not gone home yet.`, kept };
     } else {
       await store.update({ away: null });
       awaySaid = {
@@ -844,13 +844,13 @@ async function leaveMissingCopy() {
   return { ok: true };
 }
 
-/** The author said yes: update their Postgres, then bring the copy back. */
-async function updateThenBring() {
+/** The author said yes: update their Postgres, then bring the copy back, with whatever they chose. */
+async function updateThenBring(choices = {}) {
   const url = store.readSecret('postgres-url');
   if (!url) throw new Error('No Postgres is chosen.');
   const { result } = await databaseCommand('migrate', url);
   if (result.state !== 'current') throw new Error(result.error ?? `The update did not finish (${result.state}).`);
-  return bringAway();
+  return bringAway(choices);
 }
 
 const ownPage = (url) => {
@@ -1077,7 +1077,10 @@ function registerIpc() {
     const ids = (key) => (Array.isArray(choices?.[key]) ? choices[key].map(String) : []);
     return bringAway({ mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });
   });
-  handle('desk:update-then-bring', () => updateThenBring());
+  handle('desk:update-then-bring', (choices) => {
+    const ids = (key) => (Array.isArray(choices?.[key]) ? choices[key].map(String) : []);
+    return updateThenBring({ mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });
+  });
   handle('desk:away-connection', (url, choices) => {
     const ids = (key) => (Array.isArray(choices?.[key]) ? choices[key].map(String) : []);
     return newAwayConnection(url, { mine: ids('mine'), homes: ids('homes'), wholeMine: ids('wholeMine'), wholeHome: ids('wholeHome') });

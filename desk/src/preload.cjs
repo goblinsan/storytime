@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('desk', {
   updateDatabase: () => ask('desk:update-database'),
   takeAway: () => ask('desk:take-away'),
   bringBack: (choices) => ask('desk:bring-back', choices),
-  updateThenBring: () => ask('desk:update-then-bring'),
+  updateThenBring: (choices) => ask('desk:update-then-bring', choices),
   showKept: () => ask('desk:show-kept'),
   awayConnection: (url, choices) => ask('desk:away-connection', url, choices),
   leaveMissingCopy: () => ask('desk:away-leave-missing'),

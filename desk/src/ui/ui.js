@@ -129,7 +129,8 @@ function renderStorage(s) {
   $('s3-detail').hidden = choice('pictures') !== 's3';
   $('pictures-folder').textContent = st.folders.pictures;
   const postgres = st.postgres ? `${st.postgres.user}@${st.postgres.host}/${st.postgres.database}` : 'your Postgres';
-  $('summary-database').textContent = st.away ? `A copy on this Mac, of your Postgres: ${postgres}`
+  $('summary-database').textContent = st.away && st.awaySaid?.state === 'nocopy' ? `In your Postgres: ${postgres} (the copy taken from it is gone)`
+    : st.away ? `A copy on this Mac, of your Postgres: ${postgres}`
     : st.database === 'postgres' && st.postgres ? `In your Postgres: ${postgres}`
       : `On this Mac, in ${st.folders.database}`;
   // Where it lives is not changed while a copy is away from it.
@@ -178,7 +179,7 @@ function clashLines(c) {
 
 /** What waits, in words, as groups of lines: each clash, or why the universe could not go home. */
 function heldThings(u) {
-  const stale = u.stale ? [[el('p', { class: 'clash-name' }, 'It changed since you chose. Look again.')]] : [];
+  const stale = u.stale ? [[el('p', { class: 'away-said' }, el('span', { class: 'dot', dataset: { tone: 'warn' } }), el('span', {}, 'It changed since you chose. Look again.'))]] : [];
   if (u.held === 'deleted here') return [...stale, [el('p', {}, 'You deleted it here. It is still at home.')]];
   if (u.held === 'deleted at home') return [...stale, [el('p', {}, 'It was deleted at home, and you changed it here.')]];
   if (u.held === 'failed') {
@@ -225,10 +226,11 @@ function consequences(u, side) {
       }
     }
   }
-  const lines = [...deletions, ...changes];
-  const shown = lines.slice(0, 3);
-  const more = lines.length - shown.length + (u.more ?? 0);
-  if (more) shown.push(`And ${count(more, 'more thing')} like these.`);
+  // Every deletion is named; changes, three at most (a native dialog does not scroll).
+  const room = Math.max(1, 3 - deletions.length);
+  const shown = [...deletions, ...changes.slice(0, room)];
+  const more = changes.length - Math.min(changes.length, room) + (u.more ?? 0);
+  if (more) shown.push(`And ${count(more, 'more change')} like these.`);
   shown.push(side === 'here' ? 'Everything else you changed goes home, and what changed only at home stays.' : 'Everything else you changed still goes home.');
   return shown;
 }
@@ -262,9 +264,11 @@ function heldRow(u, off) {
  * Brings the copy back with every choice made, after saying what each will do (and with a connection string entered
  * again, when there is one); with none made, simply again.
  */
-async function bringBackWithChoices(held, url = null) {
+async function bringBackWithChoices(held, { url = null, update = false } = {}) {
   const chosen = held.filter((u) => chosenFor(u) && heldChoices(u));
-  const send = (choices) => (url === null ? window.desk.bringBack(choices) : window.desk.awayConnection(url, choices));
+  const send = (choices) => (update ? window.desk.updateThenBring(choices)
+    : url !== null ? window.desk.awayConnection(url, choices)
+      : window.desk.bringBack(choices));
   if (!chosen.length) return send({});
   const detail = chosen.map((u) => [u.title, ...consequences(u, chosenFor(u)).map((line) => `• ${line}`)].join('\n'));
   const asked = await window.desk.confirm({
@@ -290,59 +294,68 @@ const showKept = () => el('button', { type: 'button', class: 'link', dataset: { 
 
 function renderAway(st) {
   const box = $('away');
-  box.hidden = !(st.away || (st.database === 'postgres' && st.chosen && (st.running || st.awayBusy)));
-  // While universes wait for the author's choice, the choice is the main thing on the page, not opening Contesora.
-  const waitingChoice = (st.away?.held ?? []).some(needsChoice);
-  $('open-app').className = waitingChoice ? 'secondary' : 'primary';
-  if (box.hidden) return;
+  // Shown on a Postgres, while away, and to say how the last try went (a take that failed leaves Contesora stopped).
+  box.hidden = !(st.away || st.awaySaid || (st.database === 'postgres' && st.chosen && (st.running || st.awayBusy)));
+  const held = st.away?.held ?? [];
+  const state = st.awaySaid?.state;
+  const gone = Boolean(st.away) && state === 'nocopy';
   // Choices only for universes still waiting on the clashes they were made on.
-  awayChoices = Object.fromEntries(Object.entries(awayChoices).filter(([id, c]) => c && (st.away?.held ?? []).some((u) => u.id === id && u.print === c.print)));
+  awayChoices = Object.fromEntries(Object.entries(awayChoices).filter(([id, c]) => c && held.some((u) => u.id === id && u.print === c.print)));
+  const chosen = held.filter((u) => chosenFor(u) && heldChoices(u)).length;
+  // While the away block holds the thing to do (a choice, an update, a copy gone), opening Contesora is not it.
+  const awayLeads = gone || state === 'behind' || held.some(needsChoice);
+  $('open-app').className = awayLeads ? 'secondary' : 'primary';
+  $('open-app').hidden = gone;
+  if (box.hidden) return;
   const off = busy || Boolean(st.awayBusy);
   const pictures = st.pictures === 's3' ? ' Pictures stay online, so they need a connection.' : '';
+  const keptLine = (words) => (st.keptExists ? el('p', { class: 'hint' }, words, ' ', showKept()) : null);
+
   if (!st.away) {
     box.replaceChildren(...[
       el('h3', { class: 'away-title' }, 'Going away?'),
       saidLine(st.awaySaid),
-      st.awaySaid?.kept && st.keptExists ? el('p', { class: 'hint' }, 'What your choices replaced is kept in a file in Desk’s folder. ', showKept()) : null,
+      keptLine(st.awaySaid?.kept ? 'What your choices replaced is kept in a file in Desk’s folder.' : 'What choices replaced while you were away before is kept in a file in Desk’s folder.'),
       el('p', { class: 'hint away-lede' }, `Take a copy of every universe onto this Mac, to keep working where your Postgres cannot be reached. Taking it only reads your Postgres; Contesora pauses while it copies, then opens on the copy.${pictures}`),
       el('p', { class: 'actions' },
+        // Taking needs only the Postgres, not Contesora running on it: after a take that failed, it can be tried again.
         el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:take' }, onclick: () => act(() => window.desk.takeAway()) },
           st.awayBusy === 'taking' ? 'Taking a copy…' : 'Take a copy with me')),
     ].filter(Boolean));
     return;
   }
-  const held = st.away.held;
-  const state = st.awaySaid?.state;
-  const chosen = held.filter((u) => chosenFor(u) && heldChoices(u)).length;
+
+  if (gone) {
+    // Nothing on it can go home; the Postgres was never changed, so going back to it loses nothing that was there.
+    box.replaceChildren(...[
+      el('h3', { class: 'away-title' }, 'The copy is gone'),
+      saidLine(st.awaySaid),
+      el('p', { class: 'hint away-lede' }, 'If it is in a backup, put the folder back in Desk’s folder, as away/copy, and open Desk again. Otherwise, go back to your Postgres.'),
+      el('p', { class: 'actions' },
+        el('button', { type: 'button', class: 'primary', disabled: off, dataset: { focusKey: 'away:leave' }, onclick: () => act(() => window.desk.leaveMissingCopy()) }, 'Go back to my Postgres')),
+    ].filter(Boolean));
+    return;
+  }
+
   const withChoices = chosen ? (chosen === 1 ? ' with your choice' : ` with your ${chosen} choices`) : '';
-  const bring = el('button', {
-    type: 'button', class: chosen ? 'primary' : 'secondary', disabled: off, dataset: { focusKey: 'away:bring' },
-    onclick: () => act(() => bringBackWithChoices(held)),
-  }, st.awayBusy === 'bringing' ? 'Bringing it back…' : held.length && !chosen ? 'Bring it back again' : `Bring it back${withChoices}`);
   // Once something has been said, the explanation is cut to what still matters.
   const lede = st.awaySaid?.text || held.length
     ? `A copy of ${count(st.away.universes, 'universe')}, taken ${day(st.away.takenAt)}. What you change stays on this Mac until you bring it back.`
     : `A copy of ${count(st.away.universes, 'universe')}, taken ${day(st.away.takenAt)}. What you change stays on this Mac until you bring it back. When your Postgres can be reached, bring it back: your changes go home, and a universe where both places changed the same thing waits for you to choose.${pictures}`;
-  const parts = [el('h3', { class: 'away-title' }, 'Working on a copy'), saidLine(st.awaySaid), state === 'nocopy' ? null : el('p', { class: 'hint away-lede' }, lede)];
+  const parts = [el('h3', { class: 'away-title' }, 'Working on a copy'), saidLine(st.awaySaid), el('p', { class: 'hint away-lede' }, lede)];
 
-  if (state === 'nocopy') {
-    // Nothing on it can go home; the Postgres was never changed, so going back to it loses nothing that was there.
-    parts.push(el('p', { class: 'actions' },
-      el('button', { type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:leave' }, onclick: () => act(() => window.desk.leaveMissingCopy()) }, 'Go back to my Postgres')));
-    box.replaceChildren(...parts.filter(Boolean));
-    return;
+  if (held.length) {
+    const allChoose = held.every(needsChoice);
+    parts.push(
+      el('p', { class: 'held-intro' }, allChoose ? 'Waiting for your choice. Nothing in these has gone home yet.' : 'Not brought back yet. Nothing in these has gone home.'),
+      el('ul', { class: 'rows held' }, ...held.map((u) => heldRow(u, off))),
+      el('p', { class: 'hint' }, `${held.some(needsChoice) ? 'Choose for each, then bring it back. ' : ''}Whatever a choice replaces, Desk keeps in a file in its folder.`, st.keptExists ? ' ' : null, st.keptExists ? showKept() : null),
+    );
   }
-  if (state === 'behind') {
-    // Updating the Postgres at home is the author's word to give, as it is when Desk starts on one behind.
-    parts.push(el('div', { class: 'ask' },
-      el('p', { class: 'hint' }, 'Anything else that uses it, another Desk or a Contesora server, should be on this version of Contesora before you update it.'),
-      el('p', { class: 'actions' },
-        el('button', { type: 'button', class: 'primary', disabled: off, dataset: { focusKey: 'away:update' }, onclick: () => act(() => window.desk.updateThenBring()) },
-          st.awayBusy === 'bringing' ? 'Bringing it back…' : 'Update my Postgres, then bring it back'))));
-  }
-  const entering = ['signin', 'missing', 'ssl'].includes(state);
-  if (entering) {
-    // The connection string again (a password changed at home): kept only if it holds the universes the copy came from.
+
+  // The one way on, after the list it acts on: with a connection string entered again, after updating the Postgres,
+  // or simply; each carries the choices made, and asks before doing them.
+  if (['signin', 'missing', 'ssl'].includes(state)) {
     const field = el('input', { class: 'field', id: 'away-url', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'postgresql://user:password@host:5432/database', 'aria-describedby': 'away-url-hint' });
     parts.push(el('div', { class: 'detail away-connection' },
       el('label', { class: 'field-label', for: 'away-url' }, 'Connection string'),
@@ -350,25 +363,29 @@ function renderAway(st) {
       el('p', { class: 'hint', id: 'away-url-hint' }, 'Desk keeps it only if it holds the universes this copy came from. It is kept in your Keychain.'),
       el('p', { class: 'actions' },
         el('button', {
-          type: 'button', class: 'secondary', disabled: off, dataset: { focusKey: 'away:connection' },
+          type: 'button', class: chosen ? 'primary' : 'secondary', disabled: off, dataset: { focusKey: 'away:connection' },
           onclick: () => act(async () => {
             connectionSaid = null;
-            const answer = await bringBackWithChoices(held, field.value);
+            const answer = await bringBackWithChoices(held, { url: field.value });
             const v = answer?.ok ? answer.value : answer ? { ok: false, error: answer.error } : null;
             if (v && v.ok === false) connectionSaid = v.error;
           }),
         }, `Use it, and bring it back${withChoices}`),
         connectionSaid ? el('span', { class: 'check-result', role: 'status', dataset: { tone: 'bad' } }, connectionSaid) : null)));
+  } else if (state === 'behind') {
+    // Updating the Postgres at home is the author's word to give, as it is when Desk starts on one behind.
+    parts.push(el('div', { class: 'ask away-bring' },
+      el('p', { class: 'hint' }, 'Anything else that uses it, another Desk or a Contesora server, should be on this version of Contesora before you update it.'),
+      el('p', { class: 'actions' },
+        el('button', { type: 'button', class: 'primary', disabled: off, dataset: { focusKey: 'away:bring' }, onclick: () => act(() => bringBackWithChoices(held, { update: true })) },
+          st.awayBusy === 'bringing' ? 'Bringing it back…' : `Update my Postgres, then bring it back${withChoices}`))));
+  } else {
+    parts.push(el('p', { class: 'actions away-bring' },
+      el('button', {
+        type: 'button', class: chosen ? 'primary' : 'secondary', disabled: off, dataset: { focusKey: 'away:bring' },
+        onclick: () => act(() => bringBackWithChoices(held)),
+      }, st.awayBusy === 'bringing' ? 'Bringing it back…' : held.length && !chosen ? 'Bring it back again' : `Bring it back${withChoices}`)));
   }
-  if (held.length) {
-    parts.push(
-      el('p', { class: 'held-intro' }, held.some(needsChoice) ? 'Waiting for your choice. Nothing in these has gone home yet.' : 'Not brought back yet. Nothing in these has gone home.'),
-      el('ul', { class: 'rows held' }, ...held.map((u) => heldRow(u, off))),
-      el('p', { class: 'hint' }, `${held.some(needsChoice) ? 'Choose for each, then bring it back. ' : ''}Whatever a choice replaces, Desk keeps in a file in its folder.`, st.keptExists ? ' ' : null, st.keptExists ? showKept() : null),
-    );
-  }
-  // After the list it acts on, when there is one; and never beside a turned-down password, where the field's button is the way.
-  if (state !== 'behind' && !entering) parts.push(el('p', { class: 'actions away-bring' }, bring));
   box.replaceChildren(...parts.filter(Boolean));
 }
 
@@ -496,7 +513,8 @@ function render() {
   $('status-dot').dataset.tone = tone;
   $('status-text').textContent = text;
 
-  const notice = localNotice || s.attention || s.error;
+  // A notice only for what the status line does not already say (a server that would not start said it twice).
+  const notice = localNotice || s.attention || (s.error && s.error !== text ? s.error : null);
   $('notice').hidden = !notice;
   $('notice-text').textContent = notice ?? '';
 

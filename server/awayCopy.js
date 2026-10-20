@@ -400,12 +400,26 @@ const nameOf = (row) => {
 const kindOf = (table) => KINDS[table] ?? table.replace(/_/g, ' ');
 
 /** A value as the author reads it, kept short: what each place has, so a choice is never made blind. */
-function shown(value) {
+function shown(value, most = 140) {
   if (value === null || value === undefined || value === '') return null;
   if (Buffer.isBuffer(value) || value instanceof Uint8Array) return `a file of ${value.length} bytes`;
   const text = typeof value === 'string' ? value : value instanceof Date ? value.toISOString().slice(0, 10) : JSON.stringify(value);
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > 140 ? `${flat.slice(0, 139)}…` : flat;
+  return flat.length > most ? `${flat.slice(0, most - 1)}…` : flat;
+}
+
+/**
+ * Two long texts, each shown from a little before where they first differ: cut at the same place from the start,
+ * two biographies that part ways late would read the same.
+ */
+function contrasted(a, b) {
+  const [x, y] = [shown(a, Infinity), shown(b, Infinity)];
+  if (x === null || y === null || (x.length <= 140 && y.length <= 140)) return [shown(a), shown(b)];
+  let first = 0;
+  while (first < x.length && first < y.length && x[first] === y[first]) first += 1;
+  const from = Math.max(0, first - 40);
+  const cut = (text) => `${from ? '…' : ''}${text.slice(from, from + 139)}${text.length > from + 139 ? '…' : ''}`;
+  return [cut(x), cut(y)];
 }
 
 const describe = (conflicts) => conflicts.slice(0, 20).map((c) => ({
@@ -413,7 +427,10 @@ const describe = (conflicts) => conflicts.slice(0, 20).map((c) => ({
   kind: kindOf(c.table),
   name: nameOf(c.here ?? c.home),
   how: !c.here ? 'deleted here, changed at home' : !c.home ? 'changed here, deleted at home' : c.fields?.length ? 'changed in both places' : 'added in both places',
-  fields: (c.fields ?? []).map((f) => ({ field: f.replace(/_/g, ' '), here: shown(c.here?.[f]), home: shown(c.home?.[f]) })),
+  fields: (c.fields ?? []).map((f) => {
+    const [here, home] = contrasted(c.here?.[f], c.home?.[f]);
+    return { field: f.replace(/_/g, ' '), here, home };
+  }),
 }));
 
 /** A value written out whole, for the record of what a choice replaced. */

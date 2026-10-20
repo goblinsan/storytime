@@ -294,6 +294,7 @@ button:disabled { cursor: default; opacity: 0.55; }
   font: 0.88rem/1.4 var(--mono);
 }
 .field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field::placeholder { color: var(--muted); }
 .detail .hint { margin: 0; }
 code { font: 0.84em var(--mono); color: var(--ink); }
 .check-result { font-size: 0.86rem; color: var(--muted); }
@@ -329,8 +330,10 @@ code { font: 0.84em var(--mono); color: var(--ink); }
 .held-things p { margin: 0 0 2px; text-wrap: pretty; }
 .held-things .clash { margin: 0 0 8px; }
 .held-things .clash-name { color: var(--body); }
-.held-things .clash-value { padding-left: 12px; }
+/* The place, then its value, which wraps beside the label rather than under it. */
+.held-things .clash-value { display: grid; grid-template-columns: max-content 1fr; column-gap: 6px; padding-left: 12px; }
 .held-things .clash-value span { color: var(--body); }
+.held-things .away-said { margin: 0 0 4px; }
 .held-things details { margin: 2px 0 8px; }
 .held-things summary { color: var(--accent); cursor: pointer; margin-bottom: 6px; }
 .away .hint { text-wrap: pretty; }

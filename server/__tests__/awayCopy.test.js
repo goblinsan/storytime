@@ -224,6 +224,17 @@ describe('taking a copy away and bringing it back', () => {
     expect(await row(here, `SELECT description, motivation, location FROM characters WHERE id = 'c1'`)).toEqual(merged);
   }, 60_000);
 
+  it('shows two long texts from where they part, so they never read the same', async () => {
+    const shared = 'Lyra grew up on the Slipway, where the lamps burn all night and the tide brings in the wrecks of older ships. '.repeat(3);
+    await here.query(`UPDATE characters SET description = $1 WHERE id = 'c1'`, [`${shared}She keeps the railing.`]);
+    await home.query(`UPDATE characters SET description = $1 WHERE id = 'c1'`, [`${shared}She keeps the ladder.`]);
+    const waiting = stateOf(await bring(), ids.a);
+    const [{ fields: [field] }] = waiting.conflicts;
+    expect(field.here).toMatch(/^….*She keeps the railing\.$/);
+    expect(field.home).toMatch(/^….*She keeps the ladder\.$/);
+    expect(stateOf(await bring({ homes: [`${ids.a}@${waiting.print}`] }), ids.a)).toMatchObject({ state: 'brought' });
+  }, 60_000);
+
   it('keeps a universe waiting when it changed after the author chose', async () => {
     await here.query(`UPDATE characters SET description = 'First thought.' WHERE id = 'c1'`);
     await home.query(`UPDATE characters SET description = 'Home thought.' WHERE id = 'c1'`);
