@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:24-alpine
 # A browser of our own, to render the print view to PDF (server/pdf.js),
 # with fonts for the words: Alpine's Chromium, found at its usual path.
 RUN apk add --no-cache chromium nss freetype harfbuzz ca-certificates ttf-freefont font-noto font-noto-emoji
