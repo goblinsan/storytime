@@ -45,6 +45,9 @@ cpSync(path.join(repo, 'runner'), path.join(out, 'runner'), { recursive: true })
 step('installing its production dependencies');
 for (const file of ['package.json', 'package-lock.json']) cpSync(path.join(repo, file), path.join(out, file));
 execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: out, stdio: 'inherit' });
+// Desk answers with the author's own tools and never asks the Claude API itself: only the command-line runner's
+// answering service loads this package (runner/agents.js, anthropicAgent), and it is some thirty megabytes.
+rmSync(path.join(out, 'node_modules', '@anthropic-ai'), { recursive: true, force: true });
 
 if (!existsSync(path.join(out, 'server', 'index.js')) || !existsSync(path.join(out, 'dist', 'index.html'))) {
   throw new Error('staging is incomplete');
