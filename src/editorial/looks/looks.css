@@ -10,21 +10,8 @@
   --action: light-dark(#ffffff, #11211d);
   --edge: color-mix(in srgb, var(--ink) 15%, var(--paper));
   --wash: color-mix(in srgb, var(--accent) 9%, var(--paper));
-  --paper: light-dark(#ffffff, #181b22);
-  --ground: light-dark(#eff1f6, #101117);
-  --rail: light-dark(#e5e9f3, #181d2a);
-  --ink: light-dark(#111826, #f4f6ff);
-  --body: light-dark(#27334b, #d4daec);
-  --quiet: light-dark(#47546e, #aab8d3);
-  --accent: light-dark(#1844c2, #92b6ff);
-  --second: light-dark(#a3370b, #ffa576);
-  --display: 'Space Grotesk Variable', sans-serif;
-  --title-weight: 650;
-  --copy: 'IBM Plex Sans Variable', sans-serif;
 }
 .look[data-mode='dark'] { color-scheme: dark; }
-.look[data-heading='Plex Sans'] { --display: var(--copy); --title-weight: 600; }
-.look[data-heading='Roboto Slab'] { --display: 'Roboto Slab Variable', serif; --title-weight: 540; }
 .look-tools {
   display: flex;
   justify-content: center;
@@ -34,7 +21,7 @@
   border-bottom: 1px solid var(--edge);
   font: 600 small 'IBM Plex Sans Variable', sans-serif;
 }
-.look-tools span { color: var(--quiet); margin-right: var(--editorial-space-4); }
+.look-tools span { color: var(--quiet); margin-inline: var(--editorial-space-4); }
 .look-tools button {
   cursor: pointer;
   font: inherit;
