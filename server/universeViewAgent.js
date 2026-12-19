@@ -40,6 +40,13 @@ const LONGEST_VALUE = 20_000;
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const clip = (v, n) => { const s = said(v); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
+/** Where a pin sits on its map, in words: a third across and a third down. */
+const whereOn = ({ x, y }) => {
+  const across = x < 1 / 3 ? 'left' : x > 2 / 3 ? 'right' : 'center';
+  const down = y < 1 / 3 ? 'top' : y > 2 / 3 ? 'bottom' : 'middle';
+  return across === 'center' && down === 'middle' ? 'the center' : `${down} ${across}`;
+};
+
 /** What is in view, in words the agent can work from. */
 function inViewLines(item, picturesShown) {
   if (!item) return ['NOTHING IN PARTICULAR IS IN VIEW: the author is looking at the universe as a whole.'];
@@ -56,6 +63,14 @@ function inViewLines(item, picturesShown) {
   if (item.inside?.length) lines.push(`Inside it: ${item.inside.map((x) => x.name).join('; ')}`);
   if (item.events?.length) lines.push(`Events: ${item.events.map((x) => x.name).join('; ')}`);
   if (item.mentionedIn?.length) lines.push(`Mentioned in: ${item.mentionedIn.map((m) => `${m.title} (${m.chapters} chapter${m.chapters === 1 ? '' : 's'})`).join('; ')}`);
+  // The map in the middle of the view, in words: what is marked on it and roughly where, so "what is next to the vault?" can be answered.
+  const map = item.maps?.[0];
+  if (map) {
+    lines.push(`ITS MAP${said(map.purpose) ? ` (${clip(map.purpose, 200)})` : ''} MARKS: ${map.pins.length
+      ? map.pins.map((p) => `${p.name} [place:${p.id}] (${whereOn(p)}${p.guessed ? ', a guessed position nobody has confirmed' : ''})`).join('; ')
+      : 'nothing yet'}`);
+    if (map.off.length) lines.push(`Inside it but not on the map: ${map.off.map((x) => x.name).join('; ')}`);
+  }
   if (item.kind === 'story') {
     if (item.seed) lines.push(`Seed: ${item.seed}`);
     if (item.premise) lines.push(`Premise: ${clip(item.premise, 1500)}`);

@@ -53,8 +53,11 @@
   font-size: var(--editorial-font-size-sm);
 }
 
-.uview .uv-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--editorial-space-1) var(--editorial-space-2); min-width: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
-.uview .uv-path strong { color: var(--editorial-text-heading); font-weight: var(--editorial-weight-medium); }
+/* Where the author is, by level. It keeps to one line: the levels above shorten, each to its opening words,
+   before the bar takes a second row; the thing in view is the last to give way. */
+.uview .uv-path { flex: 1 1 12rem; display: flex; align-items: baseline; overflow: hidden; gap: var(--editorial-space-1) var(--editorial-space-2); min-width: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-path a { flex: 0 100 auto; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uview .uv-path strong { flex: 0 1 auto; min-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--editorial-text-heading); font-weight: var(--editorial-weight-medium); }
 .uview .uv-path__step { color: var(--editorial-text-muted); }
 .uview .uv-bar__end { margin-left: auto; display: flex; gap: var(--editorial-space-4); font-size: var(--editorial-font-size-sm); }
 
@@ -222,12 +225,15 @@
 .uview .uv-main.uv-main--unwritten .uv-conversation { flex: 1 1 auto; max-height: none; }
 .uview .uv-main__shelf { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); }
 .uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-4); }
+.uview .uv-main--map .uv-map { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 /* The box stays at the bottom while the stories or a story are zoomed out; the conversation above
    it keeps to under a third, scrolled to its latest answer, so the stories and the drawing keep
    the room whatever was talked about before. */
 .uview .uv-main--story .uv-conversation,
+.uview .uv-main--map .uv-conversation,
 .uview .uv-main--universe .uv-conversation { flex: 0 0 auto; max-height: 30%; border-top: 1px solid var(--editorial-border-subtle); }
 .uview .uv-main--story .uv-thread,
+.uview .uv-main--map .uv-thread,
 .uview .uv-main--universe .uv-thread { flex: 1 1 auto; }
 
 /* The stories side by side, each with where it stands. */
@@ -453,6 +459,64 @@
 }
 
 .uview .uv-chip:hover { background: var(--editorial-surface-hover); color: var(--editorial-text-heading); }
+
+/* A place's map, in the middle above the conversation (components/PlaceMap.tsx): the picture whole, at its own
+   shape, as large as the room allows in both directions, with the places inside it marked where they sit. */
+.uview .uv-map { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3) var(--editorial-space-5) 0; }
+.uview .uv-map__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--editorial-space-1) var(--editorial-space-4); }
+.uview .uv-map__which { display: flex; flex-wrap: wrap; gap: var(--editorial-space-1); }
+.uview .uv-map__purpose { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-heading); }
+.uview .uv-map__count { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+/* The stage is measured, so the sheet can take the largest box of the picture's shape that fits it. */
+.uview .uv-map__stage { --uv-hint: 1.75rem; flex: 1 1 0; min-height: 14rem; container-type: size; display: flex; flex-direction: column; align-items: center; gap: var(--editorial-space-2); }
+.uview .uv-map__sheet {
+  --uv-dot: 0.75rem;
+  position: relative;
+  flex: none;
+  /* The largest box of the picture's shape that fits, leaving the line under it its room. */
+  width: min(100cqw, calc((100cqh - var(--uv-hint)) * var(--uv-map-w) / var(--uv-map-h)));
+  aspect-ratio: var(--uv-map-w) / var(--uv-map-h);
+  border: 1px solid var(--editorial-border-hairline);
+  border-radius: var(--editorial-radius-md);
+  background: var(--editorial-surface-subtle);
+}
+.uview .uv-map__picture { display: block; width: 100%; height: 100%; border-radius: inherit; user-select: none; }
+.uview .uv-map__lost { margin: 0; padding: var(--editorial-space-5); color: var(--editorial-text-muted); font-size: var(--editorial-font-size-sm); }
+/* A mark: the dot sits on the spot itself, and the name takes whichever side of it covers no other name
+   (src/editorial/mapLabels.ts): to the right, to the left, below or above. */
+.uview .uv-pin { position: absolute; z-index: 1; width: 0; height: 0; }
+.uview .uv-pin:hover,
+.uview .uv-pin:focus-within { z-index: 3; }
+.uview .uv-pin--chosen { z-index: 2; }
+.uview .uv-pin__dot { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: var(--uv-dot); height: var(--uv-dot); border-radius: 50%; border: 2px solid var(--editorial-canvas); background: var(--editorial-accent-primary); }
+.uview .uv-pin__plate { position: absolute; }
+.uview .uv-pin--right .uv-pin__plate { left: calc(var(--uv-dot) / 2 + var(--editorial-space-1)); top: 0; transform: translateY(-50%); }
+.uview .uv-pin--left .uv-pin__plate { right: calc(var(--uv-dot) / 2 + var(--editorial-space-1)); top: 0; transform: translateY(-50%); }
+.uview .uv-pin--below .uv-pin__plate { left: 0; top: calc(var(--uv-dot) / 2 + var(--editorial-space-1)); transform: translateX(-50%); }
+.uview .uv-pin--above .uv-pin__plate { left: 0; bottom: calc(var(--uv-dot) / 2 + var(--editorial-space-1)); transform: translateX(-50%); }
+/* A spot nobody chose: hollow, until someone places it. */
+.uview .uv-pin--guessed .uv-pin__dot { border-color: var(--editorial-accent-primary); background: var(--editorial-canvas); }
+.uview .uv-pin__plate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--editorial-space-1);
+  /* The whole name, on one line: a name that lost its end could not be told from its neighbor. */
+  width: max-content;
+  padding: var(--editorial-space-1) var(--editorial-space-2);
+  border: 1px solid var(--editorial-border-subtle);
+  border-radius: var(--editorial-radius-control);
+  background: var(--editorial-surface);
+  font-size: var(--editorial-font-size-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* The place open beside: its plate takes the accent's edge and its dot a ring, so it is found again on a crowded map. */
+.uview .uv-pin--chosen .uv-pin__plate { border-color: var(--editorial-accent-primary); }
+.uview .uv-pin--chosen .uv-pin__dot { outline: 2px solid var(--editorial-accent-primary); outline-offset: 2px; }
+.uview .uv-pin__more { flex: none; color: var(--editorial-text-muted); }
+.uview .uv-map__off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-2); margin: 0; font-size: var(--editorial-font-size-sm); }
+.uview .uv-map__label { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.uview .uv-map__hint { align-self: flex-start; margin: 0; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 
 /* The conversation. */
 .uview .uv-conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--editorial-surface-subtle); }
@@ -708,7 +772,7 @@
 
 /* Not room for three columns: the panel sits above the conversation. */
 @media (min-width: 1181px) {
-  .uview .uv-body:has(.uv-main--story, .uv-main--universe) { grid-template-columns: auto minmax(0, 1fr) min(var(--uv-panel, 20rem), 40vw); }
+  .uview .uv-body:has(.uv-main--story, .uv-main--universe, .uv-main--map) { grid-template-columns: auto minmax(0, 1fr) min(var(--uv-panel, 20rem), 40vw); }
 }
 @media (max-width: 1180px) {
   .uview .uv-body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -716,6 +780,8 @@
   .uview .uv-splitter--panel { display: none; }
   .uview .uv-focus { grid-column: 2; grid-row: 1; max-height: var(--uv-panel-tall, 34vh); border-left: 0; border-bottom: 1px solid var(--editorial-border-subtle); }
   .uview .uv-body:has(.uv-main--story, .uv-main--universe) .uv-focus { max-height: var(--uv-panel-tall, 24vh); }
+  /* Above a map the panel keeps to its name and its switch unless the author draws it down: what it lists is on the map. */
+  .uview .uv-body:has(.uv-main--map) .uv-focus { max-height: var(--uv-panel-tall, 16vh); }
   /* Above the middle, the panel's height has the handle, along its foot. */
   .uview .uv-splitter--paneltall { display: block; grid-column: 2; grid-row: 1; align-self: end; height: var(--editorial-space-2); margin-bottom: calc(-1 * var(--editorial-space-1)); cursor: row-resize; }
   .uview .uv-splitter--paneltall::after { left: 0; right: 0; top: 3px; height: 2px; }

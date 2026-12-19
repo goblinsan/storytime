@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFileLines, faGear, faPanorama, faTableCellsLarge } from '@fortawesome/free-solid-svg-icons';
 import { DESK_BUILD } from '../account';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
+import PlaceMap from '../components/PlaceMap';
 import type { Layers } from '../components/MovementChart';
 import StoryMovement from '../components/StoryMovement';
 import StoryShelf from '../components/StoryShelf';
@@ -96,6 +97,16 @@ export default function UniverseView() {
   const [beside, setBeside] = useState<{ at: string; ref: ViewRef } | null>(null);
   const besideHere = beside && beside.at === hereKey ? beside.ref : null;
   const openBeside = useCallback((ref: ViewRef, at: string) => { setBeside({ at, ref }); setPicked(null); }, []);
+  // The maps of a place in view (a map chosen from the tree carries itself), and which of several is shown:
+  // kept here so the drawing in the middle and the panel beside it read the same one.
+  const maps = (kind === 'place' || kind === 'map') ? item.data?.maps ?? [] : [];
+  const [mapChosen, setMapChosen] = useState<{ at: string; id: string } | null>(null);
+  const mapShown = maps.find((m) => mapChosen?.at === hereKey && m.id === mapChosen.id) ?? maps[0] ?? null;
+  // A place chosen on the map opens beside; choosing it again closes it, as a chapter on a story's drawing does.
+  const chooseOnMap = (place: { id: string; name: string }) => {
+    if (besideHere?.kind === 'place' && besideHere.id === place.id) setBeside(null);
+    else openBeside({ kind: 'place', id: place.id, name: place.name }, hereKey);
+  };
   // A chapter chosen on the drawing or in the panel opens in the panel; choosing it again closes it.
   const pickChapter = (n: number) => {
     const next = item.data && keptHere ? pickedFor(item.data.name, keptHere, n) : null;
@@ -138,8 +149,8 @@ export default function UniverseView() {
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;
 
   const appearance = appearanceNow();
-  // The stories, or a story, zoomed out above the conversation.
-  const zoomed = !kind || kind === 'story';
+  // The stories, a story, or a place's map, zoomed out above the conversation.
+  const zoomed = !kind || kind === 'story' || Boolean(mapShown);
   // The panel keeps one width beside a record and another beside the stories; neither handle can squeeze the middle
   // under what it needs, and each stops where the page itself caps the part (a third of the width, two fifths).
   const panelKey = zoomed ? 'panelZoom' : 'panel';
@@ -154,6 +165,11 @@ export default function UniverseView() {
   // The story a chapter or a telling in view belongs to, for the path at the top.
   const parentStory = (kind === 'chapter' || kind === 'story') && itemId
     ? tree.data.stories.find((s) => s.chapters.some((c) => c.id === itemId) || s.tellings.some((t) => t.id === itemId)) ?? null : null;
+  // The places a place in view is inside, outermost first, under the universe's own map when it has one:
+  // the way back out, level by level, for someone who stepped down through the maps.
+  const placed = (kind === 'place' || kind === 'map') && item.data ? item.data : null;
+  const trail = placed?.path ?? [];
+  const mapOf = kind === 'map' ? placed?.subject?.name ?? tree.data.universe.title : placed?.name ?? '';
 
   return (
     <div className="editorial-app uview" style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)} data-appearance={appearance}>
@@ -173,7 +189,19 @@ export default function UniverseView() {
                 <span className="uv-path__step" aria-hidden="true">›</span>
               </>
             )}
-            <strong aria-current="page">{about.name}</strong>
+            {placed?.universeMap && (
+              <>
+                <Link className="editorial-link" to={viewPath(universeId, 'map', placed.universeMap.id)}>The universe&rsquo;s map</Link>
+                <span className="uv-path__step" aria-hidden="true">›</span>
+              </>
+            )}
+            {trail.map((p) => (
+              <Fragment key={p.id}>
+                <Link className="editorial-link" to={viewPath(universeId, 'place', p.id)} title={p.name}>{p.name}</Link>
+                <span className="uv-path__step" aria-hidden="true">›</span>
+              </Fragment>
+            ))}
+            <strong aria-current="page" title={about.name}>{about.name}</strong>
           </nav>
         )}
         {/* Ways elsewhere, as buttons rather than text links ("I'm not a big fan of the text links in the top right");
@@ -216,7 +244,7 @@ export default function UniverseView() {
           fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
           onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
           onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
-        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
           {!kind && backdrop && <Drift universeId={universeId} picture={backdrop} fit="cover" className="uv-main__backdrop" />}
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
@@ -224,6 +252,11 @@ export default function UniverseView() {
             <StoryMovement universeId={universeId} story={item.data} stories={tree.data.stories} picked={pickedHere}
               onOpenChapter={openChapter} onOpenThread={(id, name) => openBeside({ kind: 'character', id, name }, hereKey)}
               kept={keptHere} onKept={onKept} layers={layers} onLayers={setLayers} onPickChapter={pickChapter} />
+          )}
+          {mapShown && (
+            <PlaceMap of={mapOf} maps={maps} shown={mapShown} onShow={(id) => setMapChosen({ at: hereKey, id })}
+              chosen={besideHere?.kind === 'place' ? besideHere.id : null} onChoose={chooseOnMap}
+              onGoIn={(id) => navigate(viewPath(universeId, 'place', id))} />
           )}
           {zoomed && !unwritten && (
             <Splitter label="Resize the conversation" between="rows" className="uv-splitter--conv" value={sizes.conv ?? 240} min={160} max={Math.round(window.innerHeight * 0.7)}
@@ -249,7 +282,7 @@ export default function UniverseView() {
           </aside>
         ) : (
           <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
-            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter}
+            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null}
             beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)} />
         )}
       </div>

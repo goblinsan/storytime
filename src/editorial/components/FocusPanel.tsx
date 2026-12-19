@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { editorialApi, type ViewAnswer, type ViewItem, type ViewRef } from '../api';
+import { editorialApi, type ViewAnswer, type ViewItem, type ViewMap, type ViewRef } from '../api';
 import { namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
@@ -28,6 +28,9 @@ import InView from './InView';
  * is not shaped yet and the continuity questions (2026-10-19: "the right hand
  * panel should be where I can see the details of any of the context
  * information being viewed in the main panel").
+ *
+ * A place with a map has the same, and opens on it: "On the map", the places
+ * the drawing marks, in words, each opening beside.
  */
 
 interface Props {
@@ -46,9 +49,11 @@ interface Props {
   onCloseBeside?: () => void;
   /** Opens a record beside, from a name in the panel. */
   onOpenBeside?: (ref: ViewRef) => void;
+  /** The map drawn in the middle, for "On the map"; null when there is none. */
+  map?: { of: string; map: ViewMap } | null;
 }
 
-type Mode = 'question' | 'record' | 'chart';
+type Mode = 'question' | 'record' | 'chart' | 'map';
 type Answer = Extract<ViewTurn, { role: 'agent' }>;
 
 /** The latest answer about the thing in view, where it is, and the question it answered. */
@@ -89,14 +94,14 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
   // What the panel shows follows the author: new things open as their record; a new
   // answer arranges it, unless the author is holding the record. Kept as state, and
   // moved on here when the thing in view or its latest answer changes.
-  // Until the author chooses, a story with a drawing opens on what the drawing shows, anything else on its record.
+  // Until the author chooses, a story with a drawing or a place with a map opens on what the drawing shows, anything else on its record.
   const [track, setTrack] = useState({ key, at, mode: null as Mode | null, held: false, fresh: false });
   let view = track;
   if (track.key !== key) {
@@ -106,7 +111,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
     view = track.held ? { ...track, at, fresh: at >= 0 } : { ...track, at, mode: at >= 0 ? 'question' : null };
     setTrack(view);
   }
-  const mode: Mode = view.mode ?? (chart ? 'chart' : 'record');
+  const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : 'record');
   const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
   if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} />;
@@ -138,10 +143,13 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
-      {latest || chart ? (
+      {latest || chart || map ? (
         <div className="uv-focus__switch" role="group" aria-label="How this panel shows it">
           {chart && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>On the chart</button>
+          )}
+          {map && (
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'map'} onClick={() => choose('map')}>On the map</button>
           )}
           {latest && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'question'} onClick={() => choose('question')}>
@@ -158,7 +166,8 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
           : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
-            : <InView item={item} universeId={universeId} />}
+            : mode === 'map' && map ? <OnTheMap of={map.of} map={map.map} onOpenBeside={onOpenBeside} />
+              : <InView item={item} universeId={universeId} />}
       </div>
     </aside>
   );
@@ -253,6 +262,51 @@ function OnTheChart({ chart, onPickChapter, onOpenBeside }: { chart: ChartView; 
         <section className="uv-section">
           <h2 className="uv-section__label">Continuity questions</h2>
           {movement.flags.map((f) => <p key={`${f.chapter}:${f.text}`} className="uv-arranged__field">{chapter(f.chapter)}: {f.text}</p>)}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What the map in the middle marks, in words: each place on it, what kind of place it is and what it is in a
+ * line, and whether there is further to step down; then the places inside that are on no map yet. A name
+ * opens that place beside, as choosing its mark does.
+ */
+function OnTheMap({ of, map, onOpenBeside }: { of: string; map: ViewMap; onOpenBeside?: (ref: ViewRef) => void }) {
+  const open = (p: { id: string; name: string }) => (onOpenBeside
+    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind: 'place', id: p.id, name: p.name })}>{p.name}</button>
+    : <span className="uv-arranged__name">{p.name}</span>);
+  // What else there is to know about a mark, as one sentence: how far down it goes, and whether anyone chose its spot.
+  const more = (p: ViewMap['pins'][number]) => {
+    const said = [
+      p.inside ? `${p.inside} ${p.inside === 1 ? 'place' : 'places'} inside` : '',
+      p.hasMap ? 'a map of its own' : '',
+      p.guessed ? 'a suggested position' : '',
+    ].filter(Boolean).join(', ');
+    return said ? `${said[0].toUpperCase()}${said.slice(1)}.` : '';
+  };
+  return (
+    <div className="uv-arranged">
+      {map.purpose && <p className="uv-arranged__field">{map.purpose}</p>}
+      <section className="uv-section">
+        <h2 className="uv-section__label">Marked on it</h2>
+        {map.pins.length === 0 && <p className="uv-arranged__field uv-muted">Nothing is marked on this map of {of} yet.</p>}
+        {map.pins.map((p) => (
+          <p key={p.id} className="uv-arranged__field">
+            {open(p)}
+            {p.detail ? <span className="uv-arranged__label"> ({p.detail})</span> : null}
+            {p.summary ? <> {p.summary}</> : null}
+            {more(p) ? <span className="uv-arranged__label"> {more(p)}</span> : null}
+          </p>
+        ))}
+      </section>
+      {map.off.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Inside it, on no map yet</h2>
+          {map.off.map((p) => (
+            <p key={p.id} className="uv-arranged__field">{open(p)}{p.detail ? <span className="uv-arranged__label"> ({p.detail})</span> : null}</p>
+          ))}
         </section>
       )}
     </div>

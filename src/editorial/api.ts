@@ -2734,6 +2734,21 @@ export interface InspirationList {
   kept?: string[];
 }
 export interface ViewPicture { id: string; url: string; title: string; caption?: string | null; width?: number | null; height?: number | null }
+/** A place marked on a map: where it sits as fractions of the picture, and whether there is more to step down into. */
+export interface ViewPin {
+  id: string; name: string; detail?: string | null; summary?: string; x: number; y: number;
+  /** Nobody chose this spot: it was suggested, and is drawn hollow until someone does. */
+  guessed: boolean;
+  /** How many places are inside it, and whether it has a map of its own. */
+  inside: number; hasMap: boolean;
+}
+/** One map of a place, or of the universe itself: its picture, what it is for, its pins, and what is inside but not drawn on it. */
+export interface ViewMap {
+  id: string; pictureId: string; title: string; purpose: string; opensFirst: boolean;
+  url: string; width: number | null; height: number | null;
+  pins: ViewPin[];
+  off: Array<{ id: string; name: string; detail?: string | null }>;
+}
 export interface ViewItem {
   kind: string; id: string; name: string; detail?: string | null;
   /** Others with the same first name, in brief (a character's). */
@@ -2744,6 +2759,10 @@ export interface ViewItem {
   mentionedIn?: Array<{ id: string; title: string; chapters: number }>;
   parent?: { id: string; name: string } | null;
   inside?: Array<{ id: string; name: string; detail?: string | null }>;
+  /** A place's maps (a map in view carries itself here), the places it is inside, outermost first, and the universe's own map above them. */
+  maps?: ViewMap[];
+  path?: Array<{ id: string; name: string }>;
+  universeMap?: { id: string } | null;
   events?: Array<{ id: string; name: string; detail?: string | null }>;
   place?: { id: string; name: string } | null;
   picture?: { url: string; width?: number | null; height?: number | null };

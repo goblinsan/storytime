@@ -193,8 +193,70 @@ const firstSentence = (text) => {
   return (m ? m[0] : t).slice(0, 200);
 };
 
+/** What something is, in a line: its first sentence when that is short, otherwise its opening words, ended on a whole word. */
+const inBrief = (text, most = 160) => {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const first = t.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? t;
+  if (first.length <= most) return first;
+  return `${first.slice(0, most).replace(/\s+\S*$/, '').replace(/[,;:]$/, '')}…`;
+};
+
 /** A stored kind ("asteroid_cluster") as words ("asteroid cluster"). */
 const words = (value) => (value == null || value === '' ? null : String(value).replace(/_/g, ' '));
+
+/** The places a place is inside, outermost first: the way back up, level by level. */
+async function trailOf(placeId) {
+  return db.all(`
+    WITH RECURSIVE up AS (
+      SELECT id, name, parent_id, 0 AS depth FROM locations WHERE id = ?
+      UNION ALL
+      SELECT l.id, l.name, l.parent_id, up.depth + 1 FROM locations l JOIN up ON l.id = up.parent_id WHERE up.depth < 32
+    )
+    SELECT id, name FROM up WHERE depth > 0 ORDER BY depth DESC`, placeId);
+}
+
+/** The universe's own map, the one that opens first, as the picture the tree lists; null when it has none. */
+const universeMapOf = (universeId) => db.get(`
+  SELECT m.media_asset_id AS id FROM location_maps m
+  WHERE m.project_id = ? AND m.location_id IS NULL ORDER BY m.is_primary DESC, m.created_at LIMIT 1`, universeId).then((row) => row ?? null);
+
+/**
+ * The maps drawn of a place, or of the universe itself (placeId null), the one that opens first leading.
+ * Each carries its pins (a place inside, where it sits as fractions of the picture, whether anyone chose
+ * that spot, and whether it has a map of its own to step down into) and what is inside the place but
+ * drawn nowhere on it. `only` keeps one map: the picture chosen from the tree.
+ */
+async function mapsOf(universeId, placeId, only = null) {
+  const maps = await db.all(`
+    SELECT m.id, m.media_asset_id AS "pictureId", m.purpose, m.is_primary AS "opensFirst", a.url, a.title, a.width, a.height
+    FROM location_maps m JOIN media_assets a ON a.id = m.media_asset_id
+    WHERE m.project_id = ? AND ${placeId ? 'm.location_id = ?' : 'm.location_id IS NULL'}${only ? ' AND m.media_asset_id = ?' : ''}
+    ORDER BY m.is_primary DESC, m.created_at`, ...[universeId, ...(placeId ? [placeId] : []), ...(only ? [only] : [])]);
+  if (!maps.length) return [];
+  const pins = await db.all(`
+    SELECT p.map_id AS "mapId", l.id, l.name, l.region_type AS detail, left(l.description, 400) AS summary, p.x, p.y, p.status,
+      (SELECT count(*)::int FROM locations c WHERE c.parent_id = l.id) AS inside,
+      EXISTS (SELECT 1 FROM location_maps own WHERE own.location_id = l.id) AS "hasMap"
+    FROM location_pins p JOIN locations l ON l.id = p.location_id
+    WHERE p.map_id = ANY(?::text[]) ORDER BY l.name`, maps.map((m) => m.id));
+  // What sits directly in the place; for the universe, the places nothing else holds.
+  const within = placeId
+    ? await db.all('SELECT id, name, region_type AS detail FROM locations WHERE parent_id = ? ORDER BY name', placeId)
+    : await db.all(`SELECT l.id, l.name, l.region_type AS detail FROM locations l
+        WHERE l.project_id = ? AND (l.parent_id IS NULL OR NOT EXISTS (SELECT 1 FROM locations p WHERE p.id = l.parent_id)) ORDER BY l.name`, universeId);
+  return maps.map((m) => {
+    const on = pins.filter((p) => p.mapId === m.id);
+    return {
+      id: m.id, pictureId: m.pictureId, title: m.title || '', purpose: m.purpose || '', opensFirst: Boolean(m.opensFirst),
+      url: m.url, width: m.width ?? null, height: m.height ?? null,
+      pins: on.map((p) => ({
+        id: p.id, name: p.name, detail: words(p.detail), summary: inBrief(p.summary), x: Number(p.x), y: Number(p.y),
+        guessed: p.status === 'proposed', inside: p.inside, hasMap: Boolean(p.hasMap),
+      })),
+      off: within.filter((c) => !on.some((p) => p.id === c.id)).map((c) => ({ id: c.id, name: c.name, detail: words(c.detail) })),
+    };
+  });
+}
 
 /** One thing in view, as it is recorded: what is written, its pictures, ties, where it turns up. */
 export async function viewItem(universeId, kind, itemId) {
@@ -215,6 +277,10 @@ export async function viewItem(universeId, kind, itemId) {
       item.parent = await db.get('SELECT p.id, p.name FROM locations l JOIN locations p ON p.id = l.parent_id WHERE l.id = ?', row.id) ?? null;
       item.inside = await db.all('SELECT id, name, region_type AS detail FROM locations WHERE parent_id = ? ORDER BY name', row.id);
       item.events = await db.all('SELECT id, title AS name, date AS detail FROM timeline_events WHERE location_id = ? ORDER BY year NULLS LAST, title', row.id);
+      // Where it sits, level by level, and the maps drawn of it: the middle of the view draws the one that opens first.
+      item.path = await trailOf(row.id);
+      item.universeMap = await universeMapOf(universeId);
+      item.maps = await mapsOf(universeId, row.id);
     }
     if (kind === 'event') {
       item.parent = await db.get('SELECT p.id, p.title AS name FROM timeline_events e JOIN timeline_events p ON p.id = e.parent_id WHERE e.id = ?', row.id) ?? null;
@@ -242,11 +308,22 @@ export async function viewItem(universeId, kind, itemId) {
     const subjectKind = Object.entries(RECORDS).find(([, s]) => s.pictures.includes(row.subjectType))?.[0] ?? null;
     const spec = subjectKind ? RECORDS[subjectKind] : null;
     const subject = spec ? await db.get(`SELECT id, ${spec.name} AS name FROM ${spec.table} WHERE id = ?`, row.subjectId) : null;
-    return {
+    const item = {
       kind: row.kind === 'map' ? 'map' : 'picture', id: row.id, name: await pictureName(row),
       picture: { url: row.url, width: row.width, height: row.height }, caption: row.caption || '',
       subject: subject ? { kind: subjectKind, id: subject.id, name: subject.name } : null,
     };
+    if (item.kind === 'map') {
+      // A map of a place, or of the universe itself: its pins, and the way back up from the place it draws.
+      const ofPlace = subjectKind === 'place' && subject ? subject.id : null;
+      if (ofPlace || row.subjectType === 'universe') {
+        item.maps = await mapsOf(universeId, ofPlace, row.id);
+        item.path = ofPlace ? [...await trailOf(ofPlace), { id: subject.id, name: subject.name }] : [];
+        const above = await universeMapOf(universeId);
+        item.universeMap = above && above.id !== row.id ? above : null;
+      }
+    }
+    return item;
   }
   if (kind === 'story') {
     const w = await db.get(`SELECT id, title, type, description, metadata FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL`, itemId, universeId);
@@ -383,7 +460,9 @@ router.post('/:id/converse', async (req, res) => {
     const item = inView?.kind && inView?.id ? await viewItem(universe.id, inView.kind, inView.id) : null;
     say({ stage: 'reading', text: `Reading what is recorded about ${item?.name ?? universe.title}` });
     // What the author is looking at, when it is a picture or has one: shown, not described.
-    const urls = item?.picture ? [item.picture.url] : (item?.pictures ?? []).slice(0, 2).map((p) => p.url);
+    // A place's map leads: it is what the middle of the view is showing.
+    // (A place's pictures list its maps too, so the same picture is shown once.)
+    const urls = item?.picture ? [item.picture.url] : [...new Set([...(item?.maps ?? []).slice(0, 1), ...(item?.pictures ?? [])].map((p) => p.url))].slice(0, 2);
     const pictures = [];
     for (const url of urls) {
       const got = await pictureBytes(url);

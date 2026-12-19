@@ -373,3 +373,60 @@ describe('a story zoomed out', () => {
     expect(story).toMatchObject({ written: 2, decisions: 1, openQuestions: 1, seed: 'A child counts the lamps.' });
   });
 });
+
+describe("a place's maps", () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+
+  beforeAll(async () => {
+    const { keepBytes } = await import('../mediaStore.js');
+    const kept = await keepBytes(PNG, 'image/png');
+    // A map of the universe and a map of Nexus Prime, kept as the Geography page keeps them: a picture of kind map, and its map row.
+    const add = async (id, locationId, subjectType, subjectId, purpose = '') => {
+      await db.run(`INSERT INTO media_assets (id, project_id, url, kind, title, subject_type, subject_id) VALUES (?, ?, ?, 'map', '', ?, ?)`, `pic-${id}`, U, kept.url, subjectType, subjectId);
+      await db.run('INSERT INTO location_maps (id, project_id, location_id, media_asset_id, purpose, is_primary) VALUES (?, ?, ?, ?, ?, TRUE)', id, U, locationId, `pic-${id}`, purpose);
+    };
+    await add('map-universe', null, 'universe', U);
+    await add('map-cluster', ids.cluster, 'location', ids.cluster, 'The docks and the market');
+    ids.vault = (await request(app).post('/api/locations').send({ projectId: U, name: 'Resonance Vault' })).body.id;
+    await request(app).patch(`/api/locations/${ids.vault}`).send({ parentId: ids.cluster });
+    await request(app).put(`/api/maps/map-cluster/pins/${ids.overlook}`).send({ x: 0.25, y: 0.5 });
+    await request(app).put(`/api/maps/map-universe/pins/${ids.cluster}`).send({ x: 0.8, y: 0.1, status: 'proposed' });
+  });
+
+  it('gives a place its maps with what each marks, what is inside it but on no map, and the way back up', async () => {
+    const place = await item('place', ids.cluster);
+    expect(place.path).toEqual([]);
+    expect(place.universeMap).toEqual({ id: 'pic-map-universe' });
+    expect(place.maps).toEqual([expect.objectContaining({
+      id: 'map-cluster', pictureId: 'pic-map-cluster', purpose: 'The docks and the market', opensFirst: true,
+      pins: [expect.objectContaining({ id: ids.overlook, name: 'Rust-Bazaar Overlook', x: 0.25, y: 0.5, guessed: false, hasMap: false, inside: 0 })],
+      off: [expect.objectContaining({ id: ids.vault, name: 'Resonance Vault' })],
+    })]);
+    const inner = await item('place', ids.overlook);
+    expect(inner.path).toEqual([{ id: ids.cluster, name: 'Nexus Prime' }]);
+    expect(inner.maps).toEqual([]);
+  });
+
+  it("gives a map chosen from the tree its own marks: the universe's map marks the outermost places, and says which spots are guesses", async () => {
+    const universe = await item('map', 'pic-map-universe');
+    expect(universe).toMatchObject({ kind: 'map', path: [], universeMap: null });
+    expect(universe.maps).toHaveLength(1);
+    expect(universe.maps[0].pins).toEqual([expect.objectContaining({ id: ids.cluster, guessed: true, hasMap: true, inside: 2 })]);
+    const ofPlace = await item('map', 'pic-map-cluster');
+    expect(ofPlace.path).toEqual([{ id: ids.cluster, name: 'Nexus Prime' }]);
+    expect(ofPlace.universeMap).toEqual({ id: 'pic-map-universe' });
+    expect(ofPlace.maps.map((m) => m.id)).toEqual(['map-cluster']);
+  });
+
+  it('shows the agent the map of the place in view, once, and says what it marks and roughly where', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'The overlook is marked on the left.', sources: [], new: '', options: [], ask: '' }));
+    const { status } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'place', id: ids.cluster }, message: 'What is on the left?' });
+    expect(status).toBe(200);
+    const got = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(got.imageThere).toBe(true);
+    expect(got.argv.filter((a) => a.startsWith('--image='))).toHaveLength(1);
+    expect(got.prompt).toMatch(new RegExp(`ITS MAP \\(The docks and the market\\) MARKS: Rust-Bazaar Overlook \\[place:${ids.overlook}\\] \\(middle left\\)`));
+    expect(got.prompt).toMatch(/Inside it but not on the map: Resonance Vault/);
+  });
+});
+
