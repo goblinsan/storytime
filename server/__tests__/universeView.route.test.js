@@ -467,3 +467,53 @@ describe("a place's maps", () => {
   });
 });
 
+describe('the timeline, for drawing', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const made = {};
+
+  beforeAll(async () => {
+    const add = async (key, title, date, parent = null) => {
+      made[key] = (await request(app).post('/api/events').send({ projectId: U, title, date })).body.id;
+      // An event is made at the top and then moved inside another, as the Timeline page does it.
+      if (parent) await request(app).patch(`/api/events/${made[key]}`).send({ parentId: parent });
+    };
+    await add('fall', 'The Fall', '');
+    await add('breach', 'The Breach', 'Year 304, the second hour', made.fall);
+    await add('landing', 'The Landing', 'Year 304, the first hour', made.fall);
+    await add('siege', 'The Siege', 'Year 301', made.fall);
+    await add('rescue', 'The Rescue', 'Year 622');
+    await add('meeting', 'The Meeting', '');
+    // The landing came before the breach, though the breach sorts first by name.
+    await db.run('UPDATE timeline_events SET before_event_ids = ? WHERE id = ?', JSON.stringify([made.breach]), made.landing);
+  });
+
+  it('gives the outermost events in order, an event that holds others running over their years, and the undated apart', async () => {
+    const whole = await item('timeline', 'all');
+    expect(whole).toMatchObject({ kind: 'timeline', id: 'all', name: 'Timeline' });
+    const fall = whole.timeline.events.find((e) => e.id === made.fall);
+    expect(fall).toMatchObject({ name: 'The Fall', year: null, from: 301, to: 304, inside: 3 });
+    const order = whole.timeline.events.map((e) => e.id);
+    expect(order.indexOf(made.fall)).toBeLessThan(order.indexOf(made.rescue));
+    expect(whole.timeline.events.find((e) => e.id === made.rescue)).toMatchObject({ from: 622, to: 622, inside: 0 });
+    expect(whole.timeline.undated.map((e) => e.id)).toContain(made.meeting);
+    expect(whole.timeline.events.some((e) => e.id === made.breach)).toBe(false);
+  });
+
+  it('gives what happened inside an event in the order it happened, within a year by what comes before what, and the way back out', async () => {
+    const fall = await item('event', made.fall);
+    expect(fall.timeline.events.map((e) => e.name)).toEqual(['The Siege', 'The Landing', 'The Breach']);
+    expect(fall.path).toEqual([]);
+    const breach = await item('event', made.breach);
+    expect(breach.path).toEqual([{ id: made.fall, name: 'The Fall' }]);
+    expect(breach.timeline).toBeNull();
+  });
+
+  it('tells the agent the timeline in view, in order', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'The landing came first.', sources: [], new: '', options: [], ask: '' }));
+    const { status } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'event', id: made.fall }, message: 'What came first?' });
+    expect(status).toBe(200);
+    const got = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(got.prompt).toMatch(new RegExp(`WHAT HAPPENED INSIDE IT, IN ORDER: 301, The Siege \\[event:${made.siege}\\]; 304, The Landing \\[event:${made.landing}\\]; 304, The Breach`));
+  });
+});
+

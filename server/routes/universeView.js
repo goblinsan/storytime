@@ -306,8 +306,88 @@ const peopleAt = (universeId, placeId) => db.all(`
   SELECT c.id, c.name, c.role AS detail FROM characters c
   WHERE c.project_id = ? AND c.current_location_id IN (SELECT id FROM within) ORDER BY (c.importance = 'principal') DESC, c.name`, placeId, universeId);
 
+/** Events that share a year, in the order they happened: each records what it comes before; a loop keeps the order given. */
+function byWhatComesBefore(group) {
+  if (group.length < 2) return group;
+  const byId = new Map(group.map((e) => [e.id, e]));
+  const waiting = new Map(group.map((e) => [e.id, 0]));
+  for (const e of group) for (const next of e.before) if (byId.has(next) && next !== e.id) waiting.set(next, waiting.get(next) + 1);
+  const ready = group.filter((e) => waiting.get(e.id) === 0);
+  const out = [];
+  while (ready.length) {
+    const e = ready.shift();
+    out.push(e);
+    for (const next of e.before) {
+      if (!byId.has(next) || next === e.id) continue;
+      waiting.set(next, waiting.get(next) - 1);
+      if (waiting.get(next) === 0) ready.push(byId.get(next));
+    }
+  }
+  for (const e of group) if (!out.includes(e)) out.push(e);
+  return out;
+}
+
+/**
+ * The timeline at one level, for drawing: the events directly inside an event, or the outermost ones (within
+ * null), in the order they happened. Each carries the years it runs over (its own, and those of whatever is
+ * inside it, so an event that holds others is a span), how many events are directly inside it, and what it was
+ * in a line. Events with no year anywhere in them come apart, as undated.
+ */
+async function timelineOf(universeId, within = null) {
+  const all = (await db.all(`SELECT id, title AS name, date, year, parent_id AS "parentId", description, before_event_ids AS before
+    FROM timeline_events WHERE project_id = ? ORDER BY year NULLS LAST, date, title`, universeId))
+    .map((e) => ({ ...e, before: (Array.isArray(parseJson(e.before, [])) ? parseJson(e.before, []) : []).map(String) }));
+  const ids = new Set(all.map((e) => e.id));
+  const under = new Map();
+  for (const e of all) {
+    const key = e.parentId && ids.has(e.parentId) ? e.parentId : null;
+    under.set(key, [...(under.get(key) ?? []), e]);
+  }
+  const spans = new Map();
+  const spanOf = (e, depth = 0) => {
+    if (spans.has(e.id)) return spans.get(e.id);
+    const years = e.year === null || e.year === undefined ? [] : [Number(e.year)];
+    if (depth < 32) for (const c of under.get(e.id) ?? []) { const s = spanOf(c, depth + 1); if (s.from !== null) years.push(s.from, s.to); }
+    const span = years.length ? { from: Math.min(...years), to: Math.max(...years) } : { from: null, to: null };
+    spans.set(e.id, span);
+    return span;
+  };
+  const level = under.get(within) ?? [];
+  const moment = (e) => ({
+    id: e.id, name: e.name, date: e.date || '', year: e.year ?? null, ...spanOf(e),
+    inside: (under.get(e.id) ?? []).length, summary: inBrief(e.description),
+  });
+  const dated = level.filter((e) => spanOf(e).from !== null);
+  const years = [...new Set(dated.map((e) => spanOf(e).from))].sort((a, b) => a - b);
+  return {
+    events: years.flatMap((y) => byWhatComesBefore(dated.filter((e) => spanOf(e).from === y))).map(moment),
+    undated: level.filter((e) => spanOf(e).from === null).map(moment),
+    total: all.length,
+  };
+}
+
+/** The events an event is inside, outermost first: the way back out of the timeline, level by level. */
+const eventTrailOf = (eventId) => db.all(`
+  WITH RECURSIVE up AS (
+    SELECT id, title, parent_id, 0 AS depth FROM timeline_events WHERE id = ?
+    UNION ALL
+    SELECT e.id, e.title, e.parent_id, up.depth + 1 FROM timeline_events e JOIN up ON e.id = up.parent_id WHERE up.depth < 32
+  )
+  SELECT id, title AS name FROM up WHERE depth > 0 ORDER BY depth DESC`, eventId);
+
 /** One thing in view, as it is recorded: what is written, its pictures, ties, where it turns up. */
 export async function viewItem(universeId, kind, itemId) {
+  // The timeline as a whole: where the Timeline part of the list opens.
+  if (kind === 'timeline') {
+    const timeline = await timelineOf(universeId, null);
+    const dated = timeline.events.filter((e) => e.from !== null);
+    const first = dated.length ? Math.min(...dated.map((e) => e.from)) : null;
+    const last = dated.length ? Math.max(...dated.map((e) => e.to)) : null;
+    return {
+      kind, id: 'all', name: 'Timeline', timeline,
+      detail: `${timeline.total} ${timeline.total === 1 ? 'event' : 'events'} in all${first !== null ? (first === last ? `, ${first}` : `, ${first} to ${last}`) : ''}`,
+    };
+  }
   if (RECORDS[kind]) {
     const spec = RECORDS[kind];
     const row = await db.get(`SELECT id, ${spec.name} AS name${spec.extra ? `, ${spec.extra} AS detail` : ''} FROM ${spec.table} WHERE id = ? AND project_id = ?`, itemId, universeId);
@@ -336,6 +416,9 @@ export async function viewItem(universeId, kind, itemId) {
       item.inside = await db.all('SELECT id, title AS name, date AS detail FROM timeline_events WHERE parent_id = ? ORDER BY year NULLS LAST, title', row.id);
       item.place = await db.get('SELECT l.id, l.name FROM timeline_events e JOIN locations l ON l.id = e.location_id WHERE e.id = ?', row.id) ?? null;
       item.people = await peopleOfEvent(universeId, (await db.get('SELECT characters FROM timeline_events WHERE id = ?', row.id))?.characters);
+      // An event that holds others shows them drawn, as a place shows its map; and the way back out, level by level.
+      item.path = await eventTrailOf(row.id);
+      item.timeline = item.inside.length ? await timelineOf(universeId, row.id) : null;
     }
     if (kind === 'character') {
       item.events = await db.all(`SELECT id, title AS name, date AS detail FROM timeline_events
@@ -529,7 +612,7 @@ router.post('/:id/converse', async (req, res) => {
     // What else the universe says about it: the subject a picture shows, and the
     // records that mention it, so an answer can draw on more than the one record.
     const subject = item?.subject ? await describeRecord(item.subject.kind, item.subject.id) : null;
-    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story'].includes(item?.kind) ? null : item?.name);
+    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story', 'timeline'].includes(item?.kind) ? null : item?.name);
     const { mentions = [], namesakes = [], short = null } = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id, item?.subject?.kind ?? item?.kind) : {};
     // Where the people who mention it turn up, so a tie to another work can be raised.
     for (const m of mentions.filter((x) => x.kind === 'character').slice(0, 8)) {

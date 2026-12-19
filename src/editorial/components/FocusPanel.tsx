@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { editorialApi, type ViewAnswer, type ViewItem, type ViewMap, type ViewRef } from '../api';
+import { editorialApi, type ViewAnswer, type ViewItem, type ViewMap, type ViewRef, type ViewTimeline } from '../api';
 import { namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
@@ -51,9 +51,11 @@ interface Props {
   onOpenBeside?: (ref: ViewRef) => void;
   /** The map drawn in the middle, for "On the map"; null when there is none. */
   map?: { of: string; map: ViewMap } | null;
+  /** The timeline drawn in the middle, for "On the timeline"; null when there is none. */
+  timeline?: ViewTimeline | null;
 }
 
-type Mode = 'question' | 'record' | 'chart' | 'map';
+type Mode = 'question' | 'record' | 'chart' | 'map' | 'timeline';
 type Answer = Extract<ViewTurn, { role: 'agent' }>;
 
 /** The latest answer about the thing in view, where it is, and the question it answered. */
@@ -94,7 +96,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
@@ -111,7 +113,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
     view = track.held ? { ...track, at, fresh: at >= 0 } : { ...track, at, mode: at >= 0 ? 'question' : null };
     setTrack(view);
   }
-  const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : 'record');
+  const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : timeline ? 'timeline' : 'record');
   const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
   if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} />;
@@ -143,7 +145,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
-      {latest || chart || map ? (
+      {latest || chart || map || timeline ? (
         <div className="uv-focus__switch" role="group" aria-label="How this panel shows it">
           {chart && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>On the chart</button>
@@ -151,13 +153,18 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           {map && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'map'} onClick={() => choose('map')}>On the map</button>
           )}
+          {timeline && (
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'timeline'} onClick={() => choose('timeline')}>On the timeline</button>
+          )}
           {latest && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'question'} onClick={() => choose('question')}>
               For your question
               {view.fresh && mode !== 'question' ? <><span className="uv-focus__fresh" aria-hidden="true" /><span className="uv-hidden">, a new answer</span></> : null}
             </button>
           )}
-          <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'record'} onClick={() => choose('record')}>The record</button>
+          {item.kind !== 'timeline' && (
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'record'} onClick={() => choose('record')}>The record</button>
+          )}
         </div>
       ) : (
         <p className="uv-focus__hint">Ask about it, and this panel also arranges itself around your question.</p>
@@ -167,6 +174,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
           : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
             : mode === 'map' && map ? <OnTheMap of={map.of} map={map.map} onOpenBeside={onOpenBeside} />
+              : mode === 'timeline' && timeline ? <OnTheTimeline timeline={timeline} onOpenBeside={onOpenBeside} />
               : <InView item={item} universeId={universeId} />}
       </div>
     </aside>
@@ -307,6 +315,41 @@ function OnTheMap({ of, map, onOpenBeside }: { of: string; map: ViewMap; onOpenB
           {map.off.map((p) => (
             <p key={p.id} className="uv-arranged__field">{open(p)}{p.detail ? <span className="uv-arranged__label"> ({p.detail})</span> : null}</p>
           ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What the timeline in the middle shows, in words and in the order things happened: each event with when it was,
+ * what it was in a line, and how many events it holds; then the ones with no year. A name opens that event beside,
+ * as choosing it on the line does.
+ */
+function OnTheTimeline({ timeline, onOpenBeside }: { timeline: ViewTimeline; onOpenBeside?: (ref: ViewRef) => void }) {
+  const open = (e: { id: string; name: string }) => (onOpenBeside
+    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind: 'event', id: e.id, name: e.name })}>{e.name}</button>
+    : <span className="uv-arranged__name">{e.name}</span>);
+  const when = (e: ViewTimeline['events'][number]) => (e.from === null ? '' : e.to !== null && e.to > e.from ? `${e.from} to ${e.to}` : String(e.from));
+  const row = (e: ViewTimeline['events'][number]) => (
+    <p key={e.id} className="uv-arranged__field">
+      {when(e) ? <span className="uv-arranged__label">{when(e)} </span> : null}
+      {open(e)}
+      {e.summary ? <> {e.summary}</> : null}
+      {e.inside ? <span className="uv-arranged__label"> Holds {e.inside} more.</span> : null}
+    </p>
+  );
+  return (
+    <div className="uv-arranged">
+      <section className="uv-section">
+        <h2 className="uv-section__label">In order</h2>
+        {timeline.events.length === 0 && <p className="uv-arranged__field uv-muted">Nothing here has a year yet.</p>}
+        {timeline.events.map(row)}
+      </section>
+      {timeline.undated.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">With no year yet</h2>
+          {timeline.undated.map(row)}
         </section>
       )}
     </div>

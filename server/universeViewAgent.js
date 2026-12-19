@@ -63,6 +63,13 @@ function inViewLines(item, picturesShown) {
   if (item.inside?.length) lines.push(`Inside it: ${item.inside.map((x) => x.name).join('; ')}`);
   if (item.events?.length) lines.push(`Events: ${item.events.map((x) => x.name).join('; ')}`);
   if (item.mentionedIn?.length) lines.push(`Mentioned in: ${item.mentionedIn.map((m) => `${m.title} (${m.chapters} chapter${m.chapters === 1 ? '' : 's'})`).join('; ')}`);
+  // The timeline drawn in the middle of the view, in words and in order, so "what came just before the breach?" can be answered.
+  if (item.timeline?.events?.length) {
+    const when = (e) => (e.from === null ? 'undated' : e.to > e.from ? `${e.from} to ${e.to}` : String(e.from));
+    lines.push(`${item.kind === 'timeline' ? 'THE TIMELINE' : 'WHAT HAPPENED INSIDE IT'}, IN ORDER: ${
+      item.timeline.events.map((e) => `${when(e)}, ${e.name} [event:${e.id}]${e.inside ? ` (holds ${e.inside} more)` : ''}`).join('; ')}`);
+    if (item.timeline.undated?.length) lines.push(`Undated: ${item.timeline.undated.map((e) => e.name).join('; ')}`);
+  }
   // The map in the middle of the view, in words: what is marked on it and roughly where, so "what is next to the vault?" can be answered.
   const map = item.maps?.[0];
   if (map) {

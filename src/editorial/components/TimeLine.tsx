@@ -1,0 +1,118 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { ViewMoment, ViewTimeline } from '../api';
+import { layOut, numbered } from '../timeLine';
+
+/**
+ * The timeline, drawn, in the middle of the universe's new view above the
+ * conversation ("I'd expect a timeline to be an actual visiable timeline"):
+ * years run left to right, each event sits at its year, an event that holds
+ * others is a span, empty stretches fold and a crowded year opens out in the
+ * order things happened (src/editorial/timeLine.ts). It works like a place's
+ * map and a story zoomed out: choosing an event opens it beside, a double
+ * click goes into it, where what happened inside it is drawn in turn, and the
+ * path at the top of the page steps back out. Events with no year are listed
+ * under the drawing, so each can still be reached.
+ */
+
+interface Props {
+  /** What this is the timeline of, in words: the universe's, or an event's name. */
+  of: string;
+  timeline: ViewTimeline;
+  /** The event open beside, when it was chosen here. */
+  chosen: string | null;
+  onChoose: (event: { id: string; name: string }) => void;
+  onGoIn: (eventId: string) => void;
+}
+
+/** How tall a row of names is, and the room under the line for the years. */
+const ROW = 28;
+const UNDER = 44;
+const OVER = 8;
+
+const when = (e: ViewMoment) => (e.from === null ? '' : e.to !== null && e.to > e.from ? `${e.from} to ${e.to}` : String(e.from));
+
+export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Props) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(() => setRoom(el.clientWidth));
+    watch.observe(el);
+    setRoom(el.clientWidth);
+    return () => watch.disconnect();
+  }, []);
+  const dated = timeline.events;
+  const drawn = useMemo(
+    () => layOut(dated.map((e) => ({ id: e.id, name: e.name, from: e.from ?? 0, to: e.to ?? e.from ?? 0, inside: e.inside })), room),
+    [dated, room],
+  );
+  const byId = new Map(dated.map((e) => [e.id, e]));
+  const line = OVER + drawn.rows * ROW + ROW / 2;
+  const chosenHere = [...dated, ...timeline.undated].find((e) => e.id === chosen) ?? null;
+  const first = dated.length ? Math.min(...dated.map((e) => e.from ?? 0)) : null;
+  const last = dated.length ? Math.max(...dated.map((e) => e.to ?? e.from ?? 0)) : null;
+  const count = dated.length + timeline.undated.length;
+
+  return (
+    <section className="uv-time" aria-label={`The timeline of ${of}`}>
+      <div className="uv-time__bar">
+        <span className="uv-time__what">{of}</span>
+        <span className="uv-time__count">
+          {count} {count === 1 ? 'event' : 'events'}{first !== null ? (first === last ? `, ${first}` : `, ${first} to ${last}`) : ''}
+        </span>
+      </div>
+      <div className="uv-time__stage" ref={stage}>
+        {room > 0 && dated.length > 0 && (
+          <div className="uv-time__sheet" style={{ width: `${drawn.wide}px`, height: `${line + UNDER}px` }}>
+            <span className="uv-time__line" style={{ top: `${line}px` }} aria-hidden="true" />
+            {drawn.folds.map((f) => (
+              <span key={`fold-${f.x}`} className="uv-time__fold" style={{ left: `${f.x}px`, width: `${f.x2 - f.x}px`, top: `${line}px` }}>
+                <span className="uv-time__skip">{f.years} years</span>
+              </span>
+            ))}
+            {numbered(drawn.ticks).map((t) => (
+              <span key={`year-${t.year}`} className="uv-time__year" style={{ left: `${t.x}px`, width: `${t.x2 - t.x}px`, top: `${line}px` }}>{t.year}</span>
+            ))}
+            {drawn.placed.map((p) => {
+              const e = byId.get(p.id)!;
+              const top = OVER + (drawn.rows - 1 - p.row) * ROW;
+              return (
+                <Fragment key={p.id}>
+                  {p.span && <span className="uv-time__span" style={{ left: `${p.x}px`, width: `${p.x2 - p.x}px`, top: `${line}px` }} aria-hidden="true" />}
+                  <span className="uv-time__stem" style={{ left: `${p.x}px`, top: `${top + ROW - 4}px`, height: `${line - (top + ROW - 4)}px` }} aria-hidden="true" />
+                  <span className={`uv-time__dot${e.inside ? ' uv-time__dot--holds' : ''}${p.id === chosen ? ' uv-time__dot--chosen' : ''}`} style={{ left: `${p.x}px`, top: `${line}px` }} aria-hidden="true" />
+                  {/* The name sits on a plate of its own; the control inside stays a plain link, as a place's mark does. */}
+                  <span className={`uv-time__plate${p.id === chosen ? ' uv-time__plate--chosen' : ''}`} style={{ left: `${p.left}px`, top: `${top}px` }}>
+                    <button
+                      type="button" className="editorial-link" aria-current={p.id === chosen ? 'true' : undefined}
+                      title={`${e.name}${e.date ? `, ${e.date}` : when(e) ? `, ${when(e)}` : ''}${e.inside ? `. Holds ${e.inside} more.` : ''}`}
+                      onClick={() => onChoose(e)} onDoubleClick={() => onGoIn(e.id)}
+                    >
+                      {e.name}
+                    </button>
+                    {e.inside > 0 && <span className="uv-time__inside" title={`${e.inside} ${e.inside === 1 ? 'event' : 'events'} inside it`}>{e.inside}</span>}
+                  </span>
+                </Fragment>
+              );
+            })}
+          </div>
+        )}
+        {dated.length === 0 && <p className="uv-time__none">Nothing here has a year yet, so there is no line to draw.</p>}
+      </div>
+      {timeline.undated.length > 0 && (
+        <p className="uv-map__off">
+          <span className="uv-map__label">With no year yet</span>
+          {timeline.undated.map((e) => (
+            <button key={e.id} type="button" className="editorial-button editorial-button--toggle" aria-pressed={e.id === chosen} onClick={() => onChoose(e)} onDoubleClick={() => onGoIn(e.id)}>{e.name}</button>
+          ))}
+        </p>
+      )}
+      <p className="uv-map__hint">
+        {chosenHere
+          ? `${chosenHere.name} is open beside. Choose it again, or press Escape, to close it. Double-click to go into it.`
+          : 'Choose an event to open it beside. Double-click to go into it. A number beside a name is how many events it holds.'}
+      </p>
+    </section>
+  );
+}

@@ -254,6 +254,7 @@
 .uview .uv-main__shelf { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--editorial-space-4) var(--editorial-space-6) var(--editorial-space-3); }
 .uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-4); }
 .uview .uv-main--map .uv-map { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
+.uview .uv-main--map .uv-time { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 /* The box stays at the bottom while the stories or a story are zoomed out; the conversation above
    it keeps to under a third, scrolled to its latest answer, so the stories and the drawing keep
    the room whatever was talked about before. */
@@ -545,6 +546,47 @@
 .uview .uv-map__off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-2); margin: 0; font-size: var(--editorial-font-size-sm); }
 .uview .uv-map__label { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .uview .uv-map__hint { align-self: flex-start; margin: 0; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+
+/* The timeline, drawn (components/TimeLine.tsx): a line of years with each event at its year, and the names in
+   rows above it. Where things go is worked out in src/editorial/timeLine.ts; these rules only say what each is. */
+.uview .uv-time { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3) var(--editorial-space-5) 0; }
+.uview .uv-time__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--editorial-space-1) var(--editorial-space-4); }
+.uview .uv-time__what { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-heading); }
+.uview .uv-time__count { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+/* A chronicle too long for the room scrolls sideways inside its own frame; the page never does. */
+.uview .uv-time__stage { flex: none; overflow-x: auto; border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface-subtle); }
+.uview .uv-time__sheet { --uv-dot: 0.75rem; position: relative; min-width: 100%; }
+.uview .uv-time__line { position: absolute; left: 0; right: 0; height: 2px; transform: translateY(-50%); background: var(--editorial-border-strong); }
+/* Years that are not drawn: the line is cut between two short bars, and says how many years it skips. */
+.uview .uv-time__fold { position: absolute; height: 0.75rem; transform: translateY(-50%); border-left: 2px solid var(--editorial-border-strong); border-right: 2px solid var(--editorial-border-strong); background: var(--editorial-surface-subtle); }
+.uview .uv-time__skip { position: absolute; top: 1.5rem; left: 50%; transform: translateX(-50%); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); white-space: nowrap; }
+.uview .uv-time__year { position: absolute; display: flex; justify-content: center; padding-top: var(--editorial-space-2); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; color: var(--editorial-text-muted); }
+/* An event that runs over several years: a bar along the line from its first year to its last. */
+.uview .uv-time__span { position: absolute; height: 0.375rem; transform: translateY(-50%); border-radius: var(--editorial-radius-sm); background: var(--editorial-accent-primary); opacity: 0.55; }
+.uview .uv-time__stem { position: absolute; width: 1px; background: var(--editorial-border-strong); }
+.uview .uv-time__dot { position: absolute; width: var(--uv-dot); height: var(--uv-dot); transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid var(--editorial-canvas); background: var(--editorial-accent-primary); }
+/* One that holds others wears a ring; the one open beside, a heavier one. */
+.uview .uv-time__dot--holds { outline: 1px solid var(--editorial-accent-primary); outline-offset: 2px; }
+.uview .uv-time__dot--chosen { outline: 2px solid var(--editorial-accent-primary); outline-offset: 2px; }
+.uview .uv-time__plate {
+  position: absolute;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--editorial-space-2);
+  padding: var(--editorial-space-1) var(--editorial-space-2);
+  border: 1px solid var(--editorial-border-subtle);
+  border-radius: var(--editorial-radius-control);
+  background: var(--editorial-surface);
+  font-size: var(--editorial-font-size-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.uview .uv-time__plate:hover,
+.uview .uv-time__plate:focus-within { z-index: 2; }
+.uview .uv-time__plate--chosen { border-color: var(--editorial-accent-primary); }
+.uview .uv-time__inside { color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
+.uview .uv-time__none { margin: 0; padding: var(--editorial-space-5); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 
 /* The conversation. */
 .uview .uv-conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--editorial-surface-subtle); }

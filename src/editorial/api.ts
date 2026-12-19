@@ -2744,6 +2744,12 @@ export interface ViewPin {
   /** How many places are inside it, and whether it has a map of its own. */
   inside: number; hasMap: boolean;
 }
+/** An event on a drawn timeline: the years it runs over (an event that holds others runs over theirs), and how many it holds. */
+export interface ViewMoment {
+  id: string; name: string; date: string; year: number | null; from: number | null; to: number | null; inside: number; summary?: string;
+}
+/** The timeline at one level, in the order things happened, with the events that have no year set apart. */
+export interface ViewTimeline { events: ViewMoment[]; undated: ViewMoment[]; total: number }
 /** One map of a place, or of the universe itself: its picture, what it is for, its pins, and what is inside but not drawn on it. */
 export interface ViewMap {
   id: string; pictureId: string; title: string; purpose: string; opensFirst: boolean;
@@ -2761,6 +2767,8 @@ export interface ViewItem {
   mentionedIn?: Array<{ id: string; title: string; chapters: number }>;
   parent?: { id: string; name: string } | null;
   inside?: Array<{ id: string; name: string; detail?: string | null }>;
+  /** The timeline drawn for it: the whole of it (the Timeline part), or the events inside an event; null when there is nothing to draw. */
+  timeline?: ViewTimeline | null;
   /** Who belongs to it: the people a chapter or a story names, the people at a place, the people in an event. */
   people?: Array<{ id: string; name: string; detail?: string | null }>;
   /** A place's maps (a map in view carries itself here), the places it is inside, outermost first, and the universe's own map above them. */
