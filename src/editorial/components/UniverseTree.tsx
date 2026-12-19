@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faBookOpen, faChevronDown, faChevronLeft, faChevronRight, faGear, faHourglassHalf, faImage, faLocationDot,
@@ -17,6 +17,15 @@ import { viewPath } from '../paths';
  * tree, named on hover and on keyboard focus, still marking where the thing in
  * view lives. An icon opens the tree at its part, with the keyboard there. The
  * one button that folds and opens it stays in the same place in both.
+ *
+ * Characters are not listed whole ("not some laundry list of all the people
+ * named in the universe"): first whoever belongs to what is in view (the people
+ * around a character, the people in a chapter, a story, a place or an event),
+ * then the main characters, then everyone, a row away. The list changes as what
+ * is in view changes. Finding by name still looks through everyone.
+ *
+ * A part opens where the author is, once, when they get there; after that it
+ * closes and opens only as they say.
  */
 
 const RAIL = 'contesora.view.nav';
@@ -34,7 +43,13 @@ const readOpen = (universeId: string): string[] => {
 const containsId = (nodes: TreeNode[], id: string): boolean => nodes.some((n) => n.id === id || (n.children ? containsId(n.children, id) : false));
 const matches = (node: TreeNode, q: string): boolean => node.name.toLowerCase().includes(q) || (node.children ?? []).some((c) => matches(c, q));
 
-interface Props { tree: Tree; universeId: string; current: { kind: string; id: string } | null }
+/** Who belongs to what is in view, and what to call them as a group ("Around Lyra", "In this chapter"). */
+export interface Around { label: string; people: Array<{ id: string; name: string; detail?: string | null }> }
+
+interface Props { tree: Tree; universeId: string; current: { kind: string; id: string } | null; around?: Around | null }
+
+const EVERYONE = 'contesora.view.everyone';
+const readEveryone = () => { try { return window.localStorage.getItem(EVERYONE) === 'shown'; } catch { return false; } };
 
 /** One icon on the rail, with its name shown on hover and on keyboard focus. */
 function RailButton({ icon, label, onClick, here = false, disabled = false }: {
@@ -49,8 +64,14 @@ function RailButton({ icon, label, onClick, here = false, disabled = false }: {
   );
 }
 
-export default function UniverseTree({ tree, universeId, current }: Props) {
+export default function UniverseTree({ tree, universeId, current, around = null }: Props) {
+  const navigate = useNavigate();
   const [open, setOpenState] = useState<string[]>(() => readOpen(universeId));
+  const [everyone, setEveryoneState] = useState(readEveryone);
+  const setEveryone = (shown: boolean) => {
+    setEveryoneState(shown);
+    try { window.localStorage.setItem(EVERYONE, shown ? 'shown' : 'hidden'); } catch { /* not kept */ }
+  };
   const [find, setFind] = useState('');
   const [rail, setRailState] = useState(readRail);
   const goTo = useRef<string | null>(null);
@@ -61,41 +82,59 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
     try { window.localStorage.setItem(RAIL, icons ? 'icons' : 'full'); } catch { /* not kept */ }
   };
 
-  // The group or story holding what is in view is open, so the author can see where they are.
-  const shown = useMemo(() => {
-    const extra: string[] = [];
-    if (current) {
-      for (const s of tree.stories) {
-        if (s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) extra.push(`story:${s.id}`);
-      }
-      for (const g of tree.groups) if (containsId(g.items, current.id)) extra.push(`group:${g.kind}`);
-      const walk = (nodes: TreeNode[], kind: string): boolean => nodes.some((n) => {
-        // What is in view shows what is inside it, as a story shows its chapters: the name is enough, no arrow to find.
-        if (n.id === current.id) { if (n.children?.length) extra.push(`node:${n.id}`); return true; }
-        if (n.children && walk(n.children, kind)) { extra.push(`node:${n.id}`); return true; }
-        return false;
-      });
-      for (const g of tree.groups) walk(g.items, g.kind);
-    }
-    return new Set([...open, ...extra]);
-  }, [open, current, tree]);
-
-  const toggle = (k: string) => {
-    const next = shown.has(k) ? open.filter((x) => x !== k) : [...open, k];
+  const keep = (next: string[]) => {
     setOpenState(next);
     try { window.localStorage.setItem(openKey(universeId), JSON.stringify(next)); } catch { /* not kept */ }
   };
-  const isOpen = (k: string) => Boolean(q) || shown.has(k);
-  const here = (kind: string, id: string) => current?.kind === kind && current.id === id;
+  // Where what is in view lives: its story, its part of the universe, the places or events it is inside, and
+  // itself when it holds others. These open once, on arriving, so the author can see where they are; they are
+  // not held open, so a part closes when the author closes it ("can't seem to collapse an open section").
+  const here = useMemo(() => {
+    const keys: string[] = [];
+    if (!current) return keys;
+    for (const s of tree.stories) {
+      if (s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) keys.push(`story:${s.id}`);
+    }
+    // A map is reached through its place, so it lives with the places.
+    if (current.kind === 'map') keys.push('group:place');
+    if (current.kind === 'character') keys.push('group:character');
+    for (const g of tree.groups) if (containsId(g.items, current.id)) keys.push(`group:${g.kind}`);
+    const walk = (nodes: TreeNode[]): boolean => nodes.some((n) => {
+      // What is in view shows what is inside it, as a story shows its chapters: the name is enough, no arrow to find.
+      if (n.id === current.id) { if (n.children?.length) keys.push(`node:${n.id}`); return true; }
+      if (n.children && walk(n.children)) { keys.push(`node:${n.id}`); return true; }
+      return false;
+    });
+    for (const g of tree.groups) walk(g.items);
+    return keys;
+  }, [current, tree]);
+  const arrived = here.join('|');
+  useEffect(() => {
+    if (!here.length) return;
+    setOpenState((was) => {
+      const missing = here.filter((k) => !was.includes(k));
+      if (!missing.length) return was;
+      const next = [...was, ...missing];
+      try { window.localStorage.setItem(openKey(universeId), JSON.stringify(next)); } catch { /* not kept */ }
+      return next;
+    });
+    // Only on arriving somewhere new: `arrived` names the place, `here` is the same keys as a list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived, universeId]);
+
+  const toggle = (k: string) => keep(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]);
+  const isOpen = (k: string) => Boolean(q) || open.includes(k);
+  const isHere = (kind: string, id: string) => current?.kind === kind && current.id === id;
 
   // Where what is in view lives, so the rail can show it too.
   const holding = !current ? null
     : tree.stories.some((s) => s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) ? 'stories'
-      : tree.groups.find((g) => containsId(g.items, current.id))?.kind ?? null;
+      : current.kind === 'map' ? 'place'
+        : tree.groups.find((g) => containsId(g.items, current.id))?.kind ?? null;
 
   // An icon on the rail opens the tree at its part.
   const expandTo = (target: string) => {
-    if (target !== 'find' && target !== 'stories' && !shown.has(`group:${target}`)) toggle(`group:${target}`);
+    if (target !== 'find' && target !== 'stories' && !open.includes(`group:${target}`)) toggle(`group:${target}`);
     goTo.current = target;
     setRail(false);
   };
@@ -120,10 +159,62 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
               <FontAwesomeIcon icon={isOpen(k) ? faChevronDown : faChevronRight} />
             </button>
           ) : <span className="uv-fold-space" />}
-          <Link className="uv-node" to={viewPath(universeId, kind, n.id)} aria-current={here(kind, n.id) ? 'page' : undefined} title={n.detail ?? undefined}>{n.name}</Link>
+          <Link className="uv-node" to={viewPath(universeId, kind, n.id)} aria-current={isHere(kind, n.id) ? 'page' : undefined} title={n.detail ?? undefined}>{n.name}</Link>
         </div>
         {n.children?.length && isOpen(k) ? <ul className="uv-list">{n.children.map((c) => node(c, kind, depth + 1))}</ul> : null}
       </li>
+    );
+  };
+
+  // One person in the list, with a word of who they are to what is in view when there is one ("sibling").
+  const person = (p: { id: string; name: string; detail?: string | null }, word?: string | null) => (
+    <li key={p.id}>
+      <div className="uv-row" style={{ paddingLeft: 'var(--editorial-space-4)' }}>
+        <span className="uv-fold-space" />
+        <Link className="uv-node" to={viewPath(universeId, 'character', p.id)} aria-current={isHere('character', p.id) ? 'page' : undefined} title={p.detail ?? undefined}>
+          {p.name}{word ? <span className="uv-node__word"> · {word}</span> : null}
+        </Link>
+      </div>
+    </li>
+  );
+  /**
+   * The characters, as the author needs them now: whoever belongs to what is in view, then the main characters,
+   * then everyone behind one row. Nobody is listed twice above "Everyone". Someone in view who is in neither
+   * group leads the list, so the author always sees where they are.
+   */
+  const people = (all: TreeNode[]) => {
+    const near = (around?.people ?? []).filter((p) => all.some((c) => c.id === p.id));
+    const nearIds = new Set(near.map((p) => p.id));
+    const mains = all.filter((c) => c.main && !nearIds.has(c.id));
+    const inView = current?.kind === 'character' ? all.find((c) => c.id === current.id) ?? null : null;
+    const alone = inView && !inView.main && !nearIds.has(inView.id) ? inView : null;
+    // A universe with no one marked as a main character lists everyone, as it always did.
+    const noMains = !all.some((c) => c.main);
+    const showAll = everyone || noMains;
+    return (
+      <div className="uv-people">
+        {alone && <ul className="uv-list">{person(alone)}</ul>}
+        {near.length > 0 && (
+          <>
+            <div className="uv-sub">{around?.label}</div>
+            <ul className="uv-list">{near.map((p) => person(p, p.detail && around?.label.startsWith('Around') ? p.detail : null))}</ul>
+          </>
+        )}
+        {mains.length > 0 && (
+          <>
+            <div className="uv-sub">Main characters</div>
+            <ul className="uv-list">{mains.map((c) => person(c))}</ul>
+          </>
+        )}
+        {!noMains && (
+          <button type="button" className="editorial-button editorial-button--row uv-grouprow uv-grouprow--in" aria-expanded={everyone} onClick={() => setEveryone(!everyone)}>
+            <FontAwesomeIcon className="uv-grouprow__fold" icon={everyone ? faChevronDown : faChevronRight} aria-hidden="true" />
+            <span className="uv-group">Everyone</span>
+            <span className="uv-count">{all.length}</span>
+          </button>
+        )}
+        {showAll && <ul className="uv-list">{all.map((c) => person(c))}</ul>}
+      </div>
     );
   };
 
@@ -166,17 +257,17 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
                           <FontAwesomeIcon icon={isOpen(k) ? faChevronDown : faChevronRight} />
                         </button>
                       ) : <span className="uv-fold-space" />}
-                      <Link className="uv-node uv-node--story" to={viewPath(universeId, 'story', s.id)} aria-current={here('story', s.id) ? 'page' : undefined}>{s.title}</Link>
+                      <Link className="uv-node uv-node--story" to={viewPath(universeId, 'story', s.id)} aria-current={isHere('story', s.id) ? 'page' : undefined}>{s.title}</Link>
                     </div>
                     {isOpen(k) && (
                       <ul className="uv-list">
                         {s.chapters.map((c) => (
                           <li key={c.id}><div className="uv-row uv-row--in"><span className="uv-fold-space" />
-                            <Link className="uv-node" to={viewPath(universeId, 'chapter', c.id)} aria-current={here('chapter', c.id) ? 'page' : undefined}>{c.title}</Link></div></li>
+                            <Link className="uv-node" to={viewPath(universeId, 'chapter', c.id)} aria-current={isHere('chapter', c.id) ? 'page' : undefined}>{c.title}</Link></div></li>
                         ))}
                         {s.tellings.map((t) => (
                           <li key={t.id}><div className="uv-row uv-row--in"><span className="uv-fold-space" />
-                            <Link className="uv-node uv-node--telling" to={viewPath(universeId, 'story', t.id)} aria-current={here('story', t.id) ? 'page' : undefined}>{t.title}</Link></div></li>
+                            <Link className="uv-node uv-node--telling" to={viewPath(universeId, 'story', t.id)} aria-current={isHere('story', t.id) ? 'page' : undefined}>{t.title}</Link></div></li>
                         ))}
                       </ul>
                     )}
@@ -191,15 +282,29 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
               const k = `group:${g.kind}`;
               const items = q ? g.items.filter((n) => matches(n, q)) : g.items;
               if (q && !items.length) return null;
+              // Where a part opens on something of its own, its row goes there: Places opens on the universe's
+              // own map ("Clicking on it should do more than just expand or collapse the left nav"). Chosen again
+              // from there, the row closes and opens the list, as a part with nothing to open on always does.
+              const landing = g.kind === 'place' && tree.universeMap ? { kind: 'map', id: tree.universeMap.id } : null;
+              const onLanding = Boolean(landing && isHere(landing.kind, landing.id));
+              const choose = () => {
+                if (landing && !onLanding) {
+                  navigate(viewPath(universeId, landing.kind, landing.id));
+                  if (!open.includes(k)) toggle(k);
+                } else toggle(k);
+              };
               return (
                 <li key={g.kind} id={`uv-part-${g.kind}`}>
                   {/* The whole row is the button ("not some easily missible target arrow"): its name and its count open and close it. */}
-                  <button type="button" className="editorial-button editorial-button--row uv-grouprow" aria-expanded={isOpen(k)} onClick={() => toggle(k)} disabled={!g.count}>
+                  <button type="button" className="editorial-button editorial-button--row uv-grouprow" aria-expanded={isOpen(k)}
+                    aria-current={onLanding ? 'page' : undefined} onClick={choose} disabled={!g.count}>
                     <FontAwesomeIcon className="uv-grouprow__fold" icon={isOpen(k) ? faChevronDown : faChevronRight} aria-hidden="true" />
                     <span className="uv-group"><FontAwesomeIcon className="uv-group__icon" icon={ICONS[g.kind] ?? faBookOpen} aria-hidden="true" />{g.label}</span>
                     <span className="uv-count">{g.count}</span>
                   </button>
-                  {isOpen(k) && <ul className="uv-list">{items.map((n) => node(n, g.kind, 1))}</ul>}
+                  {isOpen(k) && (g.kind === 'character' && !q
+                    ? people(g.items)
+                    : <ul className="uv-list">{items.map((n) => node(n, g.kind, 1))}</ul>)}
                 </li>
               );
             })}

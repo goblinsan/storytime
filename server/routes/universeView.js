@@ -92,7 +92,7 @@ router.get('/:id/tree', async (req, res) => {
   const [universes, stories, characters, places, events, societies, creatures, technologies, pictures] = await Promise.all([
     db.all('SELECT id, title FROM stories WHERE type = \'universe\' ORDER BY title'),
     storiesOf(u),
-    db.all('SELECT id, name, role AS detail FROM characters WHERE project_id = ? ORDER BY name', u),
+    db.all(`SELECT id, name, role AS detail, (importance = 'principal') AS main FROM characters WHERE project_id = ? ORDER BY name`, u),
     db.all('SELECT id, name, replace(region_type, \'_\', \' \') AS detail, parent_id AS "parentId" FROM locations WHERE project_id = ? ORDER BY name', u),
     db.all('SELECT id, title AS name, date AS detail, parent_id AS "parentId" FROM timeline_events WHERE project_id = ? ORDER BY year NULLS LAST, title', u),
     db.all('SELECT id, name FROM factions WHERE project_id = ? ORDER BY name', u),
@@ -101,23 +101,24 @@ router.get('/:id/tree', async (req, res) => {
     db.all(`SELECT id, title, caption, kind, subject_type AS "subjectType", subject_id AS "subjectId" FROM media_assets
       WHERE project_id = ? AND kind <> 'panel' ORDER BY created_at DESC`, u),
   ]);
-  for (const p of pictures) p.name = await pictureName(p);
+  // Maps are not a part of their own: a place shows its own map, and the universe's own map is where Places opens.
+  const others = pictures.filter((p) => p.kind !== 'map');
+  for (const p of others) p.name = await pictureName(p);
   const slim = ({ id, name }) => ({ id, name });
-  const maps = pictures.filter((p) => p.kind === 'map').map(slim);
-  const others = pictures.filter((p) => p.kind !== 'map').map(slim);
   return res.json({
     universe,
     universes,
     stories,
+    universeMap: await universeMapOf(u),
     groups: [
-      { kind: 'character', label: 'Characters', items: characters },
+      // `main`: recorded as a principal. The list shows these, and whoever belongs to what is in view, before everyone.
+      { kind: 'character', label: 'Characters', items: characters.map((c) => ({ id: c.id, name: c.name, detail: c.detail, main: Boolean(c.main) })) },
       { kind: 'place', label: 'Places', items: nest(places), count: places.length },
-      { kind: 'map', label: 'Maps', items: maps },
       { kind: 'event', label: 'Timeline', items: nest(events), count: events.length },
       { kind: 'society', label: 'Societies', items: societies },
       { kind: 'creature', label: 'Creatures', items: creatures },
       { kind: 'technology', label: 'Technologies', items: technologies },
-      { kind: 'picture', label: 'Pictures', items: others },
+      { kind: 'picture', label: 'Pictures', items: others.map(slim) },
     ].map((g) => ({ ...g, count: g.count ?? g.items.length })),
   });
 });
@@ -258,6 +259,53 @@ async function mapsOf(universeId, placeId, only = null) {
   });
 }
 
+/** A character's name as prose usually says it: without a title, the first word. */
+const calledBy = (name) => String(name).replace(/^(Lord|Lady|Sir|Captain|Commander)\s+/i, '').split(/\s+/)[0];
+
+/**
+ * The people a passage names, in the order it first names them, for the list of who belongs to what is in view.
+ * A whole name counts; so does a first name, for the one person who has it, or, when several share it, for the
+ * one of them recorded as a principal (prose says "Lyra" and means the Lyra the story is about).
+ */
+async function peopleNamedIn(universeId, text) {
+  const body = String(text ?? '');
+  if (!body.trim()) return [];
+  const cast = await db.all(`SELECT id, name, role AS detail, (importance = 'principal') AS main FROM characters WHERE project_id = ?`, universeId);
+  const sharing = new Map();
+  for (const c of cast) {
+    const first = calledBy(c.name);
+    sharing.set(first, [...(sharing.get(first) ?? []), c]);
+  }
+  const found = [];
+  for (const c of cast) {
+    const first = calledBy(c.name);
+    const others = sharing.get(first) ?? [];
+    const mains = others.filter((o) => o.main);
+    const byFirst = first.length >= 2 && first !== c.name && (others.length === 1 || (mains.length === 1 && mains[0].id === c.id));
+    const at = [nameMatch(c.name).at(body), byFirst ? nameMatch(first).at(body) : -1].filter((n) => n >= 0);
+    if (at.length) found.push({ id: c.id, name: c.name, detail: c.detail || null, at: Math.min(...at) });
+  }
+  return found.sort((a, b) => a.at - b.at).map(({ at, ...person }) => person);
+}
+
+/** The people an event lists (by id, or by name in older records). */
+async function peopleOfEvent(universeId, listed) {
+  const named = parseJson(listed, []);
+  if (!Array.isArray(named) || !named.length) return [];
+  const keys = named.map((n) => String(n));
+  return db.all(`SELECT id, name, role AS detail FROM characters WHERE project_id = ? AND (id = ANY(?::text[]) OR name = ANY(?::text[])) ORDER BY name`, universeId, keys, keys);
+}
+
+/** The people recorded as being at a place, or anywhere inside it. */
+const peopleAt = (universeId, placeId) => db.all(`
+  WITH RECURSIVE within AS (
+    SELECT id, 0 AS depth FROM locations WHERE id = ?
+    UNION ALL
+    SELECT l.id, within.depth + 1 FROM locations l JOIN within ON l.parent_id = within.id WHERE within.depth < 32
+  )
+  SELECT c.id, c.name, c.role AS detail FROM characters c
+  WHERE c.project_id = ? AND c.current_location_id IN (SELECT id FROM within) ORDER BY (c.importance = 'principal') DESC, c.name`, placeId, universeId);
+
 /** One thing in view, as it is recorded: what is written, its pictures, ties, where it turns up. */
 export async function viewItem(universeId, kind, itemId) {
   if (RECORDS[kind]) {
@@ -281,11 +329,13 @@ export async function viewItem(universeId, kind, itemId) {
       item.path = await trailOf(row.id);
       item.universeMap = await universeMapOf(universeId);
       item.maps = await mapsOf(universeId, row.id);
+      item.people = await peopleAt(universeId, row.id);
     }
     if (kind === 'event') {
       item.parent = await db.get('SELECT p.id, p.title AS name FROM timeline_events e JOIN timeline_events p ON p.id = e.parent_id WHERE e.id = ?', row.id) ?? null;
       item.inside = await db.all('SELECT id, title AS name, date AS detail FROM timeline_events WHERE parent_id = ? ORDER BY year NULLS LAST, title', row.id);
       item.place = await db.get('SELECT l.id, l.name FROM timeline_events e JOIN locations l ON l.id = e.location_id WHERE e.id = ?', row.id) ?? null;
+      item.people = await peopleOfEvent(universeId, (await db.get('SELECT characters FROM timeline_events WHERE id = ?', row.id))?.characters);
     }
     if (kind === 'character') {
       item.events = await db.all(`SELECT id, title AS name, date AS detail FROM timeline_events
@@ -332,8 +382,13 @@ export async function viewItem(universeId, kind, itemId) {
     const story = (await storiesOf(universeId)).find((s) => s.id === w.id);
     const chapters = await db.all(`SELECT id, part_number AS number, title, description, length(content)::int AS "proseLength"
       FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at`, w.id);
+    // Its cast, where one is kept for it; otherwise whoever its chapters name.
+    const billed = await db.all(`SELECT c.id, c.name, c.role AS detail FROM work_characters wc JOIN characters c ON c.id = wc.character_id
+      WHERE wc.work_id = ? ORDER BY wc.billing, c.name`, w.id);
+    const told = billed.length ? [] : await db.all('SELECT description, content FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at', w.id);
+    const people = billed.length ? billed : await peopleNamedIn(universeId, told.map((p) => `${p.description ?? ''}\n${p.content ?? ''}`).join('\n'));
     return {
-      kind, id: w.id, name: w.title, detail: w.type,
+      kind, id: w.id, name: w.title, detail: w.type, people,
       seed: shape.seed ?? '', premise: shape.premise || w.description || '',
       decisions: Array.isArray(shape.decisions) ? shape.decisions : [],
       openQuestions: Array.isArray(shape.openQuestions) ? shape.openQuestions : [],
@@ -351,6 +406,8 @@ export async function viewItem(universeId, kind, itemId) {
     const at = siblings.findIndex((s) => s.id === p.id);
     return {
       kind, id: p.id, name: p.title, detail: p.number ? `Chapter ${p.number}` : null,
+      // Who is in it: the friend in the conversation, the people in the memory.
+      people: await peopleNamedIn(universeId, `${p.description ?? ''}\n${p.content ?? ''}`),
       summary: p.description || '', prose: p.content || '',
       story: { id: p.storyId, name: p.storyTitle },
       act: p.actNumber ? `Act ${p.actNumber}${p.actTitle ? `, ${p.actTitle}` : ''}` : null,

@@ -2704,7 +2704,7 @@ const SEARCHABLE_GROUPS: Partial<Record<keyof EncyclopediaCatalog, EditorialEnti
 
 export default editorialApi;
 
-export interface TreeNode { id: string; name: string; detail?: string | null; children?: TreeNode[] }
+export interface TreeNode { id: string; name: string; detail?: string | null; children?: TreeNode[]; /** A character recorded as a principal. */ main?: boolean }
 export interface TreeGroup { kind: string; label: string; count: number; items: TreeNode[] }
 export interface TreeStory {
   /** Where it stands: chapters with prose, open questions, decisions, its seed and premise, when last touched. */
@@ -2714,6 +2714,8 @@ export interface TreeStory {
   tellings: Array<{ id: string; title: string; type: string }>;
 }
 export interface UniverseTree {
+  /** The universe's own map, where Places opens; null when it has none. */
+  universeMap?: { id: string } | null;
   universe: { id: string; title: string };
   universes: Array<{ id: string; title: string }>;
   stories: TreeStory[];
@@ -2759,6 +2761,8 @@ export interface ViewItem {
   mentionedIn?: Array<{ id: string; title: string; chapters: number }>;
   parent?: { id: string; name: string } | null;
   inside?: Array<{ id: string; name: string; detail?: string | null }>;
+  /** Who belongs to it: the people a chapter or a story names, the people at a place, the people in an event. */
+  people?: Array<{ id: string; name: string; detail?: string | null }>;
   /** A place's maps (a map in view carries itself here), the places it is inside, outermost first, and the universe's own map above them. */
   maps?: ViewMap[];
   path?: Array<{ id: string; name: string }>;

@@ -9,7 +9,7 @@ import PlaceMap from '../components/PlaceMap';
 import type { Layers } from '../components/MovementChart';
 import StoryMovement from '../components/StoryMovement';
 import StoryShelf from '../components/StoryShelf';
-import UniverseTree from '../components/UniverseTree';
+import UniverseTree, { type Around } from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
 import Splitter from '../components/Splitter';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -17,6 +17,7 @@ import { dashboardPath, inspirationPath, universePath, viewPath } from '../paths
 import Drift from '../components/Drift';
 import { backgroundOf } from '../inspiration';
 import { themeStyle } from '../themes';
+import { shortName } from '../viewWords';
 import { useAsync } from '../useAsync';
 import { keepLayers, pickedFor, readLayers, type ChartView, type PickedChapter } from '../storyChart';
 import { landOn, readViewThread, rememberInView, rememberUniverse, type ViewTurn } from '../viewThread';
@@ -173,6 +174,27 @@ export default function UniverseView() {
   const chart: ChartView | null = item.data && keptHere?.movement
     ? { storyTitle: item.data.name, movement: keptHere.movement, chapters: keptHere.chapters, layers } : null;
   const about: ViewRef | null = item.data ? { kind: item.data.kind, id: item.data.id, name: item.data.name } : null;
+  // Who belongs to what is in view, for the list on the left ("if i'm working on a specific character, then i
+  // should be able to easily get to the others they interact with - could change per context"): the people tied
+  // to a character, each with what they are to them; the people a chapter or a story names; the people at a
+  // place; the people in an event. It changes as what is in view changes.
+  const around: Around | null = (() => {
+    const it = item.data;
+    if (!it) return null;
+    if (it.kind === 'character') {
+      const tied = new Map<string, { id: string; name: string; detail: string }>();
+      for (const t of it.ties ?? []) {
+        if (t.other.kind !== 'character') continue;
+        const word = t.type.replace(/_/g, ' ');
+        const seen = tied.get(t.other.id);
+        tied.set(t.other.id, seen ? { ...seen, detail: `${seen.detail}, ${word}` } : { id: t.other.id, name: t.other.name, detail: word });
+      }
+      return { label: `Around ${shortName(it.name)}`, people: [...tied.values()] };
+    }
+    const label = it.kind === 'chapter' ? 'In this chapter' : it.kind === 'story' ? 'In this story'
+      : it.kind === 'place' ? 'Here' : it.kind === 'event' ? 'In this event' : null;
+    return label && it.people?.length ? { label, people: it.people } : null;
+  })();
   // The story a chapter or a telling in view belongs to, for the path at the top.
   const parentStory = (kind === 'chapter' || kind === 'story') && itemId
     ? tree.data.stories.find((s) => s.chapters.some((c) => c.id === itemId) || s.tellings.some((t) => t.id === itemId)) ?? null : null;
@@ -247,7 +269,7 @@ export default function UniverseView() {
         </span>
       </header>
       <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes[panelKey]), '--uv-panel-tall': px(sizes.panelTall) } as CSSProperties}>
-        <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} />
+        <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} around={around} />
         <Splitter label="Resize the tree" between="columns" className="uv-splitter--tree" value={sizes.tree ?? 272} min={200} max={treeMost}
           measure={() => body.current?.querySelector('.uv-nav')?.getBoundingClientRect().width ?? 272}
           fromPointer={(e) => e.clientX - (body.current?.getBoundingClientRect().left ?? 0)}

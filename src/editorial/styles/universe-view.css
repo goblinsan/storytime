@@ -221,6 +221,12 @@
    arrow sits in the row's gutter, so its name starts where the names under it do. */
 .uview .uv-grouprow { padding-block: var(--editorial-space-1); padding-inline-start: var(--editorial-space-2); min-height: var(--editorial-control-height-dense); align-items: center; }
 .uview .uv-grouprow__fold { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
+/* Inside Characters: a small name over each run of people (who belongs to what is in view, the main characters),
+   and the row that shows everyone, set in with the names. */
+.uview .uv-sub { margin: var(--editorial-space-2) 0 0; padding-left: calc(var(--editorial-space-4) + var(--editorial-control-height-dense) + var(--editorial-space-3)); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.uview .uv-grouprow--in { margin-top: var(--editorial-space-1); padding-inline-start: calc(var(--editorial-space-4) + var(--editorial-space-2)); }
+.uview .uv-node__word { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
+.uview .uv-grouprow[aria-current='page'] { background: var(--editorial-row-selected); color: var(--editorial-accent-on-selected); }
 .uview .uv-group { flex: 1; color: var(--editorial-text-heading); }
 .uview .uv-count { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; padding-right: var(--editorial-space-2); }
 

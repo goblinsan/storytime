@@ -88,7 +88,9 @@ describe('the tree', () => {
       tellings: [expect.objectContaining({ id: ids.telling })],
     })]);
     const group = (kind) => body.groups.find((g) => g.kind === kind);
-    expect(body.groups.map((g) => g.label)).toEqual(['Characters', 'Places', 'Maps', 'Timeline', 'Societies', 'Creatures', 'Technologies', 'Pictures']);
+    // No part for maps: a place shows its own, and the universe's own is where Places opens.
+    expect(body.groups.map((g) => g.label)).toEqual(['Characters', 'Places', 'Timeline', 'Societies', 'Creatures', 'Technologies', 'Pictures']);
+    expect(body.universeMap).toBeNull();
     expect(group('place')).toMatchObject({ count: 2, items: [{ name: 'Nexus Prime', children: [{ name: 'Rust-Bazaar Overlook' }] }] });
     expect(group('character').items.map((c) => c.name)).toEqual(['Lyra of the Outer Rim', 'Mara Sunder']);
     expect(group('picture').items).toEqual([expect.objectContaining({ id: ids.picture, name: 'The lamp-sky' })]);
@@ -374,6 +376,37 @@ describe('a story zoomed out', () => {
   });
 });
 
+describe('who belongs to what is in view', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+
+  it('marks the main characters in the tree, so the list can show them before everyone', async () => {
+    await db.run(`UPDATE characters SET importance = 'principal' WHERE id = ?`, ids.lyra);
+    const { body } = await request(app).get(`/api/universe-view/${U}/tree`);
+    const cast = body.groups.find((g) => g.kind === 'character').items;
+    expect(cast.find((c) => c.id === ids.lyra).main).toBe(true);
+    expect(cast.find((c) => c.id === ids.mara).main).toBe(false);
+  });
+
+  it('names the people in a chapter in the order it names them, by a first name too when it can only mean one of them', async () => {
+    // Two people called Lyra: prose that says only "Lyra" means the one the story is about.
+    const other = (await request(app).post('/api/characters').send({ projectId: U, name: 'Lyra Sunder', role: 'Engineer' })).body.id;
+    await request(app).patch(`/api/derivatives/surface/${ids.ch1}`).send({ content: 'Mara Sunder kept the watch. Lyra counted the lamps over Nexus Prime.' });
+    const chapter = await item('chapter', ids.ch1);
+    // What happens in it ("Lyra counts.") is read before its prose, so she is named first.
+    expect(chapter.people.map((p) => p.name)).toEqual(['Lyra of the Outer Rim', 'Mara Sunder']);
+    expect(chapter.people.some((p) => p.id === other)).toBe(false);
+    // A story with no cast kept for it has whoever its chapters name.
+    expect((await item('story', ids.story)).people.map((p) => p.name)).toEqual(expect.arrayContaining(['Mara Sunder', 'Lyra of the Outer Rim']));
+  });
+
+  it('names the people at a place, counting the places inside it, and the people in an event', async () => {
+    await db.run('UPDATE characters SET current_location_id = ? WHERE id = ?', ids.overlook, ids.mara);
+    expect((await item('place', ids.cluster)).people.map((p) => p.id)).toEqual([ids.mara]);
+    await db.run('UPDATE timeline_events SET characters = ?::jsonb WHERE id = ?', JSON.stringify([ids.lyra]), ids.burning);
+    expect((await item('event', ids.burning)).people.map((p) => p.id)).toEqual([ids.lyra]);
+  });
+});
+
 describe("a place's maps", () => {
   const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
 
@@ -391,6 +424,10 @@ describe("a place's maps", () => {
     await request(app).patch(`/api/locations/${ids.vault}`).send({ parentId: ids.cluster });
     await request(app).put(`/api/maps/map-cluster/pins/${ids.overlook}`).send({ x: 0.25, y: 0.5 });
     await request(app).put(`/api/maps/map-universe/pins/${ids.cluster}`).send({ x: 0.8, y: 0.1, status: 'proposed' });
+  });
+
+  it("names the universe's own map in the tree, for Places to open on", async () => {
+    expect((await request(app).get(`/api/universe-view/${U}/tree`)).body.universeMap).toEqual({ id: 'pic-map-universe' });
   });
 
   it('gives a place its maps with what each marks, what is inside it but on no map, and the way back up', async () => {
