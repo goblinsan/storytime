@@ -35,6 +35,12 @@ import InspirationGallery from './pages/InspirationGallery';
 import Board from './pages/Board';
 import Account from './pages/Account';
 import PublicReader from './pages/PublicReader';
+import { lazy, Suspense } from 'react';
+
+const Preview = import.meta.env.DEV ? lazy(() => import('./looks/Preview')) : null;
+function UniverseSurface() {
+  return Preview ? <Suspense fallback={null}><Preview><UniverseView /></Preview></Suspense> : <UniverseView />;
+}
 
 /**
  * Where the new view exists, it is home: the operator's own Contesora and Desk
@@ -93,11 +99,11 @@ export default function EditorialApp() {
           in view, one conversation), so it sits outside the shell. */}
       <Route
         path="universes/:id/view"
-        element={<SurfaceBoundary key={location.pathname}><UniverseView /></SurfaceBoundary>}
+        element={<SurfaceBoundary key={location.pathname}><UniverseSurface /></SurfaceBoundary>}
       />
       <Route
         path="universes/:id/view/:kind/:itemId"
-        element={<SurfaceBoundary><UniverseView /></SurfaceBoundary>}
+        element={<SurfaceBoundary><UniverseSurface /></SurfaceBoundary>}
       />
       {/* Inspiration: the universe's pictures as a gallery, each drifting slowly; full-window, like a picture viewer. */}
       <Route

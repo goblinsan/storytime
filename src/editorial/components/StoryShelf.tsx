@@ -1,4 +1,7 @@
 import { Link } from 'react-router-dom';
+import { useContext } from 'react';
+import { PreviewArt, storyArt } from '../looks/art';
+import { mediaUrl } from '../mediaUrl';
 import type { TreeStory } from '../api';
 import { viewPath } from '../paths';
 
@@ -43,14 +46,18 @@ function where(s: TreeStory) {
 }
 
 export default function StoryShelf({ universeId, stories, current = null, size }: Props) {
+  const pictures = useContext(PreviewArt);
   if (!stories.length) return <p className="uv-muted uv-shelf__empty">No stories yet. Ask for one in the conversation, or start one from anything in the universe.</p>;
   return (
     <nav className={size === 'large' ? 'uv-shelf uv-shelf--large' : 'uv-shelf uv-shelf--compact'} aria-label="Your stories">
       {size === 'large' && <h2 className="uv-shelf__title">Your stories</h2>}
       <ul className="uv-shelf__list">
-        {stories.map((s) => (
-          <li key={s.id} className="uv-shelf__item">
+        {stories.map((s) => {
+          const art = size === 'large' && pictures.length ? storyArt(s, pictures) : null;
+          return (
+            <li key={s.id} className="uv-shelf__item">
             <Link className="uv-shelf__story" aria-current={current === s.id ? 'page' : undefined} to={viewPath(universeId, 'story', s.id)}>
+              {art && <img key={art.id} className="look-cover" alt="" src={mediaUrl(art.url)} width={art.width ?? undefined} height={art.height ?? undefined} onError={e => { e.currentTarget.hidden = true; }} />}
               <span className="uv-shelf__name">{s.title}</span>
               <span className="uv-shelf__where">{where(s)}</span>
               {size === 'large' && (s.tellings.length > 0 || lastWorked(s.touched)) && (
@@ -60,8 +67,9 @@ export default function StoryShelf({ universeId, stories, current = null, size }
               )}
               {size === 'large' && s.premise && <span className="uv-shelf__premise">{clip(s.premise, 220)}</span>}
             </Link>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );
