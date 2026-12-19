@@ -559,7 +559,7 @@
 .uview .uv-time__line { position: absolute; left: 0; right: 0; height: 2px; transform: translateY(-50%); background: var(--editorial-border-strong); }
 /* Years that are not drawn: the line is cut between two short bars, and says how many years it skips. */
 .uview .uv-time__fold { position: absolute; height: 0.75rem; transform: translateY(-50%); border-left: 2px solid var(--editorial-border-strong); border-right: 2px solid var(--editorial-border-strong); background: var(--editorial-surface-subtle); }
-.uview .uv-time__skip { position: absolute; top: 1.5rem; left: 50%; transform: translateX(-50%); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); white-space: nowrap; }
+.uview .uv-time__skip { position: absolute; top: 1.875rem; left: 50%; transform: translateX(-50%); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); white-space: nowrap; }
 .uview .uv-time__year { position: absolute; display: flex; justify-content: center; padding-top: var(--editorial-space-2); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; color: var(--editorial-text-muted); }
 /* An event that runs over several years: a bar along the line from its first year to its last. */
 .uview .uv-time__span { position: absolute; height: 0.375rem; transform: translateY(-50%); border-radius: var(--editorial-radius-sm); background: var(--editorial-accent-primary); opacity: 0.55; }
@@ -586,6 +586,12 @@
 .uview .uv-time__plate:focus-within { z-index: 2; }
 .uview .uv-time__plate--chosen { border-color: var(--editorial-accent-primary); }
 .uview .uv-time__inside { color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
+/* What the chosen event is, in a line or two under the drawing: only where the panel is not beside it. */
+.uview .uv-time__chosen { display: none; margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
+.uview .uv-time__chosen strong { font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
+@media (max-width: 1180px) {
+  .uview .uv-time__chosen { display: block; }
+}
 .uview .uv-time__none { margin: 0; padding: var(--editorial-space-5); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 
 /* The conversation. */

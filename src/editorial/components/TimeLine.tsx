@@ -108,9 +108,18 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
           ))}
         </p>
       )}
+      {chosenHere && (
+        // Where the panel has no room beside the drawing it sits above it, too short to read in. So what the
+        // chosen event is says so here, under the line, where nothing above has to move to make room for it.
+        <p className="uv-time__chosen">
+          <strong>{chosenHere.name}</strong>
+          {chosenHere.date ? `, ${chosenHere.date}. ` : '. '}
+          {chosenHere.summary || 'Nothing is written about it yet.'}
+        </p>
+      )}
       <p className="uv-map__hint">
         {chosenHere
-          ? `${chosenHere.name} is open beside. Choose it again, or press Escape, to close it. Double-click to go into it.`
+          ? 'Choose it again, or press Escape, to close it. Double-click to go into it.'
           : 'Choose an event to open it beside. Double-click to go into it. A number beside a name is how many events it holds.'}
       </p>
     </section>
