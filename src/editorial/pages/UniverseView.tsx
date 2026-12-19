@@ -13,13 +13,13 @@ import UniverseTree from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
 import Splitter from '../components/Splitter';
 import { ErrorState, LoadingState } from '../components/StateViews';
-import { inspirationPath, universePath, viewPath } from '../paths';
+import { dashboardPath, inspirationPath, universePath, viewPath } from '../paths';
 import Drift from '../components/Drift';
 import { backgroundOf } from '../inspiration';
 import { themeStyle } from '../themes';
 import { useAsync } from '../useAsync';
 import { keepLayers, pickedFor, readLayers, type ChartView, type PickedChapter } from '../storyChart';
-import { landOn, readViewThread, rememberInView, type ViewTurn } from '../viewThread';
+import { landOn, readViewThread, rememberInView, rememberUniverse, type ViewTurn } from '../viewThread';
 import '../styles/universe-view.css';
 
 /**
@@ -131,6 +131,9 @@ export default function UniverseView() {
   useEffect(() => {
     if (kind && itemId && item.data) rememberInView(universeId, { kind, id: itemId });
   }, [universeId, kind, itemId, item.data]);
+  // The universe the view is open on, so opening Contesora lands here next time.
+  const opened = Boolean(tree.data);
+  useEffect(() => { if (opened) rememberUniverse(universeId); }, [universeId, opened]);
   // Escape closes a chapter chosen on the drawing, or what is open beside, unless the author is typing.
   const choosing = Boolean(pickedHere || besideHere);
   useEffect(() => {
@@ -145,7 +148,15 @@ export default function UniverseView() {
     return () => window.removeEventListener('keydown', close);
   }, [choosing]);
 
-  if (tree.error) return <div className="editorial-app uview"><ErrorState title="This universe could not be opened" error={tree.error} onRetry={tree.retry} /></div>;
+  if (tree.error) {
+    return (
+      <div className="editorial-app uview">
+        <ErrorState title="This universe could not be opened" error={tree.error} onRetry={tree.retry} />
+        {/* Never a dead end: home finds a universe that can be opened. */}
+        <p className="uv-lost"><Link className="editorial-link" to={dashboardPath()}>Back to Contesora</Link></p>
+      </div>
+    );
+  }
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;
 
   const appearance = appearanceNow();
@@ -174,6 +185,12 @@ export default function UniverseView() {
   return (
     <div className="editorial-app uview" style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)} data-appearance={appearance}>
       <header className="uv-bar">
+        {/* Home, at the top left on every page of the view ("fix the top left to get back to the home view"):
+            the universe as a whole, whatever is in view. */}
+        <Link className="uv-home" to={viewPath(universeId)} state={WHOLE} title="Home">
+          <img className="uv-home__mark" src={`${import.meta.env.BASE_URL}brand/contesora-mark-transparent.png`} alt="" />
+          <span className="uv-home__name">Contesora</span>
+        </Link>
         <label className="uv-universe">
           <span className="uv-hidden">Universe</span>
           <select value={universeId} onChange={(e) => navigate(viewPath(e.target.value))}>
@@ -215,8 +232,10 @@ export default function UniverseView() {
           <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} title="Inspiration">
             <FontAwesomeIcon icon={faPanorama} aria-hidden="true" /><span className="uv-bar__label">Inspiration</span>
           </Link>
-          <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)} title="Today's pages">
-            <FontAwesomeIcon icon={faFileLines} aria-hidden="true" /><span className="uv-bar__label">Today's pages</span>
+          {/* For now ("a short term link somewhere for me to view the old layout"): its words stay at every width,
+              because a bare icon was not found. */}
+          <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)} title="The old layout, kept for now so its pages can be looked over">
+            <FontAwesomeIcon icon={faFileLines} aria-hidden="true" />Old layout
           </Link>
           {/* In Contesora Desk, its settings, from here too ("there was no way in from the new universe view"):
               Desk catches this address and shows them over the app, as it does the sidebar's link. */}

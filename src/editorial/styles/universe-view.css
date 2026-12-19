@@ -42,6 +42,24 @@
   flex-wrap: wrap;
 }
 
+/* Home, at the top left of the view on every page of it: the mark and the name, which go to the universe as a whole. */
+.uview .uv-home {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--editorial-space-2);
+  border-radius: var(--editorial-radius-control);
+  color: var(--editorial-text-heading);
+  font-family: var(--editorial-font-heading);
+  font-size: var(--editorial-font-size-md);
+  font-weight: var(--editorial-weight-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.uview .uv-home:hover { color: var(--editorial-accent-primary); }
+.uview .uv-home__mark { width: 1.75rem; height: 1.75rem; }
+.uview .uv-lost { margin: 0; padding: 0 var(--editorial-space-6) var(--editorial-space-6); }
+
 .uview .uv-universe select {
   height: var(--editorial-control-height);
   padding: 0 var(--editorial-control-pad-x);
@@ -199,6 +217,10 @@
 
 .uview .uv-node--story { font-family: var(--editorial-font-heading); color: var(--editorial-text-heading); }
 .uview .uv-node--telling { color: var(--editorial-text-muted); font-style: italic; }
+/* A part of the universe in the open tree: the whole row is its button. It keeps the list's own height, and its
+   arrow sits in the row's gutter, so its name starts where the names under it do. */
+.uview .uv-grouprow { padding-block: var(--editorial-space-1); padding-inline-start: var(--editorial-space-2); min-height: var(--editorial-control-height-dense); align-items: center; }
+.uview .uv-grouprow__fold { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
 .uview .uv-group { flex: 1; color: var(--editorial-text-heading); }
 .uview .uv-count { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; padding-right: var(--editorial-space-2); }
 

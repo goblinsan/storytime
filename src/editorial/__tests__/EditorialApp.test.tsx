@@ -7,6 +7,7 @@ import {
   EDITORIAL_BASE,
   compendiumPath,
   dashboardPath,
+  oldLayoutPath,
   libraryPath,
   newUniversePath,
   readerPath,
@@ -60,7 +61,7 @@ const SECTIONS: Array<[UniverseSection, string]> = [
 ];
 
 const GLOBAL: Array<[string, string]> = [
-  [dashboardPath(), 'dashboard'],
+  [oldLayoutPath(), 'dashboard'],
   [universesPath(), 'universes'],
   [newUniversePath(), 'universe-create'],
   [libraryPath(), 'library'],
@@ -117,9 +118,21 @@ describe('the editorial route tree resolves', () => {
   });
 });
 
+describe('home', () => {
+  it('is the new view where it exists, not the old layout: the root opens outside the shell', () => {
+    // The operator's own Contesora and Desk (every build but the public site's): opening the app goes to the
+    // new view of a universe, by way of pages/Home.tsx, and the old front page keeps an address of its own.
+    const markup = renderAt(dashboardPath());
+    expect(markup).toContain('Opening Contesora');
+    expect(markup).not.toContain('editorial-shell__sidebar');
+    expect(markup).not.toContain('data-surface="dashboard"');
+    expect(renderAt(oldLayoutPath())).toContain('data-surface="dashboard"');
+  });
+});
+
 describe('the shell frames every surface', () => {
   it('renders the sidebar, top bar and content region around a surface', () => {
-    const markup = renderAt(dashboardPath());
+    const markup = renderAt(oldLayoutPath());
     expect(markup).toContain('editorial-app editorial-shell');
     expect(markup).toContain('editorial-shell__sidebar');
     expect(markup).toContain('editorial-topbar');
@@ -143,12 +156,12 @@ describe('the shell frames every surface', () => {
   });
 
   it('applies theme variables to the shell root', () => {
-    expect(renderAt(dashboardPath())).toContain('--theme-canvas');
+    expect(renderAt(oldLayoutPath())).toContain('--theme-canvas');
   });
 
   it('shows the universe section of the sidebar only inside a universe', () => {
     expect(renderAt(universePath(U))).toContain('Active Universe');
-    expect(renderAt(dashboardPath())).not.toContain('Active Universe');
+    expect(renderAt(oldLayoutPath())).not.toContain('Active Universe');
   });
 
   it('does not treat universes/new as a universe', () => {

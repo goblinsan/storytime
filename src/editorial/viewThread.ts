@@ -78,3 +78,12 @@ export function landOn(universeId: string, choseWhole: boolean): { kind: string;
   }
   return lastInView(universeId);
 }
+
+const UNIVERSE = 'contesora.view.universe';
+/** The universe the new view was last open on, so that opening Contesora lands in it (pages/Home.tsx). */
+export function lastUniverse(): string | null {
+  try { return window.localStorage.getItem(UNIVERSE); } catch { return null; }
+}
+export function rememberUniverse(universeId: string) {
+  try { window.localStorage.setItem(UNIVERSE, universeId); } catch { /* not kept */ }
+}

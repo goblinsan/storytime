@@ -70,7 +70,8 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
       }
       for (const g of tree.groups) if (containsId(g.items, current.id)) extra.push(`group:${g.kind}`);
       const walk = (nodes: TreeNode[], kind: string): boolean => nodes.some((n) => {
-        if (n.id === current.id) return true;
+        // What is in view shows what is inside it, as a story shows its chapters: the name is enough, no arrow to find.
+        if (n.id === current.id) { if (n.children?.length) extra.push(`node:${n.id}`); return true; }
         if (n.children && walk(n.children, kind)) { extra.push(`node:${n.id}`); return true; }
         return false;
       });
@@ -105,7 +106,7 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
     if (target === 'find') { findBox.current?.focus(); return; }
     const part = document.getElementById(`uv-part-${target}`);
     part?.scrollIntoView({ block: 'start' });
-    part?.querySelector<HTMLElement>(target === 'stories' ? 'a' : '.uv-fold')?.focus();
+    part?.querySelector<HTMLElement>(target === 'stories' ? 'a' : '.uv-grouprow')?.focus();
   }, [rail]);
 
   const node = (n: TreeNode, kind: string, depth: number) => {
@@ -192,13 +193,12 @@ export default function UniverseTree({ tree, universeId, current }: Props) {
               if (q && !items.length) return null;
               return (
                 <li key={g.kind} id={`uv-part-${g.kind}`}>
-                  <div className="uv-row">
-                    <button type="button" className="editorial-button editorial-button--icon uv-fold" aria-expanded={isOpen(k)} aria-label={`${isOpen(k) ? 'Close' : 'Open'} ${g.label}`} onClick={() => toggle(k)} disabled={!g.count}>
-                      <FontAwesomeIcon icon={isOpen(k) ? faChevronDown : faChevronRight} />
-                    </button>
+                  {/* The whole row is the button ("not some easily missible target arrow"): its name and its count open and close it. */}
+                  <button type="button" className="editorial-button editorial-button--row uv-grouprow" aria-expanded={isOpen(k)} onClick={() => toggle(k)} disabled={!g.count}>
+                    <FontAwesomeIcon className="uv-grouprow__fold" icon={isOpen(k) ? faChevronDown : faChevronRight} aria-hidden="true" />
                     <span className="uv-group"><FontAwesomeIcon className="uv-group__icon" icon={ICONS[g.kind] ?? faBookOpen} aria-hidden="true" />{g.label}</span>
                     <span className="uv-count">{g.count}</span>
-                  </div>
+                  </button>
                   {isOpen(k) && <ul className="uv-list">{items.map((n) => node(n, g.kind, 1))}</ul>}
                 </li>
               );

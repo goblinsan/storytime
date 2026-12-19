@@ -73,6 +73,13 @@ export const isUniverseId = (value: string | undefined | null): value is string 
 
 export const dashboardPath = (): string => EDITORIAL_BASE || '/';
 
+/**
+ * The front page of the old layout. Where the new view is home (EditorialApp),
+ * the root goes there, so the old front page keeps an address of its own for
+ * as long as the old layout is kept to look over.
+ */
+export const oldLayoutPath = (): string => join(EDITORIAL_BASE, 'dashboard');
+
 export const universesPath = (): string => join(EDITORIAL_BASE, 'universes');
 
 /** The signed-in person's account, on the public site. */

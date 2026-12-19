@@ -4,10 +4,12 @@ import NotFound from './components/NotFound';
 import SurfaceBoundary from './components/SurfaceBoundary';
 import LegacyRedirect, { RetiredPrefixRedirect, UniverseTabRedirect } from './LegacyRedirect';
 import { RETIRED_EDITORIAL_BASE } from './paths';
+import { PUBLIC_BUILD } from './account';
 
 /** The retired prefix as a route segment: relative, like every path in this tree. */
 const RETIRED = RETIRED_EDITORIAL_BASE.replace(/^\//, '');
 import Dashboard from './pages/Dashboard';
+import Home from './pages/Home';
 import Universes from './pages/Universes';
 import Library from './pages/Library';
 import Search from './pages/Search';
@@ -35,6 +37,13 @@ import Account from './pages/Account';
 import PublicReader from './pages/PublicReader';
 
 /**
+ * Where the new view exists, it is home: the operator's own Contesora and Desk
+ * have it, and the public site does not yet (server/app.js mounts its routes
+ * only off the public profile), so there the old front page stays at the root.
+ */
+const NEW_VIEW_IS_HOME = !PUBLIC_BUILD;
+
+/**
  * The editorial route tree, which is the whole site since cutover.
  *
  * Paths are relative to wherever this tree is mounted (see
@@ -50,6 +59,9 @@ export default function EditorialApp() {
           no surface mounts on the way through. */}
       <Route path={`${RETIRED}/*`} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
       <Route path={RETIRED} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
+
+      {/* Home is the new view (pages/Home.tsx): outside the shell, so the old layout never shows on the way in. */}
+      {NEW_VIEW_IS_HOME && <Route index element={<SurfaceBoundary key={location.pathname}><Home /></SurfaceBoundary>} />}
 
       {/* A published work, for anyone, signed in or not: outside the shell,
           which is where signing in is asked for. */}
@@ -98,7 +110,9 @@ export default function EditorialApp() {
       />
 
       <Route element={<SurfaceBoundary key={location.pathname}><EditorialShell /></SurfaceBoundary>}>
-        <Route index element={<Dashboard />} />
+        {!NEW_VIEW_IS_HOME && <Route index element={<Dashboard />} />}
+        {/* The old layout's front page, at an address of its own while the old layout is kept to look over. */}
+        <Route path="dashboard" element={<Dashboard />} />
         <Route path="universes" element={<Universes />} />
         <Route path="universes/new" element={<UniverseCreate />} />
         <Route path="library" element={<Library />} />
