@@ -187,6 +187,15 @@ describe('universe direction', () => {
 });
 
 describe('universe theme', () => {
+  it('rejects a stale edit without erasing other story choices', async () => {
+    const url = `/api/editorial/universes/${projectId}/theme`;
+    const overrides = { 'story:one': 'first' };
+    await request(app).patch(url).send({ overrides, previousOverrides: {} }).expect(200);
+    await request(app).patch(url).send({ overrides: { 'story:two': 'second' }, previousOverrides: {} }).expect(409);
+    const saved = await request(app).patch(url).send({ overrides: { ...overrides, universe: 'default' }, previousOverrides: overrides }).expect(200);
+    expect(saved.body.overrides).toEqual({ ...overrides, universe: 'default' });
+  });
+
   it('stores a preset and per-universe token overrides', async () => {
     const res = await request(app).patch(`/api/editorial/universes/${projectId}/theme`).send({
       themeId: 'science-fiction',

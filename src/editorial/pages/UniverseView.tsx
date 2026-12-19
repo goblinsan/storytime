@@ -16,7 +16,12 @@ import { ErrorState, LoadingState } from '../components/StateViews';
 import { dashboardPath, inspirationPath, universePath, viewPath } from '../paths';
 import Drift from '../components/Drift';
 import { backgroundOf } from '../inspiration';
-import { themeStyle } from '../themes';
+import { appearanceNow, resolveChoice, treatment } from '../looks/choices';
+import { useTheme } from '../looks/useTheme';
+import ThemeButton from '../looks/ThemeButton';
+import { PreviewArt } from '../looks/art';
+import studio from '../looks/studio.svg';
+import { mediaUrl } from '../mediaUrl';
 import { useAsync } from '../useAsync';
 import { keepLayers, pickedFor, readLayers, type ChartView, type PickedChapter } from '../storyChart';
 import { landOn, readViewThread, rememberInView, rememberUniverse, type ViewTurn } from '../viewThread';
@@ -51,20 +56,15 @@ const readSizes = (): Sizes => {
 };
 const px = (n?: number) => (n ? `${n}px` : undefined);
 
-const appearanceNow = (): 'light' | 'dark' => {
-  try {
-    const stored = window.localStorage.getItem('editorial.appearance');
-    if (stored === 'dark' || stored === 'light') return stored;
-  } catch { /* fall through to the system */ }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-};
 
 export default function UniverseView() {
   const { id: universeId = '', kind, itemId } = useParams();
   const navigate = useNavigate();
   const choseWhole = (useLocation().state as { whole?: boolean } | null)?.whole === true;
   const tree = useAsync((signal) => editorialApi.getUniverseTree(universeId, signal), [universeId]);
-  const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
+  const { theme } = useTheme(universeId);
+  const [appearance, setAppearance] = useState(appearanceNow);
+  const art = useAsync(signal => !kind ? editorialApi.listMedia(universeId, signal) : Promise.resolve([]), [universeId, kind]);
   const item = useAsync(
     (signal) => (kind && itemId ? editorialApi.getViewItem(universeId, kind, itemId, signal) : Promise.resolve(null)),
     [universeId, kind, itemId],
@@ -159,7 +159,7 @@ export default function UniverseView() {
   }
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;
 
-  const appearance = appearanceNow();
+
   // The stories, a story, or a place's map, zoomed out above the conversation.
   const zoomed = !kind || kind === 'story' || Boolean(mapShown);
   // The panel keeps one width beside a record and another beside the stories; neither handle can squeeze the middle
@@ -182,13 +182,18 @@ export default function UniverseView() {
   const trail = placed?.path ?? [];
   const mapOf = kind === 'map' ? placed?.subject?.name ?? tree.data.universe.title : placed?.name ?? '';
 
+  const storyId = parentStory?.id ?? (kind === 'story' ? itemId : undefined);
+  const choice = resolveChoice(theme, storyId);
+  const artwork = (art.data ?? []).filter(a => a.universeId === universeId && a.kind !== 'map' && a.url);
   return (
-    <div className="editorial-app uview" style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)} data-appearance={appearance}>
+    <PreviewArt.Provider value={artwork}>
+    <div className="look" style={treatment(choice, appearance)} data-mode={appearance}>
+    <div className="editorial-app uview" data-appearance={appearance}>
       <header className="uv-bar">
         {/* Home, at the top left on every page of the view ("fix the top left to get back to the home view"):
             the universe as a whole, whatever is in view. */}
         <Link className="uv-home" to={viewPath(universeId)} state={WHOLE} title="Home">
-          <img className="uv-home__mark" src={`${import.meta.env.BASE_URL}brand/contesora-mark-transparent.png`} alt="" />
+          <img className="uv-home__mark" src={mediaUrl(studio)} alt="" />
           <span className="uv-home__name">Contesora</span>
         </Link>
         <label className="uv-universe">
@@ -224,6 +229,11 @@ export default function UniverseView() {
         {/* Ways elsewhere, as buttons rather than text links ("I'm not a big fan of the text links in the top right");
             in a narrow window only their icons, each still named. */}
         <span className="uv-bar__end">
+          <ThemeButton id={universeId} storyId={storyId} mode={appearance} setMode={next => {
+            setAppearance(next);
+            document.documentElement.dataset.editorialAppearance = next;
+            try { localStorage.setItem('editorial.appearance', next); } catch { /* session only */ }
+          }} />
           {about && (
             <Link className="editorial-button editorial-button--ghost" to={viewPath(universeId)} state={WHOLE} title="The universe as a whole">
               <FontAwesomeIcon icon={faTableCellsLarge} aria-hidden="true" /><span className="uv-bar__label">The universe as a whole</span>
@@ -306,5 +316,7 @@ export default function UniverseView() {
         )}
       </div>
     </div>
+    </div>
+    </PreviewArt.Provider>
   );
 }

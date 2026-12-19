@@ -1,3 +1,5 @@
+import studio from './looks/studio.svg';
+import { mediaUrl } from './mediaUrl';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { DESK_BUILD, PUBLIC_BUILD } from './account';
@@ -286,15 +288,9 @@ export function Sidebar({
               onClick={handleLinkClick}
               title={collapsed ? 'Contesora' : undefined}
             >
-              {/* The mark, as the artwork rather than as a redrawing of it.
-                  The transparent derivation, not the original: the artwork's
-                  cream ground is baked in, and on the dark appearance that is
-                  a lit tile rather than a mark. Loaded by path instead of
-                  imported so a missing file is a missing image and not a
-                  failed build. */}
               <img
                 className="editorial-sidebar__emblem"
-                src={`${import.meta.env.BASE_URL}brand/contesora-mark-transparent.png`}
+                src={mediaUrl(studio)}
                 alt=""
                 width={28}
                 height={28}

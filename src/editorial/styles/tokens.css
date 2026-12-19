@@ -5,12 +5,12 @@
    and kept in step by EditorialShell. */
 html[data-editorial-appearance='dark'] {
   color-scheme: dark;
-  background-color: #0c0a09;
+  background-color: #03132c;
 }
 
 html[data-editorial-appearance='light'] {
   color-scheme: light;
-  background-color: #fbfaf7;
+  background-color: #ebf6fd;
 }
 
 /* The reader's text size (Settings, Text size). On <html> rather than in
@@ -119,6 +119,7 @@ html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
 
   --editorial-font-heading: var(
     --theme-font-heading,
+    "Plus Jakarta Sans Variable",
     "Lora",
     "Newsreader",
     "Charter",
@@ -128,6 +129,7 @@ html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
   );
   --editorial-font-body: var(
     --theme-font-body,
+    "Source Sans 3 Variable",
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
@@ -138,6 +140,7 @@ html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
   );
   --editorial-font-reader: var(
     --theme-font-reader,
+    "Source Sans 3 Variable",
     "Charter",
     "Newsreader",
     "Iowan Old Style",
@@ -362,7 +365,7 @@ html[data-editorial-text='largest'] { --editorial-text-scale: 1.375; }
 .editorial-app h6 {
   color: var(--editorial-text-heading);
   font-family: var(--editorial-font-heading);
-  font-weight: var(--editorial-weight-semibold);
+  font-weight: var(--title-weight, var(--editorial-weight-semibold));
   line-height: var(--editorial-line-height-tight);
   margin: 0 0 var(--editorial-space-3) 0;
 }

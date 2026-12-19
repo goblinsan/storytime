@@ -1002,7 +1002,7 @@ export const editorialApi = {
 
   async saveTheme(
     universeId: string,
-    body: { themeId?: string; overrides?: Record<string, string>; coverImageUrl?: string },
+    body: { themeId?: string; overrides?: Record<string, string>; previousOverrides?: Record<string, string>; coverImageUrl?: string },
     signal?: AbortSignal,
   ): Promise<{ id: string; overrides: Record<string, string>; coverImageUrl?: string }> {
     return request('PATCH', `/editorial/universes/${encodeURIComponent(universeId)}/theme`, { signal, body });

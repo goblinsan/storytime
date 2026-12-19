@@ -1,3 +1,4 @@
+import { orbit, treatment } from '../looks/choices';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { editorialApi, type MediaAsset, type WorkPage } from '../api';
@@ -39,7 +40,7 @@ export default function PublicReader() {
 
   const frame = (children: React.ReactNode) => (
     <Surface name="public-reader">
-      <div className="editorial-app editorial-reader editorial-reader--theme-light">{children}</div>
+      <div className="editorial-app editorial-reader editorial-reader--theme-light" style={treatment(orbit, 'light')}>{children}</div>
     </Surface>
   );
 

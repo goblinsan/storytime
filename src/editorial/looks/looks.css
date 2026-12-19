@@ -1,5 +1,3 @@
-/* Development-only comparison. The viewport is still owned by the view,
-   with a small strip reserved for switching treatments without a reload. */
 .look {
   --editorial-space-2: 0.5rem;
   --editorial-space-4: 1rem;
@@ -7,36 +5,10 @@
   flex-direction: column;
   height: 100dvh;
   color-scheme: light;
-  --action: light-dark(#ffffff, #11211d);
   --edge: color-mix(in srgb, var(--ink) 15%, var(--paper));
   --wash: color-mix(in srgb, var(--accent) 9%, var(--paper));
 }
 .look[data-mode='dark'] { color-scheme: dark; }
-.look-tools {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex: none;
-  background: var(--ground);
-  border-bottom: 1px solid var(--edge);
-  font: 600 small 'IBM Plex Sans Variable', sans-serif;
-}
-.look-tools span { color: var(--quiet); margin-inline: var(--editorial-space-4); }
-.look-tools button {
-  cursor: pointer;
-  font: inherit;
-  border: 0;
-  background: transparent;
-  color: var(--quiet);
-  min-width: 44px;
-  padding: var(--editorial-space-2) var(--editorial-space-4);
-}
-.look-tools button:hover { color: var(--accent); background: var(--wash); }
-.look-tools button[aria-pressed='true'] {
-  color: var(--accent);
-  box-shadow: inset 0 -3px currentColor;
-}
-
 .look .editorial-app.uview {
   color-scheme: inherit !important;
   min-height: 0;
@@ -92,7 +64,6 @@
   font-weight: 800;
 }
 .look .uview > header > a:first-child img {
-  content: url('./studio.svg');
   width: var(--editorial-space-8);
   height: var(--editorial-space-8);
 }
@@ -220,7 +191,7 @@
   .look .uview .uv-path { flex-basis: 8rem; }
   .look .uview > header { gap: var(--editorial-space-2); padding: var(--editorial-space-2); }
   .look .uview .uv-universe { flex: 1 1 12rem; }
-  .look-tools button { min-height: 44px; }
+
 }
 @media (min-width: 901px) {
   .look .uview .uv-main--universe .uv-thread:has(.uv-thread__empty:only-child) { padding-block: var(--editorial-space-2); }
@@ -230,9 +201,9 @@
   .look .uview .uv-shelf--large .uv-shelf__name { text-wrap: balance; }
 }
 @media (max-width: 650px) {
-  .look-tools span { display: none; }
-  .look-tools button { padding-inline: var(--editorial-space-2); }
-  .look-tools { flex-wrap: wrap; }
+
+
+
   .look .uview > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .look .uview > header > span { grid-row: 1; grid-column: 2; gap: var(--editorial-space-1); }
   .look .uview > header > a:first-child { font-size: var(--editorial-font-size-md); }
@@ -250,7 +221,7 @@
   .look .uview .uv-story { padding-inline: var(--editorial-space-2); }
   .look .uview .uv-focus__switch { gap: var(--editorial-space-2); flex-wrap: wrap; }
 }
-@media (max-width: 360px) {
+@media (max-width: 450px) {
   .look .uview > header > a:first-child span { position: absolute; clip-path: inset(50%); }
 }
 @media (max-height: 640px) and (max-width: 900px) {

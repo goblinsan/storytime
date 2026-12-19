@@ -9,7 +9,8 @@ import { ErrorState, LoadingState } from '../components/StateViews';
 import { backgroundOf, chooseBackground } from '../inspiration';
 import { mediaUrl } from '../mediaUrl';
 import { inspirationPath, viewPath } from '../paths';
-import { themeStyle } from '../themes';
+import { appearanceNow } from '../looks/choices';
+import { contextStyle, useTheme } from '../looks/useTheme';
 import { useAsync } from '../useAsync';
 import '../styles/universe-view.css';
 
@@ -37,13 +38,6 @@ import '../styles/universe-view.css';
  * has got, and how it ended, whether this page began it or not.
  */
 
-const appearanceNow = (): 'light' | 'dark' => {
-  try {
-    const stored = window.localStorage.getItem('editorial.appearance');
-    if (stored === 'dark' || stored === 'light') return stored;
-  } catch { /* the system's */ }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-};
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 // Past this, the wait is said to be long: each drawing usually takes about a minute.
 const LONG_MS = 4 * 60_000;
@@ -61,6 +55,7 @@ const readSeen = (): string[] => { try { return JSON.parse(window.localStorage.g
 export default function InspirationGallery() {
   const { id: universeId = '', pictureId } = useParams();
   const navigate = useNavigate();
+  const { theme } = useTheme(universeId);
   const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
   const list = useAsync((signal) => editorialApi.getInspiration(universeId, signal), [universeId]);
   // A refresh that fails leaves the gallery as it was, saying so, rather than replacing it with an error.
@@ -301,7 +296,7 @@ export default function InspirationGallery() {
 
   const appearance = appearanceNow();
   const frame = (body: ReactNode) => (
-    <div className="editorial-app uview uv-gallery" style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)} data-appearance={appearance}>{body}</div>
+    <div className="editorial-app uview uv-gallery" style={contextStyle(theme, appearance)} data-appearance={appearance}>{body}</div>
   );
   if (!data && list.error) {
     // Contesora's own words, not the request line it failed on.

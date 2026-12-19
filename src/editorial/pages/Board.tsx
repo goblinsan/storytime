@@ -17,7 +17,8 @@ import { useAsync, useRefreshOnFiled, useRefreshWhile } from '../useAsync';
 import { toParagraphs } from '../readerText';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { formName, isPlated } from '../workFormats';
-import { themeStyle } from '../themes';
+import { appearanceNow } from '../looks/choices';
+import { contextStyle, useTheme } from '../looks/useTheme';
 
 
 /**
@@ -26,14 +27,6 @@ import { themeStyle } from '../themes';
  * writes and the same theme the universe is set to, or it opens as a white
  * page in a dark room.
  */
-const appearanceNow = (): 'light' | 'dark' => {
-  try {
-    const stored = window.localStorage.getItem('editorial.appearance');
-    if (stored === 'dark' || stored === 'light') return stored;
-  } catch { /* private window: fall through to what the system says */ }
-  return typeof window !== 'undefined'
-    && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-};
 
 /**
  * A chapter as it is drawn: pages, and the panels on them.
@@ -51,7 +44,7 @@ const appearanceNow = (): 'light' | 'dark' => {
 export default function Board() {
   const { id: universeId = '', workId = '' } = useParams();
   const work = useAsync((signal) => editorialApi.getWork(workId, signal), [workId]);
-  const universe = useAsync((signal) => editorialApi.getUniverse(universeId, signal), [universeId]);
+  const { theme } = useTheme(universeId);
   const asked = useAsync((signal) => editorialApi.listPanelRequests(universeId, signal), [universeId]);
   const media = useAsync((signal) => editorialApi.listMedia(universeId, signal), [universeId]);
   const appearance = appearanceNow();
@@ -208,7 +201,7 @@ export default function Board() {
   return (
     <div
       className="editorial-app editorial-board"
-      style={themeStyle(universe.data?.themeId ?? 'neutral-codex', null, appearance)}
+      style={contextStyle(theme, appearance, order?.story.adaptedFromId ?? order?.story.id)}
       data-appearance={appearance}
     >
       <ViewBar universeId={universeId} workId={workId} title={work.data?.title ?? 'Pages'} type={work.data?.type} order={order} view="studio" before={leaveDesign}

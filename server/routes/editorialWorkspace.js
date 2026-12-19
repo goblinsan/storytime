@@ -218,33 +218,35 @@ router.patch('/universes/:id/direction', async (req, res) => {
 
 /** PATCH /editorial/universes/:id/theme */
 router.patch('/universes/:id/theme', async (req, res) => {
-  const { themeId, overrides, coverImageUrl } = req.body ?? {};
+  const { themeId, overrides, coverImageUrl, previousOverrides } = req.body ?? {};
 
   if (overrides !== undefined && (typeof overrides !== 'object' || overrides === null || Array.isArray(overrides))) {
     return res.status(400).json({ error: 'overrides must be an object of token values.' });
   }
 
-  const existing = await db.get('SELECT id FROM stories WHERE id = ?', req.params.id);
-  if (!existing) return res.status(404).json({ error: 'Universe not found' });
-
-  await db.run(`
+  // A theme editor reads the universe and its story exceptions together.
+  // Refuse a stale snapshot rather than losing another editor's changes.
+  const expected = previousOverrides === undefined ? null : JSON.stringify(previousOverrides);
+  const updated = await db.get(`
     UPDATE stories SET
       theme_id = COALESCE(?, theme_id),
       theme_overrides = COALESCE(?, theme_overrides),
       cover_image_url = COALESCE(?, cover_image_url),
       updated_at = now()
-    WHERE id = ?
+    WHERE id = ? AND (?::jsonb IS NULL OR theme_overrides = ?::jsonb)
+    RETURNING theme_id AS "themeId", theme_overrides AS "themeOverrides",
+              cover_image_url AS "coverImageUrl"
   `,
   themeId ?? null,
   overrides === undefined ? null : JSON.stringify(overrides),
   coverImageUrl ?? null,
-  req.params.id);
+  req.params.id, expected, expected);
 
-  const updated = await db.get(`
-    SELECT theme_id AS "themeId", theme_overrides AS "themeOverrides",
-           cover_image_url AS "coverImageUrl"
-    FROM stories WHERE id = ?
-  `, req.params.id);
+  if (!updated) {
+    const existing = await db.get('SELECT id FROM stories WHERE id = ?', req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Universe not found' });
+    return res.status(409).json({ error: 'Themes changed in another window. Reload before saving.' });
+  }
 
   res.json({
     id: updated.themeId ?? 'neutral-codex',

@@ -1,14 +1,13 @@
 import type { CSSProperties } from 'react';
+import { getTheme, themeVariables, type Appearance } from '../themes';
+import { artColors } from './imagePalette';
 
 // Each row pairs the day and night colors in the same order. The specimens
 // and the full workspace consume the same tokens, including hover colors.
 const roles = ['paper', 'ground', 'rail', 'ink', 'body', 'quiet', 'accent', 'second'] as const;
-type Colors = { [K in typeof roles[number] as `--${K}`]: string };
-function pair(day: string, night: string): Colors {
-  const light = day.split(' ');
-  const dark = night.split(' ');
-  return Object.fromEntries(roles.map((role, i) =>
-    [`--${role}`, `light-dark(#${light[i]}, #${dark[i]})`])) as Colors;
+function pair(day: string, night: string) {
+  const row = (values: string) => values.split(' ').map(hex => '#' + hex);
+  return { light: row(day), dark: row(night) };
 }
 
 export const palettes = {
@@ -33,23 +32,71 @@ export const palettes = {
 export const headings = ['Space Grotesk', 'Outfit', 'Plus Jakarta Sans', 'IBM Plex Sans', 'Exo 2', 'Roboto Slab', 'Source Serif 4', 'Fraunces'] as const;
 export const bodies = ['IBM Plex Sans', 'Source Sans 3', 'Atkinson Hyperlegible Next', 'Plus Jakarta Sans', 'Outfit', 'Source Serif 4'] as const;
 export type Choice = {
-  palette: keyof typeof palettes;
+  palette: keyof typeof palettes | 'Artwork';
+  seeds?: [string, string];
   heading: typeof headings[number];
   body: typeof bodies[number];
   weight: number;
 };
-export type Slot = 'A' | 'B';
-export const defaults: Record<Slot, Choice> = {
-  A: { palette: 'Vector', heading: 'Space Grotesk', body: 'IBM Plex Sans', weight: 650 },
-  B: { palette: 'Tide', heading: 'Outfit', body: 'IBM Plex Sans', weight: 650 },
+export const orbit: Choice = {
+  palette: 'Orbit', heading: 'Plus Jakarta Sans', body: 'Source Sans 3', weight: 650,
 };
 
 export const family = (name: string) => `"${name} Variable", ${['Source Serif 4', 'Fraunces', 'Roboto Slab'].includes(name) ? 'serif' : 'sans-serif'}`;
-export const treatment = (choice: Choice) => ({
-  ...palettes[choice.palette],
-  '--display': family(choice.heading),
-  '--copy': family(choice.body),
-  '--title-weight': choice.weight,
-} as CSSProperties);
-export const describe = (choice: Choice) =>
-  `${choice.palette} / ${choice.heading} ${choice.weight} / ${choice.body}`;
+
+export function colorsFor(choice: Choice, mode: Appearance) {
+  const row = choice.palette === 'Artwork'
+    ? (choice.seeds ? artColors(choice.seeds, mode) : palettes.Orbit[mode])
+    : palettes[choice.palette][mode];
+  return Object.fromEntries(roles.map((role, i) => [`--${role}`, row[i]])) as Record<`--${typeof roles[number]}`, string>;
+}
+
+export function treatment(choice: Choice, mode: Appearance): CSSProperties {
+  const colors = colorsFor(choice, mode);
+  const heading = family(choice.heading);
+  const copy = family(choice.body);
+  const variables = themeVariables({
+    ...getTheme(), canvas: colors['--ground'], surface: colors['--paper'], surfaceElevated: colors['--rail'],
+    borderSubtle: colors['--rail'], borderStrong: colors['--quiet'],
+    textHeading: colors['--ink'], textBody: colors['--body'], textMuted: colors['--quiet'],
+    accentPrimary: colors['--accent'], accentSecondary: colors['--second'], accentTertiary: colors['--second'],
+    fontHeading: heading, fontReader: copy, fontBody: copy,
+  }, mode, true);
+  return {
+    ...variables, ...colors,
+    '--display': heading, '--copy': copy, '--title-weight': choice.weight,
+    '--action': mode === 'dark' ? '#11211d' : '#ffffff',
+  } as CSSProperties;
+}
+
+export function readChoice(value?: string): Choice | undefined {
+  if (typeof value !== 'string') return;
+  try {
+    const { palette, heading, weight, body, seeds } = JSON.parse(value);
+    if (!headings.includes(heading) || !bodies.includes(body) ||
+        !Number.isInteger(weight) || weight < 400 || weight > 700) return;
+    if (palette === 'Artwork') {
+      if (Array.isArray(seeds) && seeds.length === 2 && seeds.every(s => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s)))
+        return { palette, heading, body, weight, seeds: [seeds[0], seeds[1]] };
+    } else if (typeof palette === 'string' && Object.hasOwn(palettes, palette)) return { palette: palette as Choice['palette'], heading, weight, body };
+  } catch { /* A malformed or retired setting inherits its parent. */ }
+}
+
+type Theme = { id: string; overrides: Record<string, string> };
+export const themeKey = (storyId?: string) => storyId ? `story:${storyId}` : 'universe';
+export function resolveChoice(theme?: Theme, storyId?: string): Choice {
+  const story = storyId && readChoice(theme?.overrides[themeKey(storyId)]);
+  return story || readChoice(theme?.overrides.universe) || orbit;
+}
+
+export function withChoice(theme: Theme, storyId: string | undefined, choice: Choice | null) {
+  const overrides = { ...theme.overrides };
+  if (choice) overrides[themeKey(storyId)] = JSON.stringify(choice);
+  else delete overrides[themeKey(storyId)];
+  return overrides;
+}
+
+export function appearanceNow(): Appearance {
+  try { return window.localStorage.getItem('editorial.appearance') === 'dark' ? 'dark' : 'light'; }
+  catch { return 'light'; }
+}

@@ -430,8 +430,8 @@ function pageGrounds(base: ThemeTokens): string[] {
  * looking at it. Daylight needed this too: the amber secondary read 4.02:1 on
  * an active surface while passing comfortably on the page.
  */
-export function forAppearance(tokens: ThemeTokens, appearance: Appearance): ThemeTokens {
-  const base = appearance === 'dark' ? { ...tokens, ...OBSIDIAN } : tokens;
+export function forAppearance(tokens: ThemeTokens, appearance: Appearance, paired = false): ThemeTokens {
+  const base = appearance === 'dark' && !paired ? { ...tokens, ...OBSIDIAN } : tokens;
   const grounds = pageGrounds(base);
   return {
     ...base,
@@ -442,10 +442,10 @@ export function forAppearance(tokens: ThemeTokens, appearance: Appearance): Them
 }
 
 export function themeVariables(
-  base: ThemeTokens, appearance: Appearance = 'light',
+  base: ThemeTokens, appearance: Appearance = 'light', paired = false,
 ): Record<string, string> {
   const dark = appearance === 'dark';
-  const tokens = forAppearance(base, appearance);
+  const tokens = forAppearance(base, appearance, paired);
   const vars: Record<string, string> = {
     // Scrollbars, form controls and the caret are the browser's to draw, and it
     // has to be told which way round the page is or they arrive white on black.
@@ -519,6 +519,9 @@ export function themeVariables(
    */
   const selected = mix(tokens.canvas, tokens.accentPrimary, dark ? 0.28 : 0.13);
   set('--theme-row-selected', selected);
+  if (paired && selected) {
+    set('--theme-text-muted', legibleOnAll(tokens.textMuted, [...pageGrounds(tokens), selected], 4.5));
+  }
 
   // Faint is settled here rather than above, because the selection tint is one
   // of the grounds it has to clear and that tint is not known until the accent
@@ -556,7 +559,8 @@ export function themeVariables(
 
     const accentLuminance = luminance(accent);
     if (accentLuminance !== null) {
-      set(`--theme-accent-${role}-text`, accentLuminance > 0.45 ? tokens.textHeading : tokens.canvas);
+      set(`--theme-accent-${role}-text`, paired ? (dark ? '#11211d' : WHITE)
+        : accentLuminance > 0.45 ? tokens.textHeading : tokens.canvas);
     }
   }
 
