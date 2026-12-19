@@ -25,6 +25,7 @@ import { FAR_PROMPT, OUTLINE_PROMPT, depthOffer } from '../pictureLayers.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
+import { buildFamilyTrees } from '../story-harness/familyTree.js';
 
 const router = Router();
 
@@ -375,8 +376,60 @@ const eventTrailOf = (eventId) => db.all(`
   )
   SELECT id, title AS name FROM up WHERE depth > 0 ORDER BY depth DESC`, eventId);
 
+/**
+ * The cast, for the page the Characters part of the list opens on. The main characters are the ones recorded as
+ * principals, each with a picture when one is recorded of them. Everyone is grouped by house, the same houses
+ * today's Characters page shows (family ties and shared names), with the years the canon gives each of them so
+ * the page can say who was alive in a year. `open` is a life the canon says has no end, which is not the same as
+ * an end nobody has written down.
+ */
+async function castOf(universeId) {
+  const [people, ties] = await Promise.all([
+    db.all(`SELECT id, name, role, importance, is_protected AS "isProtected", active_timeframe_open AS open,
+        active_timeframe_start AS "activeTimeframeStart", active_timeframe_end AS "activeTimeframeEnd"
+      FROM characters WHERE project_id = ? ORDER BY name`, universeId),
+    db.all(`SELECT source_entity_id AS "sourceEntityId", target_entity_id AS "targetEntityId", relationship_type AS "relationshipType"
+      FROM canon_relationships WHERE project_id = ? AND source_entity_type = 'character' AND target_entity_type = 'character'`, universeId),
+  ]);
+  const year = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+  const cast = new Map(people.map((p) => [p.id, {
+    id: p.id, name: p.name, detail: p.role || '', main: p.importance === 'principal',
+    from: year(p.activeTimeframeStart), to: year(p.activeTimeframeEnd), open: p.open === true || p.open === 'true' || p.open === 1,
+  }]));
+  const earliestFirst = (a, b) => (a.from ?? Infinity) - (b.from ?? Infinity) || a.name.localeCompare(b.name);
+  const housed = new Set();
+  const houses = buildFamilyTrees(people, ties).lineages.map((l) => {
+    const members = l.members.map((m) => cast.get(m.id)).filter(Boolean).sort(earliestFirst);
+    for (const m of members) housed.add(m.id);
+    return { id: l.id, name: l.name, members };
+  });
+  const main = [];
+  for (const person of cast.values()) {
+    if (!person.main) continue;
+    const pictures = await picturesOf(universeId, RECORDS.character.pictures, person.id);
+    const picture = pictures.find((x) => x.kind === 'portrait') ?? pictures[0] ?? null;
+    main.push({ ...person, picture: picture ? { url: picture.url, width: picture.width, height: picture.height } : null });
+  }
+  const years = [...cast.values()].flatMap((p) => [p.from, p.to]).filter((n) => n !== null);
+  return {
+    main, houses, total: cast.size,
+    apart: [...cast.values()].filter((p) => !housed.has(p.id)).sort(earliestFirst),
+    years: years.length ? { from: Math.min(...years), to: Math.max(...years) } : null,
+  };
+}
+
 /** One thing in view, as it is recorded: what is written, its pictures, ties, where it turns up. */
 export async function viewItem(universeId, kind, itemId) {
+  // The cast as a whole: where the Characters part of the list opens.
+  if (kind === 'cast') {
+    const cast = await castOf(universeId);
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    return {
+      kind, id: 'all', name: 'Characters', cast,
+      detail: [count(cast.total, 'character', 'characters'), cast.main.length ? `${cast.main.length} main` : '', cast.houses.length ? count(cast.houses.length, 'house', 'houses') : '']
+        .filter(Boolean).join(', '),
+    };
+  }
   // The timeline as a whole: where the Timeline part of the list opens.
   if (kind === 'timeline') {
     const timeline = await timelineOf(universeId, null);
@@ -612,7 +665,7 @@ router.post('/:id/converse', async (req, res) => {
     // What else the universe says about it: the subject a picture shows, and the
     // records that mention it, so an answer can draw on more than the one record.
     const subject = item?.subject ? await describeRecord(item.subject.kind, item.subject.id) : null;
-    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story', 'timeline'].includes(item?.kind) ? null : item?.name);
+    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story', 'timeline', 'cast'].includes(item?.kind) ? null : item?.name);
     const { mentions = [], namesakes = [], short = null } = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id, item?.subject?.kind ?? item?.kind) : {};
     // Where the people who mention it turn up, so a tie to another work can be raised.
     for (const m of mentions.filter((x) => x.kind === 'character').slice(0, 8)) {

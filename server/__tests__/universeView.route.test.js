@@ -517,3 +517,58 @@ describe('the timeline, for drawing', () => {
   });
 });
 
+describe('the cast, for the page Characters opens on', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const made = {};
+
+  beforeAll(async () => {
+    const add = async (key, name, role, from, to, open = false) => {
+      made[key] = (await request(app).post('/api/characters').send({ projectId: U, name, role })).body.id;
+      await db.run('UPDATE characters SET active_timeframe_start = ?::int, active_timeframe_end = ?::int, active_timeframe_open = ? WHERE id = ?', from, to, open, made[key]);
+    };
+    await add('solenne', 'Solenne Vane', 'Heiress', 292, 304);
+    await add('malakor', 'Lord Malakor Vane', 'Warlord', 270, null, true);
+    await add('elias', 'Elias Vane', 'Founder', 238, 285);
+    await add('quill', 'Quill', 'Drifter', null, null);
+    for (const id of [made.malakor, made.solenne]) await db.run(`UPDATE characters SET importance = 'principal' WHERE id = ?`, id);
+    const { keepBytes } = await import('../mediaStore.js');
+    const kept = await keepBytes(PNG, 'image/png');
+    await request(app).post('/api/media').send({ projectId: U, url: kept.url, kind: 'reference', title: 'Malakor at the gate', subject: { type: 'character', id: made.malakor }, adopt: true });
+  });
+
+  it('gives the main characters, each with a picture when one is recorded of them', async () => {
+    const whole = await item('cast', 'all');
+    expect(whole).toMatchObject({ kind: 'cast', id: 'all', name: 'Characters' });
+    expect(whole.detail).toBe(`${whole.cast.total} characters, 3 main, ${whole.cast.houses.length} houses`);
+    // Lyra was made a main character earlier in this file; the list is in name order, as the left list shows it.
+    expect(whole.cast.main.map((p) => p.name)).toEqual(['Lord Malakor Vane', 'Lyra of the Outer Rim', 'Solenne Vane']);
+    const malakor = whole.cast.main.find((p) => p.id === made.malakor);
+    expect(malakor).toMatchObject({ detail: 'Warlord', main: true, from: 270, to: null, open: true });
+    expect(malakor.picture.url).toMatch(/^\/media-files\/.+\.png$/);
+    expect(whole.cast.main.find((p) => p.id === made.solenne).picture).toBeNull();
+  });
+
+  it('groups everyone by house in the order they lived, sets apart those of no house, and gives the years the cast spans', async () => {
+    const { cast } = await item('cast', 'all');
+    const vane = cast.houses.find((h) => h.name === 'House Vane');
+    expect(vane.members.map((p) => [p.name, p.from, p.to])).toEqual([['Elias Vane', 238, 285], ['Lord Malakor Vane', 270, null], ['Solenne Vane', 292, 304]]);
+    expect(vane.members.find((p) => p.id === made.malakor).main).toBe(true);
+    expect(cast.houses.some((h) => h.name === 'Clan Sunder')).toBe(true);
+    // One of a name is no house, and neither is a name that is a place ("of the Outer Rim").
+    expect(cast.apart.map((p) => p.name)).toEqual(expect.arrayContaining(['Quill', 'Lyra of the Outer Rim']));
+    expect(cast.apart.find((p) => p.id === made.quill)).toMatchObject({ from: null, to: null, open: false });
+    expect(cast.total).toBe(cast.houses.reduce((n, h) => n + h.members.length, 0) + cast.apart.length);
+    expect(cast.years).toEqual({ from: 238, to: 304 });
+  });
+
+  it('tells the agent the cast in view: the main characters, then each house with when its people lived', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'Elias came first.', sources: [], new: '', options: [], ask: '' }));
+    const { status } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'cast', id: 'all' }, message: 'Who founded the house?' });
+    expect(status).toBe(200);
+    const got = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(got.prompt).toContain(`THE MAIN CHARACTERS: Lord Malakor Vane [character:${made.malakor}] (270 onward), Warlord`);
+    expect(got.prompt).toContain(`HOUSE VANE: Elias Vane [character:${made.elias}] (238 to 285); Lord Malakor Vane [character:${made.malakor}] (270 onward); Solenne Vane [character:${made.solenne}] (292 to 304)`);
+    expect(got.prompt).toMatch(/OF NO HOUSE: .*Quill \[character:/);
+  });
+});
+

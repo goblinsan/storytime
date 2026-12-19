@@ -255,6 +255,7 @@
 .uview .uv-main--story .uv-story { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-4); }
 .uview .uv-main--map .uv-map { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 .uview .uv-main--map .uv-time { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
+.uview .uv-main--map .uv-cast { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 /* The box stays at the bottom while the stories or a story are zoomed out; the conversation above
    it keeps to under a third, scrolled to its latest answer, so the stories and the drawing keep
    the room whatever was talked about before. */
@@ -421,6 +422,8 @@
 .uview .uv-arranged__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--editorial-space-1) var(--editorial-space-2); padding: var(--editorial-space-2) 0; border-top: 1px solid var(--editorial-border-hairline); }
 .uview .uv-arranged__row:first-child { border-top: 0; }
 .uview .uv-arranged__name { font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); }
+/* One name in a run of names, with the mark that follows it. */
+.uview .uv-arranged__one { white-space: nowrap; }
 .uview .uv-arranged__name--link { text-decoration: none; }
 .uview .uv-arranged__name--link:hover { text-decoration: underline; }
 .uview .uv-arranged__rel { flex: 1; min-width: 0; color: var(--editorial-text-muted); font-size: var(--editorial-font-size-sm); }
@@ -593,6 +596,47 @@
   .uview .uv-time__chosen { display: block; }
 }
 .uview .uv-time__none { margin: 0; padding: var(--editorial-space-5); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+
+/* The page Characters opens on (components/CastPage.tsx): the main characters with their portraits, then
+   everyone by house, with a year to see who was alive then. */
+.uview .uv-cast { display: flex; flex-direction: column; gap: var(--editorial-space-4); padding: var(--editorial-space-3) var(--editorial-space-5) 0; }
+.uview .uv-cast__count { font-family: var(--editorial-font-body); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
+.uview .uv-cast__part { display: flex; flex-direction: column; gap: var(--editorial-space-2); }
+.uview .uv-cast__label { margin: 0; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); font-weight: var(--editorial-weight-medium); text-transform: uppercase; letter-spacing: 0.06em; }
+/* Portraits in even rows (how many across is worked out in src/editorial/cast.ts). Each is whole and at its own
+   shape, and all are one height, so a tall picture is narrower instead of pushing its neighbors down: they stand
+   level, like a cast lined up, and the names start level under them. */
+.uview .uv-cast__main { --uv-face: clamp(5.5rem, 12vh, 7rem); display: grid; grid-template-columns: repeat(var(--uv-across, 4), minmax(0, calc(var(--uv-face) + 0.75rem))); gap: var(--editorial-space-3); align-items: start; }
+.uview .uv-cast__figure { display: flex; flex-direction: column; gap: var(--editorial-space-1); min-width: 0; margin: 0; }
+.uview .uv-cast__face { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: var(--editorial-space-1); min-width: 0; padding: var(--editorial-space-1); text-align: left; }
+.uview .uv-cast__portrait { display: block; width: auto; max-width: 100%; height: var(--uv-face); border-radius: var(--editorial-radius-md); object-fit: contain; user-select: none; }
+.uview .uv-cast__blank { display: flex; align-items: center; justify-content: center; width: var(--uv-face); max-width: 100%; height: var(--uv-face); border: 1px dashed var(--editorial-border-strong); border-radius: var(--editorial-radius-md); color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xl); }
+.uview .uv-cast__name { color: var(--editorial-text-heading); overflow-wrap: anywhere; }
+.uview .uv-cast__caption { display: flex; flex-direction: column; padding: 0 var(--editorial-space-1); }
+.uview .uv-cast__role,
+.uview .uv-cast__years { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+.uview .uv-cast__years { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Under a portrait the years can run to a sentence ("601 to 651, not alive in 348"), so there they wrap. */
+.uview .uv-cast__years--told { white-space: normal; }
+.uview .uv-cast__figure--chosen .uv-cast__face { border-color: var(--editorial-accent-primary); }
+/* Not alive in the chosen year: still there, set back. */
+.uview .uv-cast__figure--away { opacity: 0.5; }
+.uview .uv-cast__when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--editorial-space-2) var(--editorial-space-4); }
+.uview .uv-cast__year { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
+.uview .uv-cast__yearbox { width: 5.5rem; height: var(--editorial-control-height); padding: 0 var(--editorial-space-2); border: 1px solid var(--editorial-border-subtle); border-radius: var(--editorial-radius-control); background: var(--editorial-surface); color: var(--editorial-text-heading); font: inherit; font-variant-numeric: tabular-nums; }
+.uview .uv-cast__yearbox::placeholder { color: var(--editorial-text-muted); font-style: italic; opacity: 1; }
+.uview .uv-cast__slide { width: 12rem; max-width: 100%; accent-color: var(--editorial-accent-primary); }
+/* No year chosen: the slider is there to be taken up, and does not read as set to the first year. */
+.uview .uv-cast__slide:not([data-on]) { opacity: 0.5; }
+.uview .uv-cast__tally { margin: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-heading); font-variant-numeric: tabular-nums; }
+.uview .uv-cast__house { display: flex; flex-direction: column; gap: var(--editorial-space-1); }
+.uview .uv-cast__housename { display: flex; align-items: baseline; gap: var(--editorial-space-2); margin: 0; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); font-weight: var(--editorial-weight-normal); color: var(--editorial-text-heading); }
+/* Names in as many columns as the room holds, each with the person's years at the column's far edge. */
+.uview .uv-cast__people { list-style: none; margin: 0; padding: 0; columns: 12.5rem; column-gap: var(--editorial-space-6); }
+.uview .uv-cast__person { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--editorial-space-2); break-inside: avoid; padding: var(--editorial-space-1) 0; font-size: var(--editorial-font-size-sm); }
+.uview .uv-cast__person--main { font-weight: var(--editorial-weight-medium); }
+.uview .uv-cast__person--chosen { background: var(--editorial-row-selected); }
+.uview .uv-cast__nobody { margin: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 
 /* The conversation. */
 .uview .uv-conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--editorial-surface-subtle); }

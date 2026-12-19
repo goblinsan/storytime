@@ -6,6 +6,7 @@ import { DESK_BUILD } from '../account';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import PlaceMap from '../components/PlaceMap';
+import CastPage from '../components/CastPage';
 import TimeLine from '../components/TimeLine';
 import type { Layers } from '../components/MovementChart';
 import StoryMovement from '../components/StoryMovement';
@@ -110,6 +111,12 @@ export default function UniverseView() {
     if (besideHere?.kind === 'event' && besideHere.id === event.id) setBeside(null);
     else openBeside({ kind: 'event', id: event.id, name: event.name }, hereKey);
   };
+  // The cast, when Characters as a whole is in view: the page its part of the list opens on.
+  const cast = kind === 'cast' ? item.data?.cast ?? null : null;
+  const chooseOnCast = (person: { id: string; name: string }) => {
+    if (besideHere?.kind === 'character' && besideHere.id === person.id) setBeside(null);
+    else openBeside({ kind: 'character', id: person.id, name: person.name }, hereKey);
+  };
   // A place chosen on the map opens beside; choosing it again closes it, as a chapter on a story's drawing does.
   const chooseOnMap = (place: { id: string; name: string }) => {
     if (besideHere?.kind === 'place' && besideHere.id === place.id) setBeside(null);
@@ -169,7 +176,7 @@ export default function UniverseView() {
 
   const appearance = appearanceNow();
   // The stories, a story, a place's map or the timeline, zoomed out above the conversation.
-  const zoomed = !kind || kind === 'story' || Boolean(mapShown) || Boolean(timeline);
+  const zoomed = !kind || kind === 'story' || Boolean(mapShown) || Boolean(timeline) || Boolean(cast);
   // The panel keeps one width beside a record and another beside the stories; neither handle can squeeze the middle
   // under what it needs, and each stops where the page itself caps the part (a third of the width, two fifths).
   const panelKey = zoomed ? 'panelZoom' : 'panel';
@@ -249,6 +256,12 @@ export default function UniverseView() {
                 <span className="uv-path__step" aria-hidden="true">›</span>
               </Fragment>
             ))}
+            {kind === 'character' && (
+              <>
+                <Link className="editorial-link" to={viewPath(universeId, 'cast', 'all')}>Characters</Link>
+                <span className="uv-path__step" aria-hidden="true">›</span>
+              </>
+            )}
             {happened && (
               <>
                 <Link className="editorial-link" to={viewPath(universeId, 'timeline', 'all')}>Timeline</Link>
@@ -306,7 +319,7 @@ export default function UniverseView() {
           fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
           onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
           onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
-        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline || cast ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
           {!kind && backdrop && <Drift universeId={universeId} picture={backdrop} fit="cover" className="uv-main__backdrop" />}
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
@@ -324,6 +337,11 @@ export default function UniverseView() {
             <TimeLine of={kind === 'timeline' ? tree.data.universe.title : item.data.name} timeline={timeline}
               chosen={besideHere?.kind === 'event' ? besideHere.id : null} onChoose={chooseOnTimeline}
               onGoIn={(id) => navigate(viewPath(universeId, 'event', id))} />
+          )}
+          {cast && (
+            <CastPage universeId={universeId} of={tree.data.universe.title} cast={cast}
+              chosen={besideHere?.kind === 'character' ? besideHere.id : null} onChoose={chooseOnCast}
+              onGoIn={(id) => navigate(viewPath(universeId, 'character', id))} />
           )}
           {zoomed && !unwritten && (
             <Splitter label="Resize the conversation" between="rows" className="uv-splitter--conv" value={sizes.conv ?? 240} min={160} max={Math.round(window.innerHeight * 0.7)}
@@ -349,7 +367,7 @@ export default function UniverseView() {
           </aside>
         ) : (
           <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
-            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline}
+            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline} cast={cast}
             beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)} />
         )}
       </div>

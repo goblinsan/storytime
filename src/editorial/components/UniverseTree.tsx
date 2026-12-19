@@ -98,7 +98,7 @@ export default function UniverseTree({ tree, universeId, current, around = null 
     // A map is reached through its place, so it lives with the places.
     if (current.kind === 'map') keys.push('group:place');
     if (current.kind === 'timeline') keys.push('group:event');
-    if (current.kind === 'character') keys.push('group:character');
+    if (current.kind === 'character' || current.kind === 'cast') keys.push('group:character');
     for (const g of tree.groups) if (containsId(g.items, current.id)) keys.push(`group:${g.kind}`);
     const walk = (nodes: TreeNode[]): boolean => nodes.some((n) => {
       // What is in view shows what is inside it, as a story shows its chapters: the name is enough, no arrow to find.
@@ -130,7 +130,7 @@ export default function UniverseTree({ tree, universeId, current, around = null 
   // Where what is in view lives, so the rail can show it too.
   const holding = !current ? null
     : tree.stories.some((s) => s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) ? 'stories'
-      : current.kind === 'map' ? 'place' : current.kind === 'timeline' ? 'event'
+      : current.kind === 'map' ? 'place' : current.kind === 'timeline' ? 'event' : current.kind === 'cast' ? 'character'
         : tree.groups.find((g) => containsId(g.items, current.id))?.kind ?? null;
 
   // An icon on the rail opens the tree at its part.
@@ -284,11 +284,12 @@ export default function UniverseTree({ tree, universeId, current, around = null 
               const items = q ? g.items.filter((n) => matches(n, q)) : g.items;
               if (q && !items.length) return null;
               // Where a part opens on something of its own, its row goes there: Places opens on the universe's
-              // own map, Timeline on the timeline drawn ("Clicking on it should do more than just expand or
-              // collapse the left nav"). Chosen again from there, the row closes and opens the list, as a part
-              // with nothing to open on always does.
+              // own map, Timeline on the timeline drawn, Characters on the main characters and the houses
+              // ("Clicking on it should do more than just expand or collapse the left nav"). Chosen again from
+              // there, the row closes and opens the list, as a part with nothing to open on always does.
               const landing = g.kind === 'place' && tree.universeMap ? { kind: 'map', id: tree.universeMap.id }
-                : g.kind === 'event' && g.count ? { kind: 'timeline', id: 'all' } : null;
+                : g.kind === 'event' && g.count ? { kind: 'timeline', id: 'all' }
+                  : g.kind === 'character' && g.count ? { kind: 'cast', id: 'all' } : null;
               const onLanding = Boolean(landing && isHere(landing.kind, landing.id));
               const choose = () => {
                 if (landing && !onLanding) {

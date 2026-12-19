@@ -70,6 +70,14 @@ function inViewLines(item, picturesShown) {
       item.timeline.events.map((e) => `${when(e)}, ${e.name} [event:${e.id}]${e.inside ? ` (holds ${e.inside} more)` : ''}`).join('; ')}`);
     if (item.timeline.undated?.length) lines.push(`Undated: ${item.timeline.undated.map((e) => e.name).join('; ')}`);
   }
+  // The cast in the middle of the view, in words: who the main characters are, who belongs to which house and when each lived.
+  if (item.cast) {
+    const lived = (p) => (p.from === null ? '' : ` (${p.from}${p.open ? ' onward' : p.to !== null ? ` to ${p.to}` : ''})`);
+    const named = (p) => `${p.name} [character:${p.id}]${lived(p)}`;
+    if (item.cast.main.length) lines.push(`THE MAIN CHARACTERS: ${item.cast.main.map((p) => `${named(p)}${p.detail ? `, ${clip(p.detail, 60)}` : ''}`).join('; ')}`);
+    for (const house of item.cast.houses) lines.push(`${house.name.toUpperCase()}: ${house.members.map(named).join('; ')}`);
+    if (item.cast.apart.length) lines.push(`OF NO HOUSE: ${item.cast.apart.map(named).join('; ')}`);
+  }
   // The map in the middle of the view, in words: what is marked on it and roughly where, so "what is next to the vault?" can be answered.
   const map = item.maps?.[0];
   if (map) {

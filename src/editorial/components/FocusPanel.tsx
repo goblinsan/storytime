@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { editorialApi, type ViewAnswer, type ViewItem, type ViewMap, type ViewRef, type ViewTimeline } from '../api';
+import { editorialApi, type ViewAnswer, type ViewCast, type ViewItem, type ViewMap, type ViewRef, type ViewTimeline } from '../api';
 import { namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
@@ -53,9 +53,11 @@ interface Props {
   map?: { of: string; map: ViewMap } | null;
   /** The timeline drawn in the middle, for "On the timeline"; null when there is none. */
   timeline?: ViewTimeline | null;
+  /** The cast shown in the middle, for "The houses"; null when Characters as a whole is not in view. */
+  cast?: ViewCast | null;
 }
 
-type Mode = 'question' | 'record' | 'chart' | 'map' | 'timeline';
+type Mode = 'question' | 'record' | 'chart' | 'map' | 'timeline' | 'cast';
 type Answer = Extract<ViewTurn, { role: 'agent' }>;
 
 /** The latest answer about the thing in view, where it is, and the question it answered. */
@@ -96,7 +98,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
@@ -113,7 +115,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
     view = track.held ? { ...track, at, fresh: at >= 0 } : { ...track, at, mode: at >= 0 ? 'question' : null };
     setTrack(view);
   }
-  const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : timeline ? 'timeline' : 'record');
+  const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : timeline ? 'timeline' : cast ? 'cast' : 'record');
   const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
   if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} />;
@@ -145,7 +147,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
-      {latest || chart || map || timeline ? (
+      {latest || chart || map || timeline || cast ? (
         <div className="uv-focus__switch" role="group" aria-label="How this panel shows it">
           {chart && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>On the chart</button>
@@ -156,13 +158,16 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           {timeline && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'timeline'} onClick={() => choose('timeline')}>On the timeline</button>
           )}
+          {cast && (
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'cast'} onClick={() => choose('cast')}>The houses</button>
+          )}
           {latest && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'question'} onClick={() => choose('question')}>
               For your question
               {view.fresh && mode !== 'question' ? <><span className="uv-focus__fresh" aria-hidden="true" /><span className="uv-hidden">, a new answer</span></> : null}
             </button>
           )}
-          {item.kind !== 'timeline' && (
+          {item.kind !== 'timeline' && item.kind !== 'cast' && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'record'} onClick={() => choose('record')}>The record</button>
           )}
         </div>
@@ -175,6 +180,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
             : mode === 'map' && map ? <OnTheMap of={map.of} map={map.map} onOpenBeside={onOpenBeside} />
               : mode === 'timeline' && timeline ? <OnTheTimeline timeline={timeline} onOpenBeside={onOpenBeside} />
+                : mode === 'cast' && cast ? <TheHouses cast={cast} onOpenBeside={onOpenBeside} />
               : <InView item={item} universeId={universeId} />}
       </div>
     </aside>
@@ -352,6 +358,44 @@ function OnTheTimeline({ timeline, onOpenBeside }: { timeline: ViewTimeline; onO
           {timeline.undated.map(row)}
         </section>
       )}
+    </div>
+  );
+}
+
+/**
+ * The cast in the middle, counted: each house with how many belong to it, the years it runs over and who of the
+ * main characters is of it; then the people of no house. A name opens that character beside, as choosing them on
+ * the page does.
+ */
+function TheHouses({ cast, onOpenBeside }: { cast: ViewCast; onOpenBeside?: (ref: ViewRef) => void }) {
+  const open = (p: { id: string; name: string }) => (onOpenBeside
+    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind: 'character', id: p.id, name: p.name })}>{p.name}</button>
+    : <span className="uv-arranged__name">{p.name}</span>);
+  const years = (people: ViewCast['apart']) => {
+    const all = people.flatMap((p) => [p.from, p.to]).filter((n): n is number => n !== null);
+    return all.length ? `${Math.min(...all)} to ${Math.max(...all)}` : '';
+  };
+  const row = (id: string, name: string, people: ViewCast['apart']) => {
+    const main = people.filter((p) => p.main);
+    return (
+      <p key={id} className="uv-arranged__field">
+        <span className="uv-arranged__name">{name}</span>
+        {' '}{people.length} {people.length === 1 ? 'person' : 'people'}{years(people) ? `, ${years(people)}` : ''}.
+        {/* A name keeps its comma: left loose, the comma opened the next line when a name ended one. */}
+        {main.length > 0 && <> Of the main characters: {main.map((p, i) => (
+          <Fragment key={p.id}><span className="uv-arranged__one">{open(p)}{i < main.length - 1 ? ',' : '.'}</span>{' '}</Fragment>
+        ))}</>}
+      </p>
+    );
+  };
+  return (
+    <div className="uv-arranged">
+      <section className="uv-section">
+        <h2 className="uv-section__label">Houses</h2>
+        {cast.houses.length === 0 && <p className="uv-arranged__field uv-muted">No houses yet: nobody shares a family name or a family tie.</p>}
+        {cast.houses.map((h) => row(h.id, h.name, h.members))}
+        {cast.apart.length > 0 && row('apart', 'Of no house', cast.apart)}
+      </section>
     </div>
   );
 }
