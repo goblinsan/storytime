@@ -25,7 +25,7 @@ interface Props {
 }
 
 /** How tall a row of names is, and the room under the line for the years. */
-const ROW = 28;
+const MIN_ROW = 28;
 const UNDER = 44;
 const OVER = 8;
 
@@ -34,21 +34,30 @@ const when = (e: ViewMoment) => (e.from === null ? '' : e.to !== null && e.to > 
 export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
+  const [rowHeight, setRowHeight] = useState(MIN_ROW);
+  const hasLabels = room > 0 && timeline.events.length > 0;
   useEffect(() => {
     const el = stage.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const watch = new ResizeObserver(() => setRoom(el.clientWidth));
+    // The same label becomes a taller touch target on narrow screens.
+    const plate = el.querySelector<HTMLElement>('.uv-time__plate');
+    const measure = () => {
+      setRoom(el.clientWidth);
+      setRowHeight(Math.max(MIN_ROW, (plate?.offsetHeight ?? 0) + 1));
+    };
+    const watch = new ResizeObserver(measure);
     watch.observe(el);
-    setRoom(el.clientWidth);
+    if (plate) watch.observe(plate);
+    measure();
     return () => watch.disconnect();
-  }, []);
+  }, [hasLabels, timeline.events]);
   const dated = timeline.events;
   const drawn = useMemo(
     () => layOut(dated.map((e) => ({ id: e.id, name: e.name, from: e.from ?? 0, to: e.to ?? e.from ?? 0, inside: e.inside })), room),
     [dated, room],
   );
   const byId = new Map(dated.map((e) => [e.id, e]));
-  const line = OVER + drawn.rows * ROW + ROW / 2;
+  const line = OVER + drawn.rows * rowHeight + rowHeight / 2;
   const chosenHere = [...dated, ...timeline.undated].find((e) => e.id === chosen) ?? null;
   const first = dated.length ? Math.min(...dated.map((e) => e.from ?? 0)) : null;
   const last = dated.length ? Math.max(...dated.map((e) => e.to ?? e.from ?? 0)) : null;
@@ -63,7 +72,7 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
         </span>
       </div>
       <div className="uv-time__stage" ref={stage}>
-        {room > 0 && dated.length > 0 && (
+        {hasLabels && (
           <div className="uv-time__sheet" style={{ width: `${drawn.wide}px`, height: `${line + UNDER}px` }}>
             <span className="uv-time__line" style={{ top: `${line}px` }} aria-hidden="true" />
             {drawn.folds.map((f) => (
@@ -76,11 +85,11 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
             ))}
             {drawn.placed.map((p) => {
               const e = byId.get(p.id)!;
-              const top = OVER + (drawn.rows - 1 - p.row) * ROW;
+              const top = OVER + (drawn.rows - 1 - p.row) * rowHeight;
               return (
                 <Fragment key={p.id}>
                   {p.span && <span className="uv-time__span" style={{ left: `${p.x}px`, width: `${p.x2 - p.x}px`, top: `${line}px` }} aria-hidden="true" />}
-                  <span className="uv-time__stem" style={{ left: `${p.x}px`, top: `${top + ROW - 4}px`, height: `${line - (top + ROW - 4)}px` }} aria-hidden="true" />
+                  <span className="uv-time__stem" style={{ left: `${p.x}px`, top: `${top + rowHeight - 4}px`, height: `${line - (top + rowHeight - 4)}px` }} aria-hidden="true" />
                   <span className={`uv-time__dot${e.inside ? ' uv-time__dot--holds' : ''}${p.id === chosen ? ' uv-time__dot--chosen' : ''}`} style={{ left: `${p.x}px`, top: `${line}px` }} aria-hidden="true" />
                   {/* The name sits on a plate of its own; the control inside stays a plain link, as a place's mark does. */}
                   <span className={`uv-time__plate${p.id === chosen ? ' uv-time__plate--chosen' : ''}`} style={{ left: `${p.left}px`, top: `${top}px` }}>
