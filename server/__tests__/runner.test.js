@@ -118,6 +118,14 @@ describe('pairing', () => {
     expect((await api('/api/account/runners', { headers: as('friend@example.com') })).body.map((d) => d.name)).not.toContain('Leaving');
   });
 
+  it('takes the name of whichever agent a runner says it answers with', async () => {
+    const tokenValue = await pairAs('friend@example.com', 'Answering service');
+    const runner = core.createRunner({ site, token: tokenValue, agent: async () => '' });
+    await expect(runner.hello(['anthropic'])).resolves.toMatchObject({ protocol: core.PROTOCOL, email: 'friend@example.com' });
+    const listed = (await api('/api/account/runners', { headers: as('friend@example.com') })).body.find((d) => d.name === 'Answering service');
+    expect(listed.agents).toEqual(['anthropic']);
+  });
+
   it('stops a revoked runner at once', async () => {
     const tokenValue = await pairAs('friend@example.com', 'Old laptop');
     const device = (await api('/api/account/runners', { headers: as('friend@example.com') })).body.find((d) => d.name === 'Old laptop');

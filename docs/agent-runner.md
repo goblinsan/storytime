@@ -167,6 +167,75 @@ is not the operator, to the account that filed the request, falling back to the
 owner. Image and map requests are never relayed. The operator's universes stay
 with the workstation sweep until phase 4.
 
+## An answering service the operator runs
+
+For someone the operator has invited who has no agent of their own. The site
+still starts no agent and holds no AI credentials. The operator runs one more
+command-line runner, paired to that person's account, and it answers their
+requests and Collaborate through the Claude API on the operator's own Console
+account. The protocol and the core are the same as for every runner; only the
+agent differs (`anthropicAgent` in `runner/agents.js`). It sends the prompt as
+one message, with no tools and no system prompt, to Claude Haiku 5.5 unless
+`--model` names another model, and returns the words of the answer. A request
+the model declines fails, and so does an answer cut off at its length limit,
+because a structured answer cut short is worse than none. Pictures are not
+sent: a job carries only its prompt.
+
+**In the Console**, which only the operator can do:
+
+1. Make a workspace for this alone, so its key and its spending stand apart.
+2. Create an API key in that workspace.
+3. Buy a little prepaid credit and leave auto-reload off, so the credit is
+   the most that can be spent.
+4. Optionally, set a monthly spend limit on the workspace too. Credit is
+   shared by everything the account pays for; the workspace's limit is what
+   caps this service alone.
+
+**On a computer of the operator's that stays on**, the service's environment
+holds two things:
+
+- `ANTHROPIC_API_KEY`: that workspace's key, from wherever secrets are kept.
+- `CONTESORA_RUNNER_HOME`: a folder of its own for `runner.json` and
+  `usage.json`, so its pairing stands apart from the operator's own runner.
+
+```bash
+node runner/cli.js pair --name "Answering service"   # once
+node runner/cli.js run --agent anthropic             # until stopped; --model and --monthly-limit change either
+```
+
+`pair` prints a link and a code. The holder of the account opens the link
+signed in, checks the code on their Account page, and approves it; after that
+the computer is listed there and can be removed there. `run` refuses to start
+without `ANTHROPIC_API_KEY`, so that the SDK cannot fall back to another
+Console sign-in on the same computer. The SDK also reads `ANTHROPIC_BASE_URL`:
+leave it unset, or requests go wherever it points. Its own logging is turned
+off, whatever `ANTHROPIC_LOG` says, because it can print requests.
+
+**What it spends.** After every answer the runner adds the tokens the API
+counted, in and out, to that month's entry in `usage.json` (mode 600) in
+`CONTESORA_RUNNER_HOME`, and logs one line: the kind of request, its tokens,
+and the estimated dollars so far this month. Only numbers are kept: no prompt
+and no answer is ever logged or stored. A declined or cut-off answer is
+counted as well, since it can be charged for. The estimate uses Claude Haiku
+5.5's prices on 2026-12-18, $0.10 for a million tokens in and $0.50 for a
+million out, and five times those for a request whose prompt is over 100,000
+tokens. `CONTESORA_ANSWER_PRICE_IN` and `CONTESORA_ANSWER_PRICE_OUT` replace
+the two prices, which another model needs. It is an estimate; the Console is
+the bill.
+
+**The ceiling.** Once the month's estimate reaches the limit, each request
+fails before the API is asked, and its author reads "This month's allowance
+for answers is used up." The limit is 5 dollars unless `--monthly-limit` or
+`CONTESORA_ANSWER_MONTHLY_USD` gives another, and the month is the calendar
+month in UTC. If the record cannot be read or written, nothing is answered
+until it is put right. This ceiling is the runner's own; the prepaid credit
+and the workspace limit are the ones the API enforces.
+
+**Before any account is served this way, the privacy notice has to say so.**
+Today it says a request goes to the author's own agent on their own computer
+(`server/privacy.js`); here it goes to the operator's runner, and from there
+to Anthropic.
+
 ## Phases
 
 1. **The protocol on the site.** Pairing and tokens, the Account page's runner

@@ -19,6 +19,7 @@
     "test:pglite": "CONTESORA_TEST_DATABASE_URL=pglite:memory node --env-file-if-exists=.env.test ./node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@electric-sql/pglite": "0.5.8",
     "@fortawesome/fontawesome-svg-core": "^7.2.0",
     "@fortawesome/free-regular-svg-icons": "^7.2.0",

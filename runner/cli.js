@@ -6,11 +6,18 @@
  *
  *   node runner/cli.js pair [--site https://contesora.com] [--name "My laptop"]
  *   node runner/cli.js run  [--agent claude] [--model <name>]
+ *   node runner/cli.js run  --agent anthropic [--model <id>] [--monthly-limit <dollars>]
  *   node runner/cli.js status
  *   node runner/cli.js forget
  *
  * The runner's token is kept in ~/.contesora/runner.json, readable only by
  * you. It is never printed. Revoke it on the Account page, or with `forget`.
+ *
+ * `--agent anthropic` answers through the Claude API, with the key in
+ * ANTHROPIC_API_KEY: an answering service the operator runs for someone
+ * else's account. It keeps count of what it spends in usage.json, beside
+ * runner.json, and stops for the month at --monthly-limit dollars (5 unless
+ * that or CONTESORA_ANSWER_MONTHLY_USD says otherwise).
  */
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
@@ -50,12 +57,18 @@ async function pairCommand({ site = DEFAULT_SITE, name = hostname() }) {
   say(`Connected as ${paired.email}. Start answering with: node runner/cli.js run`);
 }
 
-async function runCommand({ agent: agentName = 'claude', model }) {
+async function runCommand({ agent: agentName = 'claude', model, 'monthly-limit': monthlyLimit }) {
   const config = await readConfig();
   if (!config) throw new Error('This computer is not connected yet: run `node runner/cli.js pair` first.');
   const chosen = AGENTS[agentName];
   if (!chosen) throw new Error(`No agent called "${agentName}". This runner knows: ${Object.keys(AGENTS).join(', ')}.`);
-  const runner = createRunner({ site: config.site, token: config.token, agent: chosen.make({ model }), log: stamp });
+  // Asked for by name: with no key the SDK would turn to whatever Console sign-in
+  // this computer has, and bill that instead of the workspace kept for answering.
+  if (agentName === 'anthropic' && !process.env.ANTHROPIC_API_KEY) {
+    throw new Error('Set ANTHROPIC_API_KEY to the key of the Console workspace kept for answering, then run this again.');
+  }
+  const agent = chosen.make({ model, monthlyLimit, home: configDir(), log: stamp });
+  const runner = createRunner({ site: config.site, token: config.token, agent, log: stamp });
   await runner.hello([agentName]);
   stamp(`answering for ${config.email} on ${config.site} with ${chosen.label}; Ctrl-C to stop`);
   const quit = () => { stamp('stopping'); runner.stop(); };
@@ -88,7 +101,10 @@ async function main(argv) {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
     args: rest,
-    options: { site: { type: 'string' }, name: { type: 'string' }, agent: { type: 'string' }, model: { type: 'string' } },
+    options: {
+      site: { type: 'string' }, name: { type: 'string' }, agent: { type: 'string' }, model: { type: 'string' },
+      'monthly-limit': { type: 'string' },
+    },
   });
   const run = COMMANDS[command];
   if (!run) {
