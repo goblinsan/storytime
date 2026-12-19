@@ -142,14 +142,12 @@
   display: none;
 }
 
-/* The wordmark. A high-contrast serif set a little open, because the name is
-   long and the letters need air to read as a mark rather than as a word in a
-   sentence. */
+/* The wordmark stays fixed when the story changes typefaces. */
 .editorial-sidebar__wordmark {
-  font-family: var(--editorial-font-heading, serif);
+  font-family: 'Plus Jakarta Sans Variable', sans-serif;
   font-size: var(--editorial-font-size-lg, 1.25rem);
-  font-weight: var(--editorial-weight-medium, 500);
-  letter-spacing: 0.01em;
+  font-weight: 800;
+  letter-spacing: 0;
   color: var(--editorial-text-heading, #1c1917);
 }
 

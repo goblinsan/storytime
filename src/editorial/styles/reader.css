@@ -642,19 +642,21 @@
    8. Reading Themes (Light, Parchment, Dark)
    ========================================================================== */
 
-/* Light Theme (Default) */
+/* Reading uses the work's own palette unless parchment is requested. */
 .editorial-reader--theme-light,
-.editorial-reader[data-reader-theme="light"] {
-  --reader-canvas: #ffffff;
-  --reader-surface: #ffffff;
-  --reader-header-bg: rgba(255, 255, 255, 0.95);
-  --reader-text: #1c1917;
-  --reader-heading: #1c1917;
-  --reader-muted: #78716c;
-  --reader-border: #e5e3dd;
-  --reader-accent: #1e293b;
-  --reader-hover-bg: rgba(0, 0, 0, 0.04);
-  --reader-active-bg: rgba(0, 0, 0, 0.07);
+.editorial-reader[data-reader-theme="light"],
+.editorial-reader--theme-dark,
+.editorial-reader[data-reader-theme="dark"] {
+  --reader-canvas: var(--editorial-canvas);
+  --reader-surface: var(--editorial-surface);
+  --reader-header-bg: var(--editorial-surface);
+  --reader-text: var(--editorial-text-body);
+  --reader-heading: var(--editorial-text-heading);
+  --reader-muted: var(--editorial-text-muted);
+  --reader-border: var(--editorial-border-subtle);
+  --reader-accent: var(--editorial-accent-primary);
+  --reader-hover-bg: var(--editorial-surface-hover);
+  --reader-active-bg: var(--editorial-surface-active);
 }
 
 /* Parchment Theme (Warm ivory/cream with slate-charcoal text) */
@@ -672,20 +674,6 @@
   --reader-active-bg: rgba(43, 39, 35, 0.09);
 }
 
-/* Dark Theme (Calm charcoal without glaring contrast) */
-.editorial-reader--theme-dark,
-.editorial-reader[data-reader-theme="dark"] {
-  --reader-canvas: #18181b;
-  --reader-surface: #27272a;
-  --reader-header-bg: rgba(24, 24, 27, 0.95);
-  --reader-text: #e4e4e7;
-  --reader-heading: #fafafa;
-  --reader-muted: #a1a1aa;
-  --reader-border: #3f3f46;
-  --reader-accent: #93c5fd;
-  --reader-hover-bg: rgba(255, 255, 255, 0.06);
-  --reader-active-bg: rgba(255, 255, 255, 0.1);
-}
 
 /* ==========================================================================
    9. Mobile-First 640px Layout & Touch Controls

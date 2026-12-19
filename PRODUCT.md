@@ -31,10 +31,10 @@ Contesora is a universe encyclopedia, canon catalog, and literary worldbuilding 
 - Marketing templates with arbitrary metric cards and loud primary buttons.
 
 ## Design Principles
-1. **The Codex Paradigm**: Structure information like a literary atlas or worldbuilding compendium. Use generous whitespace, hairline editorial dividers, and tactile warm paper tones.
-2. **Typography as Voice**: Use expressive editorial serifs (Lora / Newsreader) for titles and narrative entity names, paired with crisp, highly legible body typography.
+1. **The Codex Paradigm**: Structure information like a literary atlas or worldbuilding compendium. Use generous whitespace, hairline editorial dividers, and whole artwork at its original proportions.
+2. **Typography as Voice**: Start with Plus Jakarta Sans 650 for headings and Source Sans 3 for text. Let authors choose other faces for each universe or story.
 3. **Calm Focus, Progressive Depth**: Present clean overviews that invite reading without overwhelming the creator with 15 simultaneous inputs. Reveal complexity gracefully.
-4. **Adaptive Natural Light**: Anchor default surfaces in warm, paper-like linen and deep ink, with seamless adaptive dark obsidian styling for nighttime writing sessions.
+4. **Contextual color**: Start in light Orbit. Let authors set a universe palette, give a story its own, or draw colors from a favorite picture. Light and dark modes remain personal.
 
 ## Accessibility & Inclusion
 - Target WCAG 2.1 AA contrast compliance across all text and border treatments.

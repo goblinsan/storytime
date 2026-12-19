@@ -1,3 +1,5 @@
+import { appearanceNow } from '../looks/choices';
+import { contextStyle, useTheme } from '../looks/useTheme';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -44,18 +46,10 @@ export default function Reader() {
     () => (tree.data ? readingOrder(tree.data.works, workId) : null), [tree.data, workId],
   );
 
-  /**
-   * The reader keeps its own reading theme, because parchment is a preference
-   * about reading rather than about the hour. But until somebody has expressed
-   * one, the system has already said which way round the room is, and opening
-   * a white page at night because nothing was stored ignores an answer they
-   * gave once for everything.
-   */
+  const { theme: design } = useTheme(universeId);
   const [theme, setTheme] = useState<ReadingTheme>(() => {
     const stored = read('reader.theme', '');
-    if ((THEMES as string[]).includes(stored)) return stored as ReadingTheme;
-    return typeof window !== 'undefined'
-      && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return (THEMES as string[]).includes(stored) ? stored as ReadingTheme : appearanceNow();
   });
   const [size, setSize] = useState(() => Number(read('reader.size', '17')) || 17);
   // A picture book can be read as a book, its pages turned two at a time;
@@ -374,7 +368,8 @@ export default function Reader() {
   // shell, so a loading or error state without it falls back to raw UA styling.
   const frame = (children: React.ReactNode) => (
     <Surface name="reader">
-      <div className={`editorial-app editorial-reader editorial-reader--theme-${theme}`}>
+      <div className={`editorial-app editorial-reader editorial-reader--theme-${theme}`}
+        style={contextStyle(design, theme === 'dark' ? 'dark' : 'light', order?.story.adaptedFromId ?? order?.story.id)}>
         {children}
       </div>
     </Surface>

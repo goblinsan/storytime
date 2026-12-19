@@ -6,9 +6,7 @@
          browser downscale the full-size one to a 16px tab turned it into a
          smudge; these two are resampled and sharpened for the sizes a tab
          actually uses. The large one is there for everything else. -->
-    <link rel="icon" type="image/png" sizes="16x16" href="/brand/contesora-icon-16.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/brand/contesora-icon-32.png" />
-    <link rel="icon" type="image/png" sizes="273x273" href="/brand/contesora-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/src/editorial/looks/studio.svg" />
     <link rel="apple-touch-icon" href="/brand/contesora-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Contesora</title>
@@ -32,8 +30,7 @@
       (function () {
         try {
           var stored = localStorage.getItem('editorial.appearance');
-          var dark = stored === 'dark' || (stored !== 'light'
-            && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var dark = stored === 'dark';
           document.documentElement.dataset.editorialAppearance = dark ? 'dark' : 'light';
           // The text size, from Settings: same key as src/editorial/textSize.ts.
           var size = localStorage.getItem('editorial.textSize');

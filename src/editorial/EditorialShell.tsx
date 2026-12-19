@@ -12,7 +12,8 @@ import { DESK_BUILD, PUBLIC_BUILD, useAccount } from './account';
 import { editorialApi } from './api';
 import { takePairing } from './pairing';
 import { useAsync } from './useAsync';
-import { themeStyle } from './themes';
+import { appearanceNow } from './looks/choices';
+import { useTheme, contextStyle } from './looks/useTheme';
 import { UNIVERSE_ROUTE_PATTERN, accountPath, dashboardPath, isUniverseId, universePath, universesPath } from './paths';
 import type { UniverseSummary } from './types';
 import './styles/tokens.css';
@@ -57,17 +58,7 @@ export default function EditorialShell() {
   const [collapsed, setCollapsed] = useState(() => readStored(COLLAPSED_KEY, 'false') === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [drawerRoute, setDrawerRoute] = useState(location.pathname);
-  /**
-   * Three states, not two: chosen light, chosen dark, and nothing chosen -- in
-   * which case the reader's system already answered the question and defaulting
-   * to light overrides an answer they gave once for everything.
-   */
-  const [appearance, setAppearance] = useState<Appearance>(() => {
-    const stored = readStored(THEME_KEY, '');
-    if (stored === 'dark' || stored === 'light') return stored;
-    return typeof window !== 'undefined'
-      && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
+  const [appearance, setAppearance] = useState<Appearance>(appearanceNow);
 
   // Who is signed in, on the public site; null on the operator's own
   // instance, which has no accounts. Until the privacy notice is accepted the
@@ -77,6 +68,7 @@ export default function EditorialShell() {
   const awaitingConsent = signedIn !== null && !signedIn.consented;
   const signedOut = account.known && Boolean(account.signedOut);
   const holding = PUBLIC_BUILD && !account.known;
+  const { theme } = useTheme(awaitingConsent || holding || signedOut ? null : universeId);
 
   // The summary is fetched, but the identity is derived from the route so the
   // universe navigation renders on the first paint rather than appearing a
@@ -138,7 +130,7 @@ export default function EditorialShell() {
   return (
     <div
       className="editorial-app editorial-shell"
-      style={themeStyle(universe?.themeId ?? 'neutral-codex', null, appearance)}
+      style={contextStyle(theme, appearance)}
       data-appearance={appearance}
     >
       <Sidebar
@@ -216,7 +208,7 @@ export default function EditorialShell() {
                 : (
                   <>
                     {DESK_BUILD ? <AgentWaiting desk /> : signedIn?.signIn === 'site' && <AgentWaiting />}
-                    <Outlet />
+                    <Outlet context={{ appearance, setAppearance }} />
                   </>
                 )}
         </main>

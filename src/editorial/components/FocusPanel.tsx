@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { PreviewArt } from '../looks/art';
 import { Link } from 'react-router-dom';
 import { editorialApi, type ViewAnswer, type ViewCast, type ViewItem, type ViewMap, type ViewRef, type ViewTimeline } from '../api';
 import { namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
@@ -100,6 +101,7 @@ function marked(text: string, phrases: string[]): ReactNode {
 
 export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
+  const art = useContext(PreviewArt);
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
   const at = latest?.at ?? -1;
   // What the panel shows follows the author: new things open as their record; a new
@@ -122,8 +124,10 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
   if (picked) return <PickedPanel universeId={universeId} picked={picked} onUnpick={onUnpick} onOpenBeside={onOpenBeside} />;
 
   if (!item) {
+    const image = art.find(a => a.subject?.type === 'universe');
     return (
       <aside className="uv-focus" aria-label={universeTitle}>
+        {image && <img key={image.id} className="look-world" alt="" src={mediaUrl(image.url)} width={image.width ?? undefined} height={image.height ?? undefined} onError={e => { e.currentTarget.hidden = true; }} />}
         <header className="uv-focus__head">
           <div className="uv-focus__who"><span className="uv-kind">Universe</span><h1 className="uv-focus__title">{universeTitle}</h1></div>
         </header>
