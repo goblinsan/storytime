@@ -74,8 +74,8 @@ export default function StructureBeats({ universeId, storyId, structure, chapter
 
   const placed = structure.beats.filter((b) => b.chapter !== null).length;
   const total = structure.beats.length;
-  // What is left for the collaborator: every beat the author has not placed, or said has no chapter yet.
-  const open = structure.beats.filter((b) => b.by !== 'author').length;
+  // What is left for the collaborator: every beat the author has not placed on a chapter.
+  const open = structure.beats.filter((b) => !(b.by === 'author' && b.chapter !== null)).length;
   const idOf = new Map(chapters.map((c) => [c.number, c.id]));
 
   return (

@@ -200,6 +200,12 @@
 
 .uview .uv-list { list-style: none; margin: 0; padding: 0; }
 .uview .uv-row { display: flex; align-items: center; gap: var(--editorial-space-1); min-height: var(--editorial-control-height-dense); }
+/* The Stories heading is a way in too: every work, by form. It keeps a heading's look and takes a row's hover. */
+.uview .uv-heading--link { display: flex; align-items: center; text-decoration: none; border-radius: var(--editorial-radius-control); }
+.uview .uv-heading--link:hover,
+.uview .uv-heading--link[aria-current='page'] { color: var(--editorial-accent-on-selected); }
+.uview .uv-heading--link:hover { text-decoration: underline; }
+.uview .uv-heading__count { margin-left: auto; padding-right: var(--editorial-space-2); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .uview .uv-row--in { padding-left: var(--editorial-space-4); }
 .uview .uv-fold { flex: none; }
 /* A row with nothing to fold keeps exactly the room its neighbor's arrow takes, so siblings start level: the
@@ -318,10 +324,11 @@
 
 /* A story zoomed out: the stories, the layers, and its movement. */
 .uview .uv-story { display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3) var(--editorial-space-5) 0; }
-.uview .uv-story__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--editorial-space-2) var(--editorial-space-4); }
+.uview .uv-story__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-2) var(--editorial-space-4); }
 .uview .uv-story__layers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-3); }
 .uview .uv-story__label { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.uview .uv-story__drawn { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+/* What it was drawn from sits at the far end of the bar; the layers and the structure stay together at its start. */
+.uview .uv-story__drawn { margin-left: auto; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 /* The structure the story follows, chosen beside the layers: a decision about the story, where the layers are
    only how it is looked at. */
 .uview .uv-story__structure { display: inline-flex; align-items: center; gap: var(--editorial-space-2); }
@@ -411,6 +418,9 @@
 .uview .uv-mv__beatmark { fill: var(--editorial-surface); stroke: var(--editorial-border-strong); stroke-width: 1; }
 .uview .uv-mv__beat:hover .uv-mv__beatmark { stroke: var(--editorial-accent-primary); }
 .uview .uv-mv__beatname { fill: var(--editorial-text-heading); }
+/* The acts of the story's own plan: a name over a bracket that spans the chapters placed in the act. */
+.uview .uv-mv__actname { fill: var(--editorial-text-heading); font-weight: 600; }
+.uview .uv-mv__actspan { fill: none; stroke: var(--editorial-border-strong); stroke-width: 1.5; }
 .uview .uv-mv__beatchapter { fill: var(--editorial-text-muted); font-weight: 600; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 4px; stroke-linejoin: round; }
 
 /* The right: what is in view, as its record or arranged around the latest
@@ -676,6 +686,24 @@
 .uview .uv-beats__where { width: 100%; font-size: var(--editorial-font-size-sm); }
 .uview .uv-beats__what { margin: var(--editorial-space-1) 0 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
 .uview .uv-beats__failed { margin: var(--editorial-space-2) 0 0; padding: var(--editorial-space-1) var(--editorial-space-2); border: 1px solid var(--editorial-status-warning-border); border-radius: var(--editorial-radius-control); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-sm); }
+
+/* A story's plan on its record (components/StoryPlan.tsx): the arc it follows, with its acts; and what a telling is
+   made of against the story it retells (components/Telling.tsx). Words held to the reading measure. */
+.uview .uv-plan__note { margin: var(--editorial-space-2) 0 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-plan__prose { margin: 0 0 var(--editorial-space-2); max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
+.uview .uv-plan__where { margin: var(--editorial-space-1) 0 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-plan__act { margin-top: var(--editorial-space-4); padding-top: var(--editorial-space-3); border-top: 1px solid var(--editorial-border-hairline); }
+.uview .uv-plan__acthead { margin: var(--editorial-space-3) 0 var(--editorial-space-1); font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
+.uview .uv-plan__act > .uv-plan__acthead { margin-top: 0; }
+.uview .uv-plan__words { margin-top: var(--editorial-space-3); }
+/* Short notes and what a beat is: no single word left alone on a last line. */
+.uview .uv-plan__note, .uview .uv-plan__prose, .uview .uv-plan__where, .uview .uv-beats__what { text-wrap: pretty; }
+.uview .uv-plan__ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-1); margin-top: var(--editorial-space-4); }
+.uview .uv-plan__chapters { list-style: none; margin: var(--editorial-space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-2); }
+.uview .uv-plan__chaptername { color: var(--editorial-text-body); }
+.uview .uv-telling__parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); }
+.uview .uv-telling__part { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--editorial-space-1) var(--editorial-space-3); }
+.uview .uv-telling__what { color: var(--editorial-text-muted); }
 
 /* A page of words in the middle (components/BeliefPage.tsx, PoliticsPage.tsx): parts under small headings, each
    an entry with a name that opens beside and what is written of it, held to the reading measure. */

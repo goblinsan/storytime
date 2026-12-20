@@ -67,6 +67,16 @@ export const formName = (type?: string): string => {
   return NAMES.get(type) ?? type.replace(/_/g, ' ');
 };
 
+/**
+ * What a telling is called under its story: its form, when its title is only the story's with the form after
+ * it ("The Harrowed Veil: Graphic novel" reads "Graphic novel"); otherwise its own title, with its form beside.
+ */
+export function tellingName(story: string, telling: { title: string; type: string }): { name: string; form: string | null } {
+  const form = formName(telling.type);
+  const rest = telling.title.startsWith(`${story}:`) ? telling.title.slice(story.length + 1).trim() : telling.title;
+  return rest.toLowerCase() === form.toLowerCase() || !rest ? { name: form, form: null } : { name: rest, form };
+}
+
 /** "PG-13", or null when no audience was given. */
 export const audienceLabel = (key?: string | null): string | null => (key ? RATINGS.get(key) ?? null : null);
 

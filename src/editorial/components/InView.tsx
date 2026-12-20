@@ -7,6 +7,8 @@ import { toParagraphs } from '../readerText';
 import { AboutPlace, FoundAt, Holders } from './Found';
 import RemoveFaith from './RemoveFaith';
 import Shelf from './Shelf';
+import StoryPlan from './StoryPlan';
+import Telling from './Telling';
 
 /**
  * The record of whatever is in view in the universe's new view
@@ -21,6 +23,11 @@ import Shelf from './Shelf';
  * creatures found at a place, who rules a place and who contests it, who
  * holds a faith, and the category a technology is listed under. `onChanged`
  * is told when one changes, so what is shown is read again.
+ *
+ * A story's record runs from the top down, as a story is shaped: its seed and
+ * premise, what is decided and still open, its plan (the arc it follows, with
+ * its acts), then its chapters and tellings. A telling's leads with what it is
+ * a telling of, and what in it is its own.
  */
 
 
@@ -55,10 +62,12 @@ export default function InView({ item, universeId, onChanged }: Props) {
   } else if (item.kind === 'story') {
     body = (
       <>
+        {item.telling && <Telling universeId={universeId} telling={item.telling} />}
         {item.seed && <p className="uv-seed">{item.seed}</p>}
         {item.premise && section('Premise', <p className="uv-section__prose">{item.premise}</p>)}
         {item.decisions?.length ? section('Decided', <ul className="uv-bullets">{item.decisions.map((d) => <li key={d}>{d}</li>)}</ul>) : null}
         {item.openQuestions?.length ? section('Open questions', <ul className="uv-bullets">{item.openQuestions.map((q) => <li key={q.text}>{q.text}</li>)}</ul>) : null}
+        <StoryPlan universeId={universeId} story={item} onChanged={onChanged} />
         {item.chapters?.length ? section('Chapters', (
           <ol className="uv-chapters">{item.chapters.map((c) => (
             <li key={c.id}><Link className="uv-chip" to={to('chapter', c.id)}>{c.title}</Link>{c.proseLength ? null : <span className="uv-muted"> no prose yet</span>}</li>

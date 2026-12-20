@@ -43,10 +43,10 @@ export function readLayers(): Layers {
   try {
     const v = JSON.parse(window.localStorage.getItem(LAYERS) ?? 'null');
     if (v && typeof v === 'object') {
-      return { turns: v.turns !== false, story: Boolean(v.story), themes: Boolean(v.themes), arcs: Array.isArray(v.arcs) ? v.arcs : [], structure: v.structure !== false };
+      return { turns: v.turns !== false, story: Boolean(v.story), themes: Boolean(v.themes), arcs: Array.isArray(v.arcs) ? v.arcs : [], structure: v.structure !== false, acts: v.acts !== false };
     }
   } catch { /* the first time */ }
-  return { turns: true, story: false, themes: false, arcs: [], structure: true };
+  return { turns: true, story: false, themes: false, arcs: [], structure: true, acts: true };
 }
 export function keepLayers(next: Layers) {
   try { window.localStorage.setItem(LAYERS, JSON.stringify(next)); } catch { /* not kept */ }
@@ -56,7 +56,7 @@ export function keepLayers(next: Layers) {
 export function pickedFor(storyTitle: string, kept: StoryMovement, number: number): PickedChapter | null {
   const movement = kept.movement ?? NOTHING_DRAWN;
   const chapter = kept.chapters.find((c) => c.number === number);
-  if (!chapter || (!kept.movement && !kept.structure)) return null;
+  if (!chapter) return null;
   return {
     storyTitle,
     chapter,

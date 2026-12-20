@@ -17,6 +17,7 @@ import { extractJson } from './canonAgent.js';
 import { TIE_KINDS, TIED_KINDS } from './conversationAgent.js';
 import { nameMatch } from './nameMatch.js';
 import { SPECS } from './recordSpecs.js';
+import { PLAN_GUIDANCE, planLines } from './storyPlan.js';
 import { STRUCTURE_GUIDANCE, structureLines } from './storyStructures.js';
 import { readEdge } from './tieWords.js';
 
@@ -29,11 +30,21 @@ const WRITABLE = {
   creature: ['description', 'ecological_niche', 'in_universe_backstory', 'motivation', 'tactics', 'notes'],
   technology: ['description', 'principles', 'history', 'limitations', 'patents_or_taboos'],
   religion: ['beliefs', 'deities'],
+  // A story's plan (server/storyPlan.js): the arc it follows. Its acts are below, since they are no record kind.
+  arc: ['description', 'throughline', 'out_of_scope'],
 };
-export const CHANGEABLE = Object.fromEntries(Object.entries(WRITABLE).map(([kind, columns]) => [kind, {
-  table: SPECS[kind].table,
-  fields: new Map(SPECS[kind].fields.filter(([column]) => columns.includes(column))),
-}]));
+export const CHANGEABLE = {
+  ...Object.fromEntries(Object.entries(WRITABLE).map(([kind, columns]) => [kind, {
+    table: SPECS[kind].table,
+    fields: new Map(SPECS[kind].fields.filter(([column]) => columns.includes(column))),
+  }])),
+  // An act of a plan: its title too, since an act has no page of its own to be renamed on.
+  act: { table: 'arc_acts', fields: new Map([['title', 'Title'], ['span', 'Where it falls'], ['summary', 'What it does'], ['beats', 'Its beats']]) },
+};
+/** The fields kept as a list, which the conversation reads and writes as text with one item on each line. */
+export const LIST_FIELDS = { arc: new Set(['out_of_scope']), act: new Set(['beats']) };
+/** The kinds the conversation may change that have no page in the view: never a source to open, only somewhere a change lands. */
+const NO_PAGE = new Set(['arc', 'act']);
 const MOST_CHANGES = 20;
 /** The kinds of record an answer can be found to name: the universe's parts and its stories. */
 const NAMED_KINDS = new Set(['character', 'place', 'event', 'society', 'creature', 'technology', 'religion', 'story']);
@@ -106,6 +117,13 @@ function inViewLines(item, picturesShown) {
     if (item.politics.withOthers.length) lines.push('POWERS AND PEOPLE:', ...item.politics.withOthers.map((t) => `  - ${tie(t)}`));
     if (item.politics.places.length) lines.push('PLACES WITH A POLITICAL NOTE:', ...item.politics.places.map((p) => `  - ${p.name} [place:${p.id}]: ${clip(p.notes, 200)}`));
   }
+  // Every work in the middle of the view, in words: each by its form, how far it is written, and what retells what.
+  if (item.works) {
+    lines.push('EVERY WORK IN THIS UNIVERSE (a work is a story told in some form; a telling retells another work in a form of its own):',
+      ...(item.works.length ? item.works.map((w) => `  - "${w.title}" [story:${w.id}], ${w.form.toLowerCase()}${w.audience ? `, for ${w.audience}` : ''}: ${w.parts} ${w.parts === 1 ? w.partWord : w.partsWord}, ${w.written} written${
+        w.retells ? `; a telling of "${w.retells.title}"` : ''}${w.tellings.length ? `; retold as ${w.tellings.map((t) => t.form.toLowerCase()).join(', ')}` : ''}${w.brief ? `. ${clip(w.brief, 200)}` : ''}`)
+        : ['  - none yet']));
+  }
   // The cast in the middle of the view, in words: who the main characters are, who belongs to which house and when each lived.
   if (item.cast) {
     const lived = (p) => (p.from === null ? '' : ` (${p.from}${p.open ? ' onward' : p.to !== null ? ` to ${p.to}` : ''})`);
@@ -129,13 +147,29 @@ function inViewLines(item, picturesShown) {
     if (item.openQuestions?.length) lines.push('OPEN QUESTIONS:', ...item.openQuestions.map((q) => `  - ${q.text ?? q}`));
     // Numbered as they stand, 1 to the last: the numbers the structure's beats are placed by.
     if (item.chapters?.length) lines.push('CHAPTERS:', ...item.chapters.map((c, i) => `  ${i + 1}. ${c.title}${c.description ? `: ${clip(c.description, 240)}` : ''}${c.proseLength ? '' : ' [no prose yet]'}`));
+    lines.push(...planLines(item.plan, { chapterCount: item.chapters?.length ?? 0 }));
     lines.push(...structureLines(item.structure, { chapterCount: item.chapters?.length ?? 0 }));
+    // A telling: the story it retells, what was asked of it, and which of its parts are its own.
+    if (item.telling) {
+      const t = item.telling;
+      lines.push(`IT IS A TELLING OF "${t.of.name}" [story:${t.of.id}] AS ${t.form.toUpperCase()}${t.audience ? `, for ${t.audience}` : ''}.`
+        + ' It retells that story in its own form and may add what only this form has.');
+      if (said(t.asked)) lines.push(`What the author asked of this telling, which it is held to: ${clip(t.asked, 1500)}`);
+      const own = t.parts.filter((x) => !x.retells);
+      const retold = t.parts.filter((x) => x.retells);
+      if (retold.length) lines.push(`Its ${t.partsWord} that retell a chapter of the story: ${retold.map((x) => `${x.number} (chapter ${x.retells.number})`).join(', ')}.`);
+      if (own.length) lines.push(`Its ${t.partsWord} that are its own, retelling no one chapter: ${own.map((x) => `${x.number}. ${clip(x.title, 60)}`).join('; ')}.`);
+      if (t.leftOut.length) lines.push(`Chapters of the story it has no ${t.partWord} for: ${t.leftOut.map((x) => `${x.number}. ${clip(x.title, 60)}`).join('; ')}.`);
+    }
   }
   if (item.kind === 'chapter') {
     lines.push(`In the story "${item.story.name}" [story:${item.story.id}]${item.position ? `, chapter ${item.position.number} of ${item.position.of}` : ''}${item.act ? `, ${item.act}` : ''}.`);
     if (item.summary) lines.push(`What happens: ${clip(item.summary, 1200)}`);
     lines.push(item.prose ? `ITS PROSE:\n${clip(item.prose, 9000)}` : 'It has no prose yet.');
-    if (item.position) lines.push(...structureLines(item.structure, { chapterCount: item.position.of, chapter: item.position.number }));
+    if (item.position) {
+      lines.push(...planLines(item.plan, { actId: item.actId ?? null, chapterCount: item.position.of }));
+      lines.push(...structureLines(item.structure, { chapterCount: item.position.of, chapter: item.position.number }));
+    }
   }
   return lines;
 }
@@ -184,6 +218,7 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     'characters\' roles). When you find nothing, say that nothing you were shown says so, and point to any record',
     'whose name or role suggests it holds the answer, in "sources", rather than inventing a rival to it.',
     // Only when what is in view follows a structure, so a prompt about a place or a person stays as short as it was.
+    ...(item?.plan ? PLAN_GUIDANCE : []),
     ...(item?.structure ? STRUCTURE_GUIDANCE : []),
     '',
     'FIELDS YOU MAY CHANGE, by kind (field: what the author calls it):',
@@ -276,7 +311,7 @@ function openOf(value, known) {
   if (!value || typeof value !== 'object') return null;
   const kind = String(value.kind ?? '');
   const id = String(value.id ?? '');
-  return known.has(`${kind}:${id}`) ? { kind, id, name: known.get(`${kind}:${id}`) } : null;
+  return !NO_PAGE.has(kind) && known.has(`${kind}:${id}`) ? { kind, id, name: known.get(`${kind}:${id}`) } : null;
 }
 
 /** A [kind:id] the agent was shown, written into its prose: the author should read a name, never an id. */
@@ -295,7 +330,7 @@ export function readViewAnswer(text, known = new Map()) {
   const marked = [...`${parsed.written ?? ''} ${parsed.new ?? ''}`.matchAll(MARKER)].map((m) => ({ kind: m[1], id: m[2] }));
   const sources = [...(Array.isArray(parsed.sources) ? parsed.sources : []), ...marked]
     .map((s) => ({ kind: String(s?.kind ?? ''), id: String(s?.id ?? '') }))
-    .filter((s) => known.has(`${s.kind}:${s.id}`) && !seen.has(`${s.kind}:${s.id}`) && seen.add(`${s.kind}:${s.id}`))
+    .filter((s) => !NO_PAGE.has(s.kind) && known.has(`${s.kind}:${s.id}`) && !seen.has(`${s.kind}:${s.id}`) && seen.add(`${s.kind}:${s.id}`))
     .map((s) => ({ ...s, name: known.get(`${s.kind}:${s.id}`) }));
   // A record the answer names in what it wrote, though it did not list it, was drawn on too.
   const wrote = `${typeof parsed.written === 'string' ? parsed.written : ''} ${typeof parsed.new === 'string' ? parsed.new : ''}`;

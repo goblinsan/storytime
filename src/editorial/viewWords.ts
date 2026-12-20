@@ -2,7 +2,7 @@
 export const KIND_WORD: Record<string, string> = {
   character: 'Character', place: 'Place', event: 'Event', society: 'Society', creature: 'Creature',
   technology: 'Technology', picture: 'Picture', map: 'Map', story: 'Story', chapter: 'Chapter', timeline: 'The universe', cast: 'The universe',
-  religion: 'Religion', religions: 'Culture', politics: 'Culture',
+  religion: 'Religion', religions: 'Culture', politics: 'Culture', works: 'The universe',
 };
 
 /** What a story's drawing and its words call a thread: its name without a title, the first word ("Malakor"). */

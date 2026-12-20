@@ -69,11 +69,11 @@ describe('what is kept of a structure with a story', () => {
     expect(view.parts.map((p) => p.name)).toEqual(['Act I: Setup', 'Act II: Confrontation', 'Act III: Resolution']);
   });
 
-  it('counts a placement on a chapter that is gone as no placement, and the author saying "none yet" as theirs', () => {
-    const view = structureView(threeAct, { beats: { setup: { chapterId: 'gone', by: 'author' }, climax: { chapterId: null, by: 'author' } } }, chapters);
+  it('counts a placement on a chapter that is gone as no placement, which anyone may place again', () => {
+    const view = structureView(threeAct, { beats: { setup: { chapterId: 'gone', by: 'author' }, climax: { chapterId: 'c3', by: 'author' } } }, chapters);
     expect(view.beats.find((b) => b.key === 'setup')).toMatchObject({ chapter: null, by: null });
-    expect(view.beats.find((b) => b.key === 'climax')).toMatchObject({ chapter: null, by: 'author' });
-    // The collaborator may place the first again; never the second.
+    expect(view.beats.find((b) => b.key === 'climax')).toMatchObject({ chapter: 3, by: 'author' });
+    // The collaborator may place the first again; never the one the author has on a chapter.
     expect(beatsToPlace(view).map((b) => b.key)).not.toContain('climax');
     expect(beatsToPlace(view).map((b) => b.key)).toContain('setup');
   });
@@ -88,13 +88,13 @@ describe('what is kept of a structure with a story', () => {
 });
 
 describe('asking the collaborator which chapter carries each beat', () => {
-  const view = structureView(threeAct, { beats: { midpoint: { chapterId: 'c2', by: 'author' }, climax: { chapterId: null, by: 'author' } } }, chapters);
+  const view = structureView(threeAct, { beats: { midpoint: { chapterId: 'c2', by: 'author' } } }, chapters);
 
   it('sets out the beats with what each is and where it usually falls, names what the author placed, and asks for gaps to be left', () => {
     const prompt = buildPlacingPrompt({ universe: { title: 'Void Requiem' }, story: { title: 'The Harrowed Veil', premise: 'A hunter is drawn in.' }, view, chapterLines: ['1. The Carrion Tether', '2. Ambush'] });
     expect(prompt).toContain('THE STRUCTURE: Three-act.');
     expect(prompt).toContain('  inciting: Inciting incident. What disturbs that world and sets the story going. Usually about a tenth of the way in, in Act I: Setup.');
-    expect(prompt).toMatch(/THE AUTHOR HAS PLACED THESE THEMSELVES\.[^\n]*\n {2}midpoint: chapter 2\n {2}climax: no chapter carries it/);
+    expect(prompt).toMatch(/THE AUTHOR HAS PLACED THESE THEMSELVES\.[^\n]*\n {2}midpoint: chapter 2\n\n/);
     expect(prompt).toContain('Leave a beat out when no chapter carries it yet');
     expect(prompt).toContain('THE CHAPTERS, in order:\n1. The Carrion Tether\n2. Ambush');
   });

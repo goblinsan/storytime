@@ -11,6 +11,9 @@ import CastPage from '../components/CastPage';
 import PoliticsPage from '../components/PoliticsPage';
 import TimeLine from '../components/TimeLine';
 import ViewNew, { type Making } from '../components/ViewNew';
+import ViewNewWork from '../components/ViewNewWork';
+import type { WorkAsk } from '../components/ViewNewWork';
+import WorksPage from '../components/WorksPage';
 import type { Layers } from '../components/MovementChart';
 import StoryMovement from '../components/StoryMovement';
 import StoryShelf from '../components/StoryShelf';
@@ -130,6 +133,8 @@ export default function UniverseView() {
   // Belief and politics, when Religions or Politics as a whole is in view: the pages those parts of the list open on.
   const belief = kind === 'religions' ? item.data?.belief ?? null : null;
   const politics = kind === 'politics' ? item.data?.politics ?? null : null;
+  // Every work by form, when the Stories heading's own page is in view.
+  const works = kind === 'works' ? item.data?.works ?? null : null;
   // A name chosen on one of those pages opens beside; chosen again, it closes.
   const chooseBeside = (ref: ViewRef) => {
     if (besideHere?.kind === ref.kind && besideHere.id === ref.id) setBeside(null);
@@ -186,6 +191,8 @@ export default function UniverseView() {
   // Something new being started: a row at the foot of a part's list, or going into something that holds nothing yet.
   const [making, setMaking] = useState<Making | null>(null);
   const [notMade, setNotMade] = useState('');
+  // A story being started, or a telling of one: the dialog the old Works page starts a work with.
+  const [working, setWorking] = useState<WorkAsk | null>(null);
   // The browser's tab, and so its history, names what is in view: every page of the view used to be "Contesora",
   // and the history menu could not tell one from another.
   const tabName = kind && itemId ? item.data?.name : tree.data?.universe.title;
@@ -221,7 +228,7 @@ export default function UniverseView() {
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;
 
   // The stories, a story, a place's map or the timeline, zoomed out above the conversation.
-  const zoomed = !kind || kind === 'story' || Boolean(mapShown) || Boolean(timeline) || Boolean(cast) || Boolean(belief) || Boolean(politics);
+  const zoomed = !kind || kind === 'story' || Boolean(mapShown) || Boolean(timeline) || Boolean(cast) || Boolean(belief) || Boolean(politics) || Boolean(works);
   // The panel keeps one width beside a record and another beside the stories; neither handle can squeeze the middle
   // under what it needs, and each stops where the page itself caps the part (a third of the width, two fifths).
   const panelKey = zoomed ? 'panelZoom' : 'panel';
@@ -269,8 +276,12 @@ export default function UniverseView() {
   const mapOf = kind === 'map' ? placed?.subject?.name ?? tree.data.universe.title : placed?.name ?? '';
   // How many levels the path shows above what is in view: with none it is only the name; with two or more it
   // is long enough to need a row of its own at any width.
-  const above = (parentStory ? 1 : 0) + (placed?.universeMap ? 1 : 0) + trail.length + (kind === 'character' ? 1 : 0)
+  // A story of its own sits under Stories, the page of every work; a telling or a chapter under its story.
+  const ownStory = kind === 'story' && !parentStory;
+  const above = (parentStory ? 1 : 0) + (ownStory ? 1 : 0) + (placed?.universeMap ? 1 : 0) + trail.length + (kind === 'character' ? 1 : 0)
     + (happened ? 1 + (happened.path?.length ?? 0) : 0);
+  // The works a telling can be made of: every story, and every telling of one.
+  const sources = tree.data.stories.flatMap((x) => [{ id: x.id, title: x.title, type: x.type }, ...x.tellings]);
 
   const storyId = parentStory?.id ?? (kind === 'story' ? itemId : undefined);
   const choice = resolveChoice(theme, storyId);
@@ -331,6 +342,12 @@ export default function UniverseView() {
         {about && (
           // Where the author is, by level: the story a chapter or telling belongs to, then the thing in view.
           <nav className={`uv-path${above === 0 ? ' uv-path--alone' : ''}${above >= 2 ? ' uv-path--deep' : ''}`} aria-label="Where you are">
+            {ownStory && (
+              <>
+                <Link className="editorial-link" to={viewPath(universeId, 'works', 'all')}>Stories</Link>
+                <span className="uv-path__step" aria-hidden="true">›</span>
+              </>
+            )}
             {parentStory && (
               <>
                 <Link className="editorial-link" to={viewPath(universeId, 'story', parentStory.id)}>{parentStory.title}</Link>
@@ -397,7 +414,7 @@ export default function UniverseView() {
       </header>
       <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes[panelKey]), '--uv-panel-tall': px(sizes.panelTall) } as CSSProperties}>
         <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} around={around}
-          onNew={(m) => { setNotMade(''); setMaking(m); }} />
+          onNew={(m) => { setNotMade(''); setMaking(m); }} onNewWork={(ask) => { setNotMade(''); setWorking(ask); }} />
         <Splitter label="Resize the tree" between="columns" className="uv-splitter--tree" value={sizes.tree ?? 272} min={200} max={treeMost}
           measure={() => body.current?.querySelector('.uv-nav')?.getBoundingClientRect().width ?? 272}
           fromPointer={(e) => e.clientX - (body.current?.getBoundingClientRect().left ?? 0)}
@@ -413,7 +430,7 @@ export default function UniverseView() {
           fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
           onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
           onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />}
-        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline || cast || belief || politics ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline || cast || belief || politics || works ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
           {/* Something that was to be made and was not, said where the author is looking, until they put it away. */}
           {notMade && (
@@ -456,6 +473,10 @@ export default function UniverseView() {
           {politics && (
             <PoliticsPage politics={politics} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))} />
           )}
+          {works && (
+            <WorksPage works={works} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))}
+              onNew={(from) => { setNotMade(''); setWorking(from ? { way: 'adapt', from: { id: from.id, title: from.title, type: from.type } } : { way: 'scratch' }); }} />
+          )}
           {cast && (
             <CastPage universeId={universeId} of={tree.data.universe.title} cast={cast}
               chosen={besideHere?.kind === 'character' ? besideHere.id : null} onChoose={chooseOnCast}
@@ -489,6 +510,14 @@ export default function UniverseView() {
       </div>
       {/* Inside the page's own element, so the dialog wears the application's classes and this universe's theme:
           a dialog goes to the top layer, but it still takes its look from where it sits in the page. */}
+      {/* A story, or a telling of one: the old Works page's own dialog (components/ViewNewWork.tsx). */}
+      <ViewNewWork universeId={universeId} working={working} sources={sources} onDone={() => setWorking(null)} onFailed={setNotMade}
+        onMade={(id, brief) => {
+          tree.retry();
+          item.retry();
+          navigate(viewPath(universeId, 'story', id), brief
+            ? { state: { ask: `I have just started this story. Here is what I have in mind for it; help me shape it, starting with what it is about. ${brief}` } } : undefined);
+        }} />
       <ViewNew universeId={universeId} making={making} names={names} onDone={() => setMaking(null)} onFailed={setNotMade}
         onMade={(made, brief) => {
           tree.retry();

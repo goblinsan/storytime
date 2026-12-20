@@ -417,11 +417,13 @@ describe('the structure a story follows', () => {
     expect((await kept()).structure.key).toBe('three_act');
   });
 
-  it('lets the author place a beat on a chapter, or say none carries it yet, and refuses what is not there', async () => {
+  it('lets the author place a beat on a chapter, or take it off again, and refuses what is not there', async () => {
     const placed = await place('midpoint', ids.ch2);
     expect(placed.status).toBe(200);
     expect(beatOf(placed.body, 'midpoint')).toMatchObject({ chapter: 2, chapterTitle: 'The second night', by: 'author', how: '' });
-    expect(beatOf((await place('climax', null)).body, 'climax')).toMatchObject({ chapter: null, by: 'author' });
+    // Taken off its chapter, a beat is nobody's again: as if it had never been placed.
+    expect(beatOf((await place('climax', ids.ch1)).body, 'climax')).toMatchObject({ chapter: 1, by: 'author' });
+    expect(beatOf((await place('climax', null)).body, 'climax')).toMatchObject({ chapter: null, by: null });
     expect((await place('midpoint', 'no-such-chapter')).status).toBe(400);
     expect((await place('twist', ids.ch1)).status).toBe(404);
     expect(beatOf(await kept(), 'midpoint').chapter).toBe(2);
@@ -431,19 +433,17 @@ describe('the structure a story follows', () => {
     writeFileSync(reply, JSON.stringify({ beats: [
       { beat: 'setup', chapter: 1, how: 'Lyra counts the lamps' },
       { beat: 'midpoint', chapter: 1, how: 'not its to move' },
-      { beat: 'climax', chapter: 2, how: 'the author said none yet' },
       { beat: 'inciting', chapter: 7, how: 'no such chapter' },
     ] }));
     const placed = await ask();
     expect(placed.status).toBe(200);
     expect(beatOf(placed.body, 'setup')).toMatchObject({ chapter: 1, by: 'agent', how: 'Lyra counts the lamps' });
     expect(beatOf(placed.body, 'midpoint')).toMatchObject({ chapter: 2, by: 'author' });
-    expect(beatOf(placed.body, 'climax')).toMatchObject({ chapter: null, by: 'author' });
     expect(beatOf(placed.body, 'inciting')).toMatchObject({ chapter: null, by: null });
     expect(placed.body.structure.stale).toBe(false);
     const { prompt } = JSON.parse(readFileSync(heard, 'utf8'));
     expect(prompt).toContain('THE STRUCTURE: Three-act.');
-    expect(prompt).toMatch(/THE AUTHOR HAS PLACED THESE THEMSELVES\.[^\n]*\n {2}midpoint: chapter 2\n {2}climax: no chapter carries it/);
+    expect(prompt).toMatch(/THE AUTHOR HAS PLACED THESE THEMSELVES\.[^\n]*\n {2}midpoint: chapter 2\n\n/);
     expect(prompt).toMatch(/THE CHAPTERS, in order:\n1\. Two hundred and twelve\n {3}What happens: Lyra counts\./);
     expect(prompt).toContain('Seed: A child counts the lamps.');
   });
@@ -998,3 +998,189 @@ describe('making a faith, and the ties set on a record', () => {
   });
 });
 
+
+describe("a story's plan: the arc it follows, read on the story", () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const setPlan = (arcId, id = ids.story) => request(app).put(`/api/universe-view/${U}/plan/${id}`).send({ arcId });
+  const addAct = (id = ids.story) => request(app).post(`/api/universe-view/${U}/plan/${id}/acts`).send({});
+  const placeIn = (chapterId, actId) => request(app).put(`/api/universe-view/${U}/chapter/${chapterId}/act`).send({ actId });
+  const converse = async (inView, answer) => {
+    writeFileSync(reply, JSON.stringify({ written: 'It is recorded.', sources: [], new: '', options: [], ask: '', next: '', ...answer }));
+    const { body } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView, thread: [], message: 'Work on the plan with me.' });
+    return { body, prompt: JSON.parse(readFileSync(heard, 'utf8')).prompt };
+  };
+  const plan = {};
+
+  it('has none at first, and says which plans there are to follow', async () => {
+    const story = await item('story', ids.story);
+    expect(story.plan).toBeNull();
+    expect(story.plans).toEqual([]);
+    // Nothing is said of a plan to the conversation until the story has one.
+    expect((await converse({ kind: 'story', id: ids.story })).prompt).not.toMatch(/THE STORY'S PLAN/);
+  });
+
+  it('starts a plan of its own, named for the story, and adds acts to it', async () => {
+    const started = await setPlan('new');
+    expect(started.status).toBe(200);
+    plan.id = started.body.arcId;
+    expect((await item('story', ids.story)).plan).toMatchObject({ id: plan.id, title: 'The Lamp-Counter', brief: '', throughline: '', keptOut: [], acts: [], loose: [1, 2], sharedWith: [] });
+    plan.one = (await addAct()).body;
+    plan.two = (await addAct()).body;
+    expect(plan.one.number).toBe(1);
+    expect(plan.two.number).toBe(2);
+    const story = await item('story', ids.story);
+    expect(story.plan.acts.map((a) => [a.number, a.title, a.beats, a.chapters])).toEqual([[1, '', [], []], [2, '', [], []]]);
+    expect(story.plans).toEqual([{ id: plan.id, title: 'The Lamp-Counter' }]);
+  });
+
+  it('places a chapter in an act, shown on the story and on the chapter, without marking the drawing out of date', async () => {
+    const stale = (await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`)).body.stale;
+    expect((await placeIn(ids.ch1, plan.one.id)).status).toBe(200);
+    const story = await item('story', ids.story);
+    expect(story.plan.acts[0].chapters).toEqual([1]);
+    expect(story.plan.loose).toEqual([2]);
+    expect(await item('chapter', ids.ch1)).toMatchObject({ actId: plan.one.id, act: 'Act 1', plan: { id: plan.id } });
+    expect(await item('chapter', ids.ch2)).toMatchObject({ actId: null, act: null });
+    expect((await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`)).body.stale).toBe(stale);
+  });
+
+  it('refuses an act of another plan, a plan of another universe, and an act where there is no plan', async () => {
+    expect((await placeIn(ids.ch2, 'no-such-act')).status).toBe(400);
+    expect((await placeIn('no-such-chapter', plan.one.id)).status).toBe(404);
+    expect((await setPlan('no-such-plan')).status).toBe(400);
+    expect((await setPlan('new', 'no-such-story')).status).toBe(404);
+    expect((await addAct(ids.telling)).status).toBe(409);
+    expect((await item('story', ids.story)).plan.id).toBe(plan.id);
+  });
+
+  it('lets the conversation write the plan: its words, what is kept out, and an act with its beats, as changes to keep', async () => {
+    const { body, prompt } = await converse({ kind: 'story', id: ids.story }, { changes: [
+      { kind: 'arc', id: plan.id, field: 'throughline', value: 'Counting is how she keeps what she cannot hold.' },
+      { kind: 'arc', id: plan.id, field: 'out_of_scope', value: '- The lamps are never explained.\n- No adult counts with her.' },
+      { kind: 'act', id: plan.one.id, field: 'title', value: 'The count begins' },
+      { kind: 'act', id: plan.one.id, field: 'beats', value: 'She counts two hundred and twelve.\n\nOne lamp is missing.' },
+      { kind: 'act', id: 'no-such-act', field: 'summary', value: 'Not an act of this universe.' },
+      { kind: 'arc', id: plan.id, field: 'title', value: 'Not a field it may change' },
+    ] });
+    // It is told what it may change of a plan, and that a list takes one item on each line.
+    expect(prompt).toMatch(/ {2}arc: description \(In brief\), throughline \(Throughline\), out_of_scope \(Kept out of it\)/);
+    expect(prompt).toMatch(/ {2}act: title \(Title\), span \(Where it falls\), summary \(What it does\), beats \(Its beats\)/);
+    expect(prompt).toContain('takes one item on each line');
+    expect(body.changes).toEqual([
+      expect.objectContaining({ kind: 'arc', id: plan.id, field: 'throughline', label: 'Throughline', name: 'The Lamp-Counter', before: '' }),
+      expect.objectContaining({ kind: 'arc', field: 'out_of_scope', label: 'Kept out of it', before: '' }),
+      expect.objectContaining({ kind: 'act', id: plan.one.id, field: 'title', label: 'Title', name: 'Act 1 (The Lamp-Counter)', before: '' }),
+      expect.objectContaining({ kind: 'act', field: 'beats', label: 'Its beats', before: '' }),
+    ]);
+    // A plan and its acts have no page: they are never offered as something to open.
+    expect(body.sources).toEqual([]);
+
+    const kept = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: body.changes, about: { kind: 'story', id: ids.story } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.kept.count).toBe(4);
+    plan.kept = kept.body.kept.id;
+    expect((await item('story', ids.story)).plan).toMatchObject({
+      throughline: 'Counting is how she keeps what she cannot hold.',
+      // A list is kept as its items, whatever marks the lines were written with.
+      keptOut: ['The lamps are never explained.', 'No adult counts with her.'],
+      acts: [{ title: 'The count begins', beats: ['She counts two hundred and twelve.', 'One lamp is missing.'], chapters: [1] }, { title: '' }],
+    });
+    expect(JSON.parse((await db.get('SELECT out_of_scope FROM story_arcs WHERE id = ?', plan.id)).out_of_scope)).toEqual(['The lamps are never explained.', 'No adult counts with her.']);
+  });
+
+  it('tells the conversation the plan of the story in view, and the act the chapter in view serves', async () => {
+    const story = (await converse({ kind: 'story', id: ids.story })).prompt;
+    expect(story).toContain(`THE STORY'S PLAN, "The Lamp-Counter" [arc:${plan.id}]: the author's own plan for it, which the writing is held to.`);
+    expect(story).toContain('Throughline (what it is about underneath what happens): Counting is how she keeps what she cannot hold.');
+    expect(story).toMatch(/KEPT OUT OF IT\. Hold to these:[^\n]*\n {2}- The lamps are never explained\.\n {2}- No adult counts with her\./);
+    expect(story).toContain(`  Act 1, The count begins [act:${plan.one.id}]; chapters placed in it: 1.`);
+    expect(story).toMatch(/ {4}Its beats:\n {6}- She counts two hundred and twelve\.\n {6}- One lamp is missing\./);
+    expect(story).toContain(`  Act 2 [act:${plan.two.id}]; no chapter placed in it yet.`);
+    expect(story).toContain('Chapters placed in no act: 2.');
+    expect(story).toContain('The story in view has a plan of the author\'s own');
+    const chapter = (await converse({ kind: 'chapter', id: ids.ch1 })).prompt;
+    expect(chapter).toContain('THE CHAPTER IN VIEW IS IN ACT 1, THE COUNT BEGINS: what it does and its beats, above, are what this chapter serves.');
+    expect((await converse({ kind: 'chapter', id: ids.ch2 })).prompt).not.toMatch(/THE CHAPTER IN VIEW IS IN ACT/);
+    // What is asked about a place is as short as it was.
+    expect((await converse({ kind: 'place', id: ids.cluster })).prompt).not.toMatch(/THE STORY'S PLAN|plan of the author's own/);
+  });
+
+  it('undoes a keep of the plan, a list going back to the items it had', async () => {
+    const again = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [
+      { kind: 'arc', id: plan.id, field: 'out_of_scope', value: 'The lamps are never explained.', before: 'The lamps are never explained.\nNo adult counts with her.' },
+    ] });
+    expect(again.status).toBe(200);
+    expect((await item('story', ids.story)).plan.keptOut).toEqual(['The lamps are never explained.']);
+    expect((await request(app).post(`/api/universe-view/${U}/keep/${again.body.kept.id}/undo`).send({})).body).toEqual({ undone: 1, leftAsIs: [] });
+    expect((await item('story', ids.story)).plan.keptOut).toEqual(['The lamps are never explained.', 'No adult counts with her.']);
+    // A change shown against words that have since changed is refused, as for any record.
+    const stale = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: [{ kind: 'act', id: plan.one.id, field: 'beats', value: 'One beat.', before: 'Something else' }] });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/Act 1, The count begins \(The Lamp-Counter\): its beats changed since you saw it/);
+  });
+
+  it('gives a telling made of the story the same plan, and says on each who shares it', async () => {
+    const made = await request(app).post('/api/derivatives').send({ projectId: U, type: 'campaign', title: 'The Lamp-Counter: Campaign', adaptedFromId: ids.story, audience: 'pg', metadata: { adaptation: 'Let the players keep the count.' } });
+    expect(made.status).toBe(201);
+    plan.campaign = made.body.id;
+    expect((await item('story', plan.campaign)).plan).toMatchObject({ id: plan.id, sharedWith: [{ id: ids.story, title: 'The Lamp-Counter' }] });
+    expect((await item('story', ids.story)).plan.sharedWith).toEqual([expect.objectContaining({ id: plan.campaign, type: 'campaign' })]);
+    expect((await converse({ kind: 'story', id: ids.story })).prompt).toContain('It is shared with "The Lamp-Counter: Campaign": a change to it changes it for them too.');
+  });
+
+  it('follows no plan when told to, its chapters keeping their acts for when it follows it again', async () => {
+    expect((await setPlan(null)).status).toBe(200);
+    const none = await item('story', ids.story);
+    expect(none.plan).toBeNull();
+    expect(none.plans).toEqual([{ id: plan.id, title: 'The Lamp-Counter' }]);
+    expect(await item('chapter', ids.ch1)).toMatchObject({ actId: null, plan: null });
+    expect((await setPlan(plan.id)).status).toBe(200);
+    expect((await item('story', ids.story)).plan.acts[0].chapters).toEqual([1]);
+  });
+
+  it('shows a telling what it is made of against the story: the parts that retell a chapter, its own, and what it leaves out', async () => {
+    const campaign = await item('story', plan.campaign);
+    expect(campaign).toMatchObject({ form: 'Tabletop campaign', partsWord: 'sessions' });
+    expect(campaign.telling).toMatchObject({
+      of: { id: ids.story, name: 'The Lamp-Counter' }, form: 'Tabletop campaign', audience: 'PG', asked: 'Let the players keep the count.', partWord: 'session', partsWord: 'sessions', leftOut: [],
+    });
+    // Made with a part for each chapter, each retelling that chapter and placed in the same act.
+    expect(campaign.telling.parts).toEqual([
+      expect.objectContaining({ number: 1, title: 'Two hundred and twelve', written: false, retells: { id: ids.ch1, number: 1, title: 'Two hundred and twelve' } }),
+      expect.objectContaining({ number: 2, title: 'The second night', retells: expect.objectContaining({ id: ids.ch2 }) }),
+    ]);
+    expect(campaign.plan.acts[0].chapters).toEqual([1]);
+    // A part added to the telling is its own; a chapter added to the story is one the telling leaves out.
+    await request(app).post(`/api/derivatives/surface/${plan.campaign}/parts`).send({ title: 'The players choose' });
+    const third = (await request(app).post(`/api/derivatives/surface/${ids.story}/parts`).send({ title: 'The third night' })).body.id;
+    const after = (await item('story', plan.campaign)).telling;
+    expect(after.parts[2]).toMatchObject({ number: 3, title: 'The players choose', retells: null });
+    expect(after.leftOut).toEqual([{ id: third, number: 3, title: 'The third night' }]);
+    // The story itself is no telling; the telling made before the story had chapters has no parts at all.
+    expect((await item('story', ids.story)).telling).toBeNull();
+    expect((await item('story', ids.telling)).telling).toMatchObject({ form: 'Graphic novel', audience: '', asked: '', parts: [] });
+    const { prompt } = await converse({ kind: 'story', id: plan.campaign });
+    expect(prompt).toContain(`IT IS A TELLING OF "The Lamp-Counter" [story:${ids.story}] AS TABLETOP CAMPAIGN, for PG.`);
+    expect(prompt).toContain('What the author asked of this telling, which it is held to: Let the players keep the count.');
+    expect(prompt).toContain('Its sessions that retell a chapter of the story: 1 (chapter 1), 2 (chapter 2).');
+    expect(prompt).toContain('Its sessions that are its own, retelling no one chapter: 3. The players choose.');
+    expect(prompt).toContain('Chapters of the story it has no session for: 3. The third night.');
+    await request(app).delete(`/api/derivatives/${third}`);
+  });
+
+  it('lists every work for the page Stories opens on: its form, how far it is written, what it retells and what retells it', async () => {
+    const page = await item('works', 'all');
+    expect(page).toMatchObject({ kind: 'works', id: 'all', name: 'Stories', detail: '1 work of its own, 2 tellings' });
+    const story = page.works.find((x) => x.id === ids.story);
+    expect(story).toMatchObject({ title: 'The Lamp-Counter', type: 'story', form: 'Story', parts: 2, written: 2, partWord: 'chapter', partsWord: 'chapters', retells: null, brief: 'Lyra counts lamps.' });
+    expect(story.tellings.map((t) => [t.id, t.form])).toEqual([[ids.telling, 'Graphic novel'], [plan.campaign, 'Tabletop campaign']]);
+    expect(page.works.find((x) => x.id === plan.campaign)).toMatchObject({ form: 'Tabletop campaign', audience: 'PG', parts: 3, written: 0, partsWord: 'sessions', retells: { id: ids.story, title: 'The Lamp-Counter' }, tellings: [] });
+    const { prompt } = await converse({ kind: 'works', id: 'all' });
+    expect(prompt).toContain('EVERY WORK IN THIS UNIVERSE');
+    expect(prompt).toContain(`  - "The Lamp-Counter" [story:${ids.story}], story: 2 chapters, 2 written; retold as graphic novel, tabletop campaign. Lyra counts lamps.`);
+    expect(prompt).toContain(`  - "The Lamp-Counter: Campaign" [story:${plan.campaign}], tabletop campaign, for PG: 3 sessions, 0 written; a telling of "The Lamp-Counter"`);
+    // Put back: the campaign goes, and the story follows no plan, as the tests after this expect.
+    await request(app).delete(`/api/derivatives/${plan.campaign}`);
+    await setPlan(null);
+  });
+});

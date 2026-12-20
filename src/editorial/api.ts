@@ -2183,6 +2183,8 @@ export const editorialApi = {
     projectId: string,
     spec: string | {
       title: string; type?: string; audience?: string; adaptedFromId?: string | null; adaptation?: string;
+      /** What it is, in the author's own words, kept as its description from the start. */
+      description?: string;
     },
     signal?: AbortSignal,
   ): Promise<{ id: string; partsMade?: number }> {
@@ -2193,6 +2195,7 @@ export const editorialApi = {
         projectId,
         type: s.type ?? 'story',
         title: s.title,
+        ...(s.description?.trim() ? { description: s.description.trim() } : {}),
         audience: s.audience ?? '',
         adaptedFromId: s.adaptedFromId ?? null,
         metadata: s.adaptation?.trim() ? { adaptation: s.adaptation.trim() } : {},
@@ -2685,6 +2688,21 @@ export const editorialApi = {
     return readStages<StoryMovement>(response, onStage);
   },
 
+  /** Sets the plan a story follows: one of the universe's by id, 'new' for one of its own, or null for none. */
+  async setPlan(universeId: string, storyId: string, arcId: string | null): Promise<{ arcId: string | null }> {
+    return request<{ arcId: string | null }>('PUT', `/universe-view/${encodeURIComponent(universeId)}/plan/${encodeURIComponent(storyId)}`, { body: { arcId } });
+  },
+
+  /** Adds an act to the plan a story follows, after its last. */
+  async addPlanAct(universeId: string, storyId: string, title = ''): Promise<{ id: string; number: number }> {
+    return request<{ id: string; number: number }>('POST', `/universe-view/${encodeURIComponent(universeId)}/plan/${encodeURIComponent(storyId)}/acts`, { body: { title } });
+  },
+
+  /** Places a chapter in an act of its story's plan, or in none. */
+  async setChapterAct(universeId: string, chapterId: string, actId: string | null): Promise<{ actId: string | null }> {
+    return request<{ actId: string | null }>('PUT', `/universe-view/${encodeURIComponent(universeId)}/chapter/${encodeURIComponent(chapterId)}/act`, { body: { actId } });
+  },
+
   /**
    * The universe's pictures for Inspiration, each with whether it has depth, and whether depth can be given here:
    * by the author's ChatGPT, through Codex, whatever agent answers ('chatgpt'), not yet (`depthNote` says why), or
@@ -2913,6 +2931,18 @@ export interface ViewItem {
   position?: { number: number; of: number } | null;
   /** The structure a story follows (or the story a chapter in view belongs to), with where its beats land. */
   structure?: StoryStructure | null;
+  /** A story's own plan (or the plan of the story a chapter in view belongs to); null when it follows none. */
+  plan?: StoryPlan | null;
+  /** The plans there are in the universe for a story to follow. */
+  plans?: Array<{ id: string; title: string }>;
+  /** The act of the plan a chapter in view is placed in. */
+  actId?: string | null;
+  /** Every work in the universe, when the Stories page is in view. */
+  works?: ViewWork[];
+  /** A story's form by name ("Graphic novel"), its word for its parts ("chapters"), and what it is as a telling. */
+  form?: string;
+  partsWord?: string;
+  telling?: StoryTelling | null;
   act?: string | null;
   previous?: { id: string; title: string } | null;
   next?: { id: string; title: string } | null;
@@ -3041,6 +3071,50 @@ export interface StoryBeat {
   how: string;
   /** Who placed it: the author (a chapter, or none), the collaborator, or nobody yet. */
   by: 'author' | 'agent' | null;
+}
+/**
+ * A story's plan (server/storyPlan.js): the arc it follows, read as part of the story. What it is underneath,
+ * what is kept out of it, and its acts, each with its beats and the chapters of this story placed in it.
+ */
+export interface StoryPlan {
+  id: string;
+  title: string;
+  brief: string;
+  throughline: string;
+  keptOut: string[];
+  acts: Array<{ id: string; number: number; title: string; span: string; summary: string; beats: string[]; chapters: number[] }>;
+  /** Chapters placed in no act of it, by the number each has now. */
+  loose: number[];
+  /** The other works told from the same plan: a change to it is a change for them too. */
+  sharedWith: Array<{ id: string; title: string; type: string }>;
+}
+/** A work, on the page the Stories heading opens on: its form, how far it is written, what it retells and what retells it. */
+export interface ViewWork {
+  id: string;
+  title: string;
+  type: string;
+  form: string;
+  audience: string;
+  parts: number;
+  written: number;
+  partWord: string;
+  partsWord: string;
+  brief: string;
+  retells: { id: string; title: string } | null;
+  tellings: Array<{ id: string; title: string; type: string; form: string }>;
+}
+/** What a telling is made of, against the story it retells. */
+export interface StoryTelling {
+  of: { id: string; name: string };
+  form: string;
+  audience: string;
+  /** What the author asked of the telling when it was made, which every part of it is held to. */
+  asked: string;
+  partWord: string;
+  partsWord: string;
+  parts: Array<{ id: string; number: number; title: string; written: boolean; retells: { id: string; number: number; title: string } | null }>;
+  /** The story's chapters this telling has no part for. */
+  leftOut: Array<{ id: string; number: number; title: string }>;
 }
 export interface StoryMovement {
   movement: Movement | null;

@@ -149,3 +149,46 @@ describe("the universe's new view can start every kind of record", () => {
   });
 });
 
+
+describe("the universe's new view can start a story, and a telling of one", () => {
+  // "Works are the derivative consumable media of the universe... several of them could retell the same story":
+  // a story and a telling are started from the list and from the Stories page, with the old Works page's own
+  // dialog (its form, who it is for), not a second one.
+  const list = readFileSync(path.join(editorial, 'components', 'UniverseTree.tsx'), 'utf8');
+  const page = readFileSync(path.join(pagesDir, 'UniverseView.tsx'), 'utf8');
+  const works = readFileSync(path.join(editorial, 'components', 'WorksPage.tsx'), 'utf8');
+  const dialog = readFileSync(path.join(editorial, 'components', 'NewWork.tsx'), 'utf8');
+  const view = readFileSync(path.join(editorial, 'components', 'ViewNewWork.tsx'), 'utf8');
+
+  it('starts both with the one dialog works are started with, opened straight at the way in asked for', () => {
+    expect(view).toMatch(/from '\.\/NewWork'/);
+    expect(view).toMatch(/<NewWork\b[^>]*\bshown=/);
+    expect(view).toMatch(/editorialApi\.createWork\(/);
+    expect(view).not.toMatch(/<dialog|<form/);
+    expect(works).not.toMatch(/<dialog|<form/);
+    expect(page).toMatch(/<ViewNewWork\b/);
+    // Opened from outside it has no button of its own, and says what it is at its head.
+    expect(dialog).toMatch(/\{!driven && \(\s*<button/);
+    expect(dialog).toMatch(/driven && words\?\.name/);
+  });
+
+  it('offers a new story at the foot of the stories, and a new telling under each story', () => {
+    expect(list).toMatch(/onNewWork\(\{ way: 'scratch' \}\)/);
+    expect(list).toMatch(/onNewWork\(\{ way: 'adapt', from: \{ id: s\.id/);
+    expect(list).toMatch(/New story/);
+    expect(list).toMatch(/New telling/);
+    // A story with no chapters can still be opened in the list, or a telling of it could not be started there.
+    expect(list).toMatch(/s\.chapters\.length \|\| s\.tellings\.length \|\| onNewWork/);
+  });
+
+  it('offers both on the page of every work too, and never a telling of a telling', () => {
+    expect(works).toMatch(/New story/);
+    expect(works).toMatch(/onNew && !w\.retells/);
+    expect(page).toMatch(/<WorksPage\b/);
+  });
+
+  it('keeps what is typed of a new story as its premise, and hands it to the collaborator', () => {
+    expect(view).toMatch(/description: spec\.adaptedFromId \? undefined : spec\.brief/);
+    expect(page).toMatch(/I have just started this story/);
+  });
+});

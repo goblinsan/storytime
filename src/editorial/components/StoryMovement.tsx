@@ -88,6 +88,8 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
   const movement = kept?.movement ?? null;
   const structure = kept?.structure ?? null;
   const written = Boolean(kept?.chapters.length);
+  // The acts of the story's own plan that hold a chapter: a layer of the drawing, like the structure's beats.
+  const acts = (story.plan?.acts ?? []).filter((a) => a.chapters.length > 0);
   const toggleArc = (thread: string) => onLayers({ ...layers, arcs: layers.arcs.includes(thread) ? layers.arcs.filter((a) => a !== thread) : [...layers.arcs, thread] });
   // Choosing the structure it follows: kept with the story at once, and the drawing and the panel read it back.
   const [choosing, setChoosing] = useState(false);
@@ -109,7 +111,7 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
       <StoryShelf universeId={universeId} stories={stories} current={story.id} size="compact" />
       {kept && (
         <div className="uv-story__bar">
-          {(movement || (structure && written)) && (
+          {(movement || ((structure || acts.length > 0) && written)) && (
             <div className="uv-story__layers" role="group" aria-label="Layers">
               <span className="uv-story__label">Layers</span>
               {movement && (
@@ -124,7 +126,10 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
                   <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.themes} onClick={() => onLayers({ ...layers, themes: !layers.themes })}>Themes</button>
                 </>
               )}
-              {/* The structure's beats, as a layer like the others: there once a structure is chosen. */}
+              {/* The acts of its plan, and the structure's beats, as layers like the others: there once it has them. */}
+              {acts.length > 0 && written && (
+                <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.acts} onClick={() => onLayers({ ...layers, acts: !layers.acts })}>Acts</button>
+              )}
               {structure && written && (
                 <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.structure} onClick={() => onLayers({ ...layers, structure: !layers.structure })}>Beats</button>
               )}
@@ -170,18 +175,18 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
             {structure ? ` It follows ${structure.name}: its beats are set out in the panel, and the collaborator works from them.` : ''}
             {' '}Shape it in the conversation below; its seed and decisions are in the panel.
           </p>
-        ) : movement || structure ? (
+        ) : movement || structure || acts.length > 0 ? (
           <>
             {/* With a structure and nothing drawn yet, the chapters are drawn with its beats over them: the
                 structure needs no thread, and no agent. */}
-            <MovementChart movement={movement ?? NOTHING_DRAWN} chapters={kept.chapters} layers={layers} structure={structure}
+            <MovementChart movement={movement ?? NOTHING_DRAWN} chapters={kept.chapters} layers={layers} structure={structure} acts={acts}
               picked={picked?.chapter.number ?? null} onPick={onPickChapter} onOpenChapter={onOpenChapter} onOpenThread={onOpenThread} />
             <p className="uv-story__hint">
               {picked
                 ? `Chapter ${picked.chapter.number} is open beside. Choose it again, or press Escape, to close it.`
                 : movement
                   ? `Choose a chapter, a turning point${structure ? ', a beat' : ''} or a name to open it beside. Double-click a chapter to go into it.`
-                  : 'Choose a chapter or a beat to open it beside. Double-click a chapter to go into it.'}
+                  : `Choose a chapter${structure ? ' or a beat' : ''} to open it beside. Double-click a chapter to go into it.`}
               {!movement && !drawing && !error && (
                 <> Its threads have not been drawn yet. <button type="button" className="editorial-link" onClick={() => void draw()}>Draw them</button></>
               )}

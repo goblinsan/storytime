@@ -37,7 +37,7 @@ const movement: Movement = {
   turns: [{ chapter: 2, thread: 'Malakor', label: 'The detour opens', note: 'he turns back' }], tension: [0.2, 0.5, 0.9],
   arcs: [], themes: [], unshaped: [], flags: [],
 };
-const layers: Layers = { turns: true, story: false, themes: false, arcs: [], structure: true };
+const layers: Layers = { turns: true, story: false, themes: false, arcs: [], structure: true, acts: true };
 
 describe("the structure's beats on the drawing", () => {
   const chart = (m: Movement, l: Layers, s: StoryStructure | null = structure) => renderToStaticMarkup(
@@ -118,8 +118,8 @@ describe("the structure in the panel", () => {
     const html = panel(structure);
     expect(html).toContain('>Place the rest from the chapters</button>');
     expect(text(html)).toContain('Any you place yourself stay where you put them.');
-    // Nothing left for it once the author has placed every beat, a chapter or none.
-    const mine = { ...structure, beats: structure.beats.map((b) => ({ ...b, by: 'author' as const })) };
+    // Nothing left for it once the author has placed every beat on a chapter.
+    const mine = { ...structure, beats: structure.beats.map((b) => ({ ...b, chapter: b.chapter ?? 2, by: 'author' as const })) };
     expect(panel(mine)).not.toContain('from the chapters</button>');
   });
 
@@ -156,6 +156,8 @@ describe('a chapter chosen on the drawing', () => {
 
   it('can be chosen on a story with a structure and nothing drawn', () => {
     expect(pickedFor('The Harrowed Veil', { ...kept, movement: null }, 3)).toMatchObject({ turns: [], threads: [], beats: [{ name: 'Midpoint' }] });
-    expect(pickedFor('The Harrowed Veil', { ...kept, movement: null, structure: null }, 3)).toBeNull();
+    // And with neither: a story whose chart shows only its chapters under its plan's acts.
+    expect(pickedFor('The Harrowed Veil', { ...kept, movement: null, structure: null }, 3)).toMatchObject({ beats: [], structure: null });
+    expect(pickedFor('The Harrowed Veil', kept, 9)).toBeNull();
   });
 });

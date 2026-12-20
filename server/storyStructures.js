@@ -25,8 +25,8 @@
  * The choice (`key`) is the story's, and a telling of it follows the same one;
  * where the beats land is each work's own, since a telling has its own parts.
  * Placements are kept per structure, so trying another and coming back loses
- * nothing. A beat placed by the author (`by: 'author'`, a chapter or none) is
- * never moved by the collaborator.
+ * nothing. A beat the author placed on a chapter (`by: 'author'`) is never
+ * moved by the collaborator; a beat on no chapter is anyone's to place.
  *
  * Adding a structure is adding an entry here: nothing else names them.
  */
@@ -156,7 +156,8 @@ export function structureView(structure, placing, chapters, { of = null, fingerp
     return {
       key: b.key, part: b.part, name: b.name, what: b.what, usually: b.usually,
       chapter: on ? on.number : null, chapterTitle: on ? said(on.title) : '',
-      how: on ? said(p.how) : '', by: !p || gone ? null : (p.by === 'agent' ? 'agent' : 'author'),
+      // Placed by someone only while it is on a chapter: off one, or on one that is gone, it is nobody's.
+      how: on ? said(p.how) : '', by: on ? (p.by === 'agent' ? 'agent' : 'author') : null,
     };
   });
   return {
@@ -169,8 +170,8 @@ export function structureView(structure, placing, chapters, { of = null, fingerp
   };
 }
 
-/** The beats still for the collaborator to place: every one the author has not placed, or said no chapter carries. */
-export const beatsToPlace = (view) => view.beats.filter((b) => b.by !== 'author');
+/** The beats still for the collaborator to place: every one the author has not placed on a chapter. */
+export const beatsToPlace = (view) => view.beats.filter((b) => !(b.by === 'author' && b.chapter));
 
 /**
  * Asks which chapter carries each beat. `chapterLines` are the chapters as the
@@ -178,7 +179,7 @@ export const beatsToPlace = (view) => view.beats.filter((b) => b.by !== 'author'
  * same story.
  */
 export function buildPlacingPrompt({ universe, story, view, chapterLines }) {
-  const mine = view.beats.filter((b) => b.by === 'author');
+  const mine = view.beats.filter((b) => b.by === 'author' && b.chapter);
   const partOf = new Map(view.parts.map((p) => [p.key, p]));
   return [
     'You are placing the beats of a story structure on a story\'s chapters, for its author: which chapter carries each',
@@ -195,7 +196,7 @@ export function buildPlacingPrompt({ universe, story, view, chapterLines }) {
     ...view.beats.map((b) => `  ${b.key}: ${b.name}. ${b.what} Usually ${b.usually}${partOf.get(b.part) ? `, in ${partOf.get(b.part).name}` : ''}.`),
     ...(mine.length ? [
       'THE AUTHOR HAS PLACED THESE THEMSELVES. Leave them out of your reply, and place the others around them:',
-      ...mine.map((b) => `  ${b.key}: ${b.chapter ? `chapter ${b.chapter}` : 'no chapter carries it'}`),
+      ...mine.map((b) => `  ${b.key}: chapter ${b.chapter}`),
     ] : []),
     '',
     `THE UNIVERSE: ${universe.title}`,

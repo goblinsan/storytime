@@ -18,7 +18,9 @@ import { shortName } from '../viewWords';
  * layer too: under its name, each beat sits at the chapter that carries it,
  * stacked where a chapter carries several, and the beats no chapter carries
  * yet are named beside the count. It needs no thread: a story with chapters
- * and nothing drawn yet shows its chapters with the beats over them.
+ * and nothing drawn yet shows its chapters with the beats over them. Over the
+ * beats run the acts of the story's own plan, each a span across the chapters
+ * placed in it: the plan above, the pattern under it.
  *
  * It is drawn at the width it has, in the app's own type, never shrunk to fit:
  * a story with many chapters scrolls sideways instead. Chapters are what the
@@ -28,7 +30,9 @@ import { shortName } from '../viewWords';
  * character beside.
  */
 
-export interface Layers { turns: boolean; story: boolean; themes: boolean; arcs: string[]; structure: boolean }
+export interface Layers { turns: boolean; story: boolean; themes: boolean; arcs: string[]; structure: boolean; acts: boolean }
+/** An act of the story's own plan, with the chapters placed in it by the number each has now. */
+export interface PlannedAct { id: string; number: number; title: string; chapters: number[] }
 
 interface Props {
   movement: Movement;
@@ -36,6 +40,8 @@ interface Props {
   layers: Layers;
   /** The structure the story follows, with the chapter that carries each beat; drawn when its layer is on. */
   structure?: StoryStructure | null;
+  /** The acts of the story's own plan; drawn over the chapters each holds when their layer is on. */
+  acts?: PlannedAct[];
   picked: number | null;
   onPick: (chapter: number) => void;
   /** Goes into a chapter (a double click on it). */
@@ -74,7 +80,7 @@ function wrapTo(text: string, max: number, width: (t: string) => number, lines: 
   return kept;
 }
 
-export default function MovementChart({ movement, chapters, layers, structure = null, picked, onPick, onOpenChapter, onOpenThread }: Props) {
+export default function MovementChart({ movement, chapters, layers, structure = null, acts = [], picked, onPick, onOpenChapter, onOpenThread }: Props) {
   // The width the chart has, and the type it is drawn in, read from the page.
   const frame = useRef<HTMLDivElement>(null);
   const chapterMarks = useRef<Array<SVGGElement | null>>([]);
@@ -129,8 +135,26 @@ export default function MovementChart({ movement, chapters, layers, structure = 
 
   // The structure, as a band under the story arc: its name and how much of it is placed, then each chapter's
   // beats stacked at that chapter, in the structure's own order.
+  // The acts of the story's own plan, each a span over the chapters placed in it; an act whose chapters are not
+  // side by side is drawn as a span for each run of them.
+  const reach = Math.max(18, Math.min(column / 2 - 6, 64));
+  const runsOf = (layers.acts ? acts : []).flatMap((act) => {
+    const held = [...new Set(act.chapters)].filter((c) => c >= 1 && c <= n).sort((a, b) => a - b);
+    const runs: Array<[number, number]> = [];
+    for (const c of held) {
+      const last = runs[runs.length - 1];
+      if (last && c === last[1] + 1) last[1] = c; else runs.push([c, c]);
+    }
+    return runs.map(([from, to]) => ({ act, from, to, x1: Math.max(4, x(from) - reach), x2: Math.min(W - 4, x(to) + reach), name: `Act ${act.number}${act.title ? ` · ${act.title}` : ''}` }));
+  }).sort((a, b) => a.x1 - b.x1);
+  // An act's name starts where its span starts and runs as far as the next span begins, so an act of one
+  // chapter is still named in full where there is room beside it.
+  const spans = runsOf.map((run, i) => ({ ...run, label: wrapTo(run.name, Math.max(40, (runsOf[i + 1]?.x1 ?? W - 4) - run.x1 - 12), bold, 1)[0] ?? '' }));
+  const actsFrom = storyArc ? 96 : 6;
+  const ACTS = spans.length ? LINE + 18 : 0;
+
   const band = layers.structure ? structure : null;
-  const bandFrom = storyArc ? 96 : 6;
+  const bandFrom = actsFrom + ACTS;
   const HEAD = LINE + 12;
   const PILL = 6;
   const carried = band ? band.beats.filter((b) => b.chapter !== null && b.chapter >= 1 && b.chapter <= n) : [];
@@ -166,7 +190,7 @@ export default function MovementChart({ movement, chapters, layers, structure = 
   // The chapters are numbered again at the head of the band when it holds a beat: the chart's own chapter names
   // are at its foot, which a short window may not reach, and a beat is read against its chapter.
   const NUMBERS = band && bandBody ? LINE : 0;
-  const top = band ? bandFrom + HEAD : storyArc ? 96 : 24;
+  const top = band ? bandFrom + HEAD : spans.length ? actsFrom + ACTS + 4 : storyArc ? 96 : 24;
   const beatsFrom = top + NUMBERS + 4;
   const y0 = top + (band && bandBody ? NUMBERS + bandBody + 10 : 0) + (aboveUsed.size ? ABOVE + Math.max(...aboveUsed.values()) : 12);
 
@@ -271,6 +295,15 @@ export default function MovementChart({ movement, chapters, layers, structure = 
             {titles[i].map((line, j) => (
               <text key={`${j}:${line}`} className="uv-mv__chtitle" x={inside(x(ch.number), titles[i], plain)} y={columnEnd + LINE * (2 + j)} textAnchor="middle">{line}</text>
             ))}
+          </g>
+        ))}
+
+        {/* The acts of its own plan, each across the chapters placed in it. */}
+        {spans.map(({ act, from, to, x1, x2, name, label }) => (
+          <g key={`${act.id}:${from}`} className="uv-mv__act">
+            <text className="uv-mv__actname" x={x1 + 1} y={actsFrom + LINE}>{label}</text>
+            <path className="uv-mv__actspan" d={`M${x1} ${actsFrom + LINE + 11} V ${actsFrom + LINE + 6} H ${x2} V ${actsFrom + LINE + 11}`} />
+            <title>{`${name}: ${from === to ? `chapter ${from}` : `chapters ${from} to ${to}`}`}</title>
           </g>
         ))}
 

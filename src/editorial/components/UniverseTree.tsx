@@ -8,12 +8,16 @@ import {
 import type { TreeGroup, TreeNode, UniverseTree as Tree } from '../api';
 import { viewPath } from '../paths';
 import { SHELVES } from '../viewWords';
+import { tellingName } from '../workFormats';
+import type { WorkAsk } from './NewWork';
 import type { Making, MakingKind } from './ViewNew';
 
 /**
  * The left navigation of the universe's new view (docs/story-shaping-plan.md):
- * the universe as a tree. Stories first, each with its chapters and tellings,
- * then every part of the universe with its count; places and events nested
+ * the universe as a tree. Stories first, each with its chapters and tellings
+ * (a telling named by its form: "Graphic novel"), and a way to start a story
+ * or a telling; the heading opens every work by form. Then
+ * every part of the universe with its count; places and events nested
  * inside their parents; groups open in place. Choosing anything puts it in view.
  * It folds to a rail of icons: the same icons that mark each part in the open
  * tree, named on hover and on keyboard focus, still marking where the thing in
@@ -76,7 +80,10 @@ interface Props {
   tree: Tree; universeId: string; current: { kind: string; id: string } | null; around?: Around | null;
   /** Start a new record of a part's kind: the row at the foot of each part's list ("start with making new things"). */
   onNew?: (making: Making) => void;
+  /** Start a story, or a telling of one: the rows at the foot of the stories and of each story's own list. */
+  onNewWork?: (ask: WorkAsk) => void;
 }
+
 
 /** The parts something new can be started in, with what the row at the foot of the part's list says. */
 const MAKES: Record<string, { kind: MakingKind; row: string }> = {
@@ -105,7 +112,7 @@ function RailButton({ icon, label, onClick, here = false, disabled = false }: {
   );
 }
 
-export default function UniverseTree({ tree, universeId, current, around = null, onNew }: Props) {
+export default function UniverseTree({ tree, universeId, current, around = null, onNew, onNewWork }: Props) {
   const navigate = useNavigate();
   const [open, setOpenState] = useState<string[]>(() => readOpen(universeId));
   const [everyone, setEveryoneState] = useState(readEveryone);
@@ -181,7 +188,7 @@ export default function UniverseTree({ tree, universeId, current, around = null,
 
   // Where what is in view lives, so the rail can show it too.
   const holding = !current ? null
-    : tree.stories.some((s) => s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) ? 'stories'
+    : current.kind === 'works' || tree.stories.some((s) => s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) ? 'stories'
       : current.kind === 'map' ? 'place' : current.kind === 'timeline' ? 'event' : current.kind === 'cast' ? 'character'
         : current.kind === 'religions' ? 'religion' : current.kind === 'politics' ? 'politics'
           : tree.groups.find((g) => containsId(g.items, current.id))?.kind ?? null;
@@ -388,7 +395,9 @@ export default function UniverseTree({ tree, universeId, current, around = null,
       {rail ? (
         <>
           <div className="uv-rail__run">
-            <RailButton icon={faBookOpen} label={`Stories · ${tree.stories.length}`} here={holding === 'stories'} onClick={() => expandTo('stories')} />
+            {/* As every icon: it goes to the part's own page (every work, by form), and opens the list at it. */}
+            <RailButton icon={faBookOpen} label={`Stories · ${tree.stories.length}`} here={holding === 'stories'}
+              onClick={() => { if (!isHere('works', 'all')) navigate(viewPath(universeId, 'works', 'all')); expandTo('stories'); }} />
           </div>
           {SECTIONS.map((section) => (
           <div className="uv-rail__run" key={section.key} role="group" aria-label={section.label}>
@@ -407,14 +416,19 @@ export default function UniverseTree({ tree, universeId, current, around = null,
       ) : (
         <>
           <div id="uv-part-stories">
-            <div className="uv-heading"><FontAwesomeIcon className="uv-heading__icon" icon={faBookOpen} aria-hidden="true" />Stories</div>
+            {/* The heading is a way in ("Clicking Stories opens a page"): every story and telling, by form. */}
+            <Link className="uv-heading uv-heading--link" to={viewPath(universeId, 'works', 'all')} aria-current={isHere('works', 'all') ? 'page' : undefined}
+              title="Every story and telling, by form">
+              <FontAwesomeIcon className="uv-heading__icon" icon={faBookOpen} aria-hidden="true" />Stories
+              <span className="uv-heading__count">{tree.stories.length + tree.stories.reduce((n, x) => n + x.tellings.length, 0)}</span>
+            </Link>
             <ul className="uv-list">
               {tree.stories.filter((s) => !q || s.title.toLowerCase().includes(q) || s.chapters.some((c) => c.title.toLowerCase().includes(q))).map((s) => {
                 const k = `story:${s.id}`;
                 return (
                   <li key={s.id}>
                     <div className="uv-row">
-                      {s.chapters.length || s.tellings.length ? (
+                      {s.chapters.length || s.tellings.length || onNewWork ? (
                         <button type="button" className="editorial-button editorial-button--icon uv-fold" aria-expanded={isOpen(k)} aria-label={`${isOpen(k) ? 'Close' : 'Open'} ${s.title}`} onClick={() => toggle(k)}>
                           <FontAwesomeIcon icon={isOpen(k) ? faChevronDown : faChevronRight} />
                         </button>
@@ -427,16 +441,38 @@ export default function UniverseTree({ tree, universeId, current, around = null,
                           <li key={c.id}><div className="uv-row uv-row--in"><span className="uv-fold-space" />
                             <Link className="uv-node" to={viewPath(universeId, 'chapter', c.id)} aria-current={isHere('chapter', c.id) ? 'page' : undefined}>{c.title}</Link></div></li>
                         ))}
-                        {s.tellings.map((t) => (
-                          <li key={t.id}><div className="uv-row uv-row--in"><span className="uv-fold-space" />
-                            <Link className="uv-node uv-node--telling" to={viewPath(universeId, 'story', t.id)} aria-current={isHere('story', t.id) ? 'page' : undefined}>{t.title}</Link></div></li>
-                        ))}
+                        {/* Its tellings, each by its form: the same story in another medium. */}
+                        {s.tellings.length > 0 && <li className="uv-sub" aria-hidden="true">Tellings</li>}
+                        {s.tellings.map((t) => {
+                          const said = tellingName(s.title, t);
+                          return (
+                            <li key={t.id}><div className="uv-row uv-row--in"><span className="uv-fold-space" />
+                              <Link className="uv-node uv-node--telling" to={viewPath(universeId, 'story', t.id)} aria-current={isHere('story', t.id) ? 'page' : undefined} title={t.title}>
+                                {said.name}{said.form ? <span className="uv-node__word"> · {said.form}</span> : null}
+                              </Link></div></li>
+                          );
+                        })}
+                        {onNewWork && !q && (
+                          <li>
+                            <button type="button" className="editorial-button editorial-button--row uv-grouprow uv-grouprow--in uv-grouprow--new"
+                              onClick={() => onNewWork({ way: 'adapt', from: { id: s.id, title: s.title, type: s.type } })}>
+                              <FontAwesomeIcon className="uv-grouprow__fold" icon={faPlus} aria-hidden="true" />
+                              <span className="uv-group">New telling<span className="uv-node__word"> · of {s.title}</span></span>
+                            </button>
+                          </li>
+                        )}
                       </ul>
                     )}
                   </li>
                 );
               })}
             </ul>
+            {onNewWork && !q && (
+              <button type="button" className="editorial-button editorial-button--row uv-grouprow uv-grouprow--new" onClick={() => onNewWork({ way: 'scratch' })}>
+                <FontAwesomeIcon className="uv-grouprow__fold" icon={faPlus} aria-hidden="true" />
+                <span className="uv-group">New story</span>
+              </button>
+            )}
           </div>
           {SECTIONS.map((section) => {
             const parts = tree.groups.filter((g) => (g.section ?? 'universe') === section.key).map(part).filter(Boolean);

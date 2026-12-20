@@ -74,7 +74,7 @@ interface Props {
 
 type Mode = 'question' | 'record' | 'chart' | 'map' | 'timeline' | 'cast';
 /** The kinds in view that are a page of the universe as a whole, with no record of their own. */
-const PAGES = new Set(['timeline', 'cast', 'religions', 'politics']);
+const PAGES = new Set(['timeline', 'cast', 'religions', 'politics', 'works']);
 type Answer = Extract<ViewTurn, { role: 'agent' }>;
 
 /** The latest answer about the thing in view, where it is, and the question it answered. */
