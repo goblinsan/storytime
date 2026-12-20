@@ -1,0 +1,148 @@
+# Tests for model.fga, from the operator's own examples (docs/sharing.md).
+# Run: fga model test --tests server/authz/model.fga.yaml
+name: Contesora sharing
+model_file: ./model.fga
+
+tuples:
+  # Void Requiem, as the test copy holds it.
+  - { user: user:operator, relation: owner, object: universe:void-requiem }
+  - { user: universe:void-requiem, relation: parent, object: work:harrowed-veil }
+  - { user: work:harrowed-veil, relation: parent, object: work:hv-chapter-3 }
+  - { user: work:harrowed-veil, relation: parent, object: work:hv-graphic-novel }
+  - { user: work:hv-graphic-novel, relation: parent, object: picture:hv-panel-1 }
+  - { user: universe:void-requiem, relation: parent, object: work:lamp-counter }
+  - { user: universe:void-requiem, relation: parent, object: work:campaign }
+  - { user: work:campaign, relation: parent, object: work:campaign-session-1 }
+  - { user: universe:void-requiem, relation: parent, object: character:lyra }
+  - { user: universe:void-requiem, relation: parent, object: character:kai-ren }
+  - { user: universe:void-requiem, relation: parent, object: place:outer-rim }
+  - { user: place:outer-rim, relation: parent, object: place:ghost-hulk }
+  - { user: place:ghost-hulk, relation: parent, object: place:ghost-hulk-bridge }
+  - { user: universe:void-requiem, relation: parent, object: place:slipway-9 }
+  - { user: character:lyra, relation: parent, object: picture:lyra-portrait }
+  - { user: universe:void-requiem, relation: parent, object: plan:harrowed-veil-plan }
+  # What the stories use (derivative_works.source_canon_references, arc_id).
+  - { user: work:hv-chapter-3, relation: user_of, object: character:lyra }
+  - { user: work:hv-chapter-3, relation: user_of, object: place:ghost-hulk }
+  - { user: work:harrowed-veil, relation: user_of, object: plan:harrowed-veil-plan }
+  # People.
+  - { user: user:dad, relation: reader, object: universe:void-requiem }
+  - { user: user:dad, relation: editor, object: work:campaign }
+  - { user: user:friend, relation: reader, object: work:harrowed-veil }
+  - { user: user:co-admin, relation: admin, object: universe:void-requiem }
+  - { user: user:co-writer, relation: editor, object: universe:void-requiem }
+  # Suggestions.
+  - { user: universe:void-requiem, relation: target, object: suggestion:new-character }
+  - { user: user:dad, relation: author, object: suggestion:new-character }
+  - { user: user:friend, relation: reviewer, object: suggestion:new-character }
+  - { user: user:co-writer, relation: reviewer, object: suggestion:new-character }
+  - { user: work:campaign, relation: target, object: suggestion:new-session }
+  - { user: user:dad, relation: author, object: suggestion:new-session }
+
+tests:
+  - name: the owner can do anything
+    check:
+      - user: user:operator
+        object: work:hv-graphic-novel
+        assertions: { can_read: true, can_edit: true, can_share: true }
+
+  - name: read on the universe, edit on one campaign (Dad)
+    check:
+      - user: user:dad
+        object: work:campaign
+        assertions: { can_read: true, can_edit: true, can_suggest: true, can_share: false }
+      - user: user:dad
+        object: work:campaign-session-1
+        assertions: { can_edit: true }
+      - user: user:dad
+        object: work:harrowed-veil
+        assertions: { can_read: true, can_edit: false }
+      - user: user:dad
+        object: character:kai-ren
+        assertions: { can_read: true, can_edit: false }
+      - user: user:dad
+        object: universe:void-requiem
+        assertions: { can_share: false, can_edit: false }
+
+  - name: one story shared to read, and everything inside it (a friend)
+    check:
+      - user: user:friend
+        object: work:hv-chapter-3
+        assertions: { can_read: true, can_edit: false }
+      - user: user:friend
+        object: work:hv-graphic-novel
+        assertions: { can_read: true }
+      - user: user:friend
+        object: picture:hv-panel-1
+        assertions: { can_read: true }
+      - user: user:friend
+        object: work:lamp-counter
+        assertions: { can_read: false }
+      - user: user:friend
+        object: universe:void-requiem
+        assertions: { can_read: false }
+
+  - name: what a shared story uses is readable, not editable, and nothing else is
+    check:
+      - user: user:friend
+        object: character:lyra
+        assertions: { can_read: true, can_edit: false, can_suggest: false }
+      - user: user:friend
+        object: picture:lyra-portrait
+        assertions: { can_read: true }
+      - user: user:friend
+        object: character:kai-ren
+        assertions: { can_read: false }
+      - user: user:friend
+        object: plan:harrowed-veil-plan
+        assertions: { can_read: true, can_edit: false }
+
+  - name: a place is a container, so a used place opens what is inside it but not what holds it
+    check:
+      - user: user:friend
+        object: place:ghost-hulk
+        assertions: { can_read: true }
+      - user: user:friend
+        object: place:ghost-hulk-bridge
+        assertions: { can_read: true }
+      - user: user:friend
+        object: place:outer-rim
+        assertions: { can_read: false }
+      - user: user:friend
+        object: place:slipway-9
+        assertions: { can_read: false }
+
+  - name: only the owner or an admin shares; an editor edits everything but cannot share
+    check:
+      - user: user:co-admin
+        object: work:harrowed-veil
+        assertions: { can_share: true, can_edit: true }
+      - user: user:co-writer
+        object: place:ghost-hulk-bridge
+        assertions: { can_edit: true, can_share: false }
+
+  - name: a suggestion is applied by someone who holds edit where it lands
+    check:
+      - user: user:dad
+        object: suggestion:new-session
+        assertions: { can_apply: true }
+      - user: user:dad
+        object: suggestion:new-character
+        assertions: { can_apply: false }
+      - user: user:co-writer
+        object: suggestion:new-character
+        assertions: { can_apply: true, can_review: true }
+      - user: user:friend
+        object: suggestion:new-character
+        assertions: { can_review: false }
+
+  - name: what the friend can see, listed
+    list_objects:
+      - user: user:friend
+        type: character
+        assertions:
+          can_read: [character:lyra]
+      - user: user:friend
+        type: place
+        assertions:
+          can_read: [place:ghost-hulk, place:ghost-hulk-bridge]

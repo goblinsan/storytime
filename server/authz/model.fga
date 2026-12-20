@@ -1,0 +1,161 @@
+model
+  schema 1.1
+
+# Who may do what on contesora.com (docs/sharing.md). OpenFGA modeling language.
+#
+# The operator's rules, 2026-12-20:
+# - "read only" or "edit" at any level; Admin as well, and only owner or
+#   Admin can share.
+# - "parent rights apply to children. similar to how linux manages
+#   permissions": a right on a record covers everything inside it.
+# - "What is shared is everything that is in the scope of that level, so a
+#   graphic novel comes with the images as well."
+# - A story that uses a character it does not own gives read on that
+#   character (ReBAC): `user_of` below. Only read; editing still needs a right
+#   on the record or something it sits inside.
+# - "i see places as containers": a place a story uses is read with
+#   everything inside it, because a place's children inherit its reader.
+#
+# Pages, panels, drafts and acts are not types here: the server checks them as
+# the work, arc or record they belong to.
+
+type user
+
+type universe
+  relations
+    define owner: [user]
+    define admin: [user] or owner
+    define editor: [user] or admin
+    define reader: [user] or editor
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+# A story, a chapter or a telling: inside its universe, or inside another work.
+type work
+  relations
+    define parent: [universe, work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+# A story's plan. Today a plan belongs to the universe and works point at it
+# (derivative_works.arc_id); whether each telling gets its own is still the
+# operator's to decide. Until then a work that follows a plan gives read on it.
+type plan
+  relations
+    define parent: [universe]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+# Places nest to any depth: a universe, a world, a ship, a room, a hidden
+# world in the room.
+type place
+  relations
+    define parent: [universe, place]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+# Events nest: an event that holds others.
+type event
+  relations
+    define parent: [universe, event]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+# Characters, societies, creatures and technologies sit in the universe.
+type character
+  relations
+    define parent: [universe]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+type society
+  relations
+    define parent: [universe]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+type creature
+  relations
+    define parent: [universe]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+type technology
+  relations
+    define parent: [universe]
+    define user_of: [work]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent or reader from user_of
+    define can_share: admin
+    define can_edit: editor
+    define can_suggest: editor
+    define can_read: reader
+
+# A picture is inside what it was filed under: a work (a telling's panels), or
+# the record it shows.
+type picture
+  relations
+    define parent: [universe, work, place, event, character, society, creature, technology]
+    define admin: [user] or admin from parent
+    define editor: [user] or admin or editor from parent
+    define reader: [user] or editor or reader from parent
+    define can_share: admin
+    define can_edit: editor
+    define can_read: reader
+
+# A suggestion works like a pull request (docs/sharing.md). It is applied by
+# someone who could have made the change directly: its author when they hold
+# edit where it lands, or anyone else who does; the server also holds it to
+# the approvals its target's rule asks for (none by default). Reviewers are
+# named by the author and must be able to read what it changes.
+type suggestion
+  relations
+    define target: [universe, work, plan, place, event, character, society, creature, technology]
+    define author: [user]
+    define reviewer: [user]
+    define can_review: reviewer and can_read from target
+    define can_apply: can_edit from target
