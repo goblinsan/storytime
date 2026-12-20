@@ -195,6 +195,7 @@
     "POST /api/universe-view/:id/keep",
     "POST /api/universe-view/:id/keep/:keptId/undo",
     "POST /api/universe-view/:id/movement/:storyId",
+    "POST /api/universe-view/:id/shelf/:technologyId",
     "PUT /api/arcs/:id",
     "PUT /api/bestiary/:id",
     "PUT /api/bestiary/:id/protection",
