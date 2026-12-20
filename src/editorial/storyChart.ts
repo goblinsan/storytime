@@ -1,4 +1,4 @@
-import type { Movement, StoryMovement } from './api';
+import type { Movement, StoryMovement, StoryStructure } from './api';
 import type { Layers } from './components/MovementChart';
 
 /**
@@ -16,23 +16,37 @@ export interface PickedChapter {
   /** Who is in it: each thread's name, and the character it is when the drawing knows. */
   threads: Array<{ name: string; character: string | null }>;
   flags: string[];
+  /** The beats of the story's structure this chapter carries, and the structure's name; none when it follows none. */
+  beats: Array<{ name: string; what: string; how: string }>;
+  structure: string | null;
 }
 
-/** What the panel reads of a story zoomed out: its drawing, its chapters and the layers switched on. */
+/**
+ * What the panel reads of a story zoomed out: its drawing, the structure it follows, its chapters and the layers
+ * switched on. A story may have either without the other: a structure can be chosen before anything is drawn,
+ * even before there is a chapter.
+ */
 export interface ChartView {
+  storyId: string;
   storyTitle: string;
-  movement: Movement;
+  movement: Movement | null;
+  structure: StoryStructure | null;
   chapters: Array<{ id: string; number: number; title: string }>;
   layers: Layers;
 }
+
+/** A story with chapters and nothing drawn yet: the chart draws its chapters, and the structure over them. */
+export const NOTHING_DRAWN: Movement = { question: '', threads: [], meetings: [], turns: [], tension: [], arcs: [], themes: [], unshaped: [], flags: [] };
 
 const LAYERS = 'contesora.view.layers';
 export function readLayers(): Layers {
   try {
     const v = JSON.parse(window.localStorage.getItem(LAYERS) ?? 'null');
-    if (v && typeof v === 'object') return { turns: v.turns !== false, story: Boolean(v.story), themes: Boolean(v.themes), arcs: Array.isArray(v.arcs) ? v.arcs : [] };
+    if (v && typeof v === 'object') {
+      return { turns: v.turns !== false, story: Boolean(v.story), themes: Boolean(v.themes), arcs: Array.isArray(v.arcs) ? v.arcs : [], structure: v.structure !== false };
+    }
   } catch { /* the first time */ }
-  return { turns: true, story: false, themes: false, arcs: [] };
+  return { turns: true, story: false, themes: false, arcs: [], structure: true };
 }
 export function keepLayers(next: Layers) {
   try { window.localStorage.setItem(LAYERS, JSON.stringify(next)); } catch { /* not kept */ }
@@ -40,15 +54,17 @@ export function keepLayers(next: Layers) {
 
 /** A chapter of a drawn story, with what its drawing says of it; null when there is no such chapter. */
 export function pickedFor(storyTitle: string, kept: StoryMovement, number: number): PickedChapter | null {
-  const movement = kept.movement;
+  const movement = kept.movement ?? NOTHING_DRAWN;
   const chapter = kept.chapters.find((c) => c.number === number);
-  if (!movement || !chapter) return null;
+  if (!chapter || (!kept.movement && !kept.structure)) return null;
   return {
     storyTitle,
     chapter,
     turns: movement.turns.filter((t) => t.chapter === number),
     threads: movement.threads.filter((t) => t.chapters.includes(number)).map((t) => ({ name: t.name, character: t.character })),
     flags: movement.flags.filter((f) => f.chapter === number).map((f) => f.text),
+    beats: (kept.structure?.beats ?? []).filter((b) => b.chapter === number).map((b) => ({ name: b.name, what: b.what, how: b.how })),
+    structure: kept.structure?.name ?? null,
   };
 }
 

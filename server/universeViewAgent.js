@@ -17,6 +17,7 @@ import { extractJson } from './canonAgent.js';
 import { TIE_KINDS, TIED_KINDS } from './conversationAgent.js';
 import { nameMatch } from './nameMatch.js';
 import { SPECS } from './recordSpecs.js';
+import { STRUCTURE_GUIDANCE, structureLines } from './storyStructures.js';
 import { readEdge } from './tieWords.js';
 
 /** The fields the conversation may change, by kind, each with the label the author knows it by. */
@@ -126,12 +127,15 @@ function inViewLines(item, picturesShown) {
     if (item.premise) lines.push(`Premise: ${clip(item.premise, 1500)}`);
     if (item.decisions?.length) lines.push('THE AUTHOR HAS DECIDED:', ...item.decisions.map((d) => `  - ${d}`));
     if (item.openQuestions?.length) lines.push('OPEN QUESTIONS:', ...item.openQuestions.map((q) => `  - ${q.text ?? q}`));
-    if (item.chapters?.length) lines.push('CHAPTERS:', ...item.chapters.map((c) => `  ${c.number ?? '-'}. ${c.title}${c.description ? `: ${clip(c.description, 240)}` : ''}${c.proseLength ? '' : ' [no prose yet]'}`));
+    // Numbered as they stand, 1 to the last: the numbers the structure's beats are placed by.
+    if (item.chapters?.length) lines.push('CHAPTERS:', ...item.chapters.map((c, i) => `  ${i + 1}. ${c.title}${c.description ? `: ${clip(c.description, 240)}` : ''}${c.proseLength ? '' : ' [no prose yet]'}`));
+    lines.push(...structureLines(item.structure, { chapterCount: item.chapters?.length ?? 0 }));
   }
   if (item.kind === 'chapter') {
-    lines.push(`In the story "${item.story.name}" [story:${item.story.id}]${item.act ? `, ${item.act}` : ''}.`);
+    lines.push(`In the story "${item.story.name}" [story:${item.story.id}]${item.position ? `, chapter ${item.position.number} of ${item.position.of}` : ''}${item.act ? `, ${item.act}` : ''}.`);
     if (item.summary) lines.push(`What happens: ${clip(item.summary, 1200)}`);
     lines.push(item.prose ? `ITS PROSE:\n${clip(item.prose, 9000)}` : 'It has no prose yet.');
+    if (item.position) lines.push(...structureLines(item.structure, { chapterCount: item.position.of, chapter: item.position.number }));
   }
   return lines;
 }
@@ -179,6 +183,8 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     'You are shown the thing in view, the records found that mention it, and of everything else only names (and',
     'characters\' roles). When you find nothing, say that nothing you were shown says so, and point to any record',
     'whose name or role suggests it holds the answer, in "sources", rather than inventing a rival to it.',
+    // Only when what is in view follows a structure, so a prompt about a place or a person stays as short as it was.
+    ...(item?.structure ? STRUCTURE_GUIDANCE : []),
     '',
     'FIELDS YOU MAY CHANGE, by kind (field: what the author calls it):',
     ...Object.entries(CHANGEABLE).map(([kind, { fields }]) => `  ${kind}: ${[...fields].map(([column, label]) => `${column} (${label})`).join(', ')}`),

@@ -322,6 +322,10 @@
 .uview .uv-story__layers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-3); }
 .uview .uv-story__label { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .uview .uv-story__drawn { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
+/* The structure the story follows, chosen beside the layers: a decision about the story, where the layers are
+   only how it is looked at. */
+.uview .uv-story__structure { display: inline-flex; align-items: center; gap: var(--editorial-space-2); }
+.uview .uv-story > .uv-error { padding: 0; }
 .uview .uv-story__chart { flex: none; border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface); }
 .uview .uv-story__drawing { overflow-x: auto; font-family: var(--editorial-font-body); font-size: var(--editorial-font-size-xs); }
 .uview .uv-story__hint { margin: 0; padding: 0 var(--editorial-space-4) var(--editorial-space-3); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
@@ -400,6 +404,14 @@
 .uview .uv-mv__d4 { fill: var(--uv-thread-4); } .uview .uv-mv__d5 { fill: var(--uv-thread-5); } .uview .uv-mv__d6 { fill: var(--uv-thread-6); }
 .uview .uv-mv__t1 { fill: var(--uv-thread-1); } .uview .uv-mv__t2 { fill: var(--uv-thread-2); } .uview .uv-mv__t3 { fill: var(--uv-thread-3); }
 .uview .uv-mv__t4 { fill: var(--uv-thread-4); } .uview .uv-mv__t5 { fill: var(--uv-thread-5); } .uview .uv-mv__t6 { fill: var(--uv-thread-6); }
+/* The beats of the structure a story follows: each a small tag at the chapter that carries it, laid over the
+   chapter's own line, in the color of the words and not of any thread (a beat belongs to the story, not to one
+   person in it). */
+.uview .uv-mv__beat { cursor: pointer; }
+.uview .uv-mv__beatmark { fill: var(--editorial-surface); stroke: var(--editorial-border-strong); stroke-width: 1; }
+.uview .uv-mv__beat:hover .uv-mv__beatmark { stroke: var(--editorial-accent-primary); }
+.uview .uv-mv__beatname { fill: var(--editorial-text-heading); }
+.uview .uv-mv__beatchapter { fill: var(--editorial-text-muted); font-weight: 600; paint-order: stroke; stroke: var(--editorial-surface); stroke-width: 4px; stroke-linejoin: round; }
 
 /* The right: what is in view, as its record or arranged around the latest
    answer; it scrolls on its own, beside the conversation. */
@@ -644,6 +656,26 @@
   color: var(--editorial-text-heading);
   font: inherit;
 }
+
+/* The structure a story follows, in the panel (components/StructureBeats.tsx): the pattern in order, part by
+   part, each beat with what it is and the chapter that carries it. A beat with a chapter wears a filled mark and
+   one still waiting a hollow one, so what the story does not do yet can be seen down the list at a glance. */
+.uview .uv-beats__working { margin: var(--editorial-space-2) 0; align-items: center; }
+.uview .uv-beats__aside { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
+.uview .uv-beats__ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-1); margin-top: var(--editorial-space-2); max-width: var(--editorial-measure-prose); }
+/* Its parts: side by side where the panel has the width (under the drawing), one under another where it has not. */
+.uview .uv-beats__parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--editorial-space-4) var(--editorial-space-5); margin-top: var(--editorial-space-4); align-items: start; }
+.uview .uv-beats__part { min-width: 0; }
+.uview .uv-beats__parthead { margin: 0; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
+.uview .uv-beats__list { list-style: none; margin: var(--editorial-space-2) 0 0; padding: 0; display: flex; flex-direction: column; }
+.uview .uv-beats__beat { padding: var(--editorial-space-2) 0; border-top: 1px solid var(--editorial-border-hairline); }
+.uview .uv-beats__row { display: flex; flex-direction: column; align-items: flex-start; gap: var(--editorial-space-1); }
+.uview .uv-beats__name { display: inline-flex; align-items: center; gap: var(--editorial-space-2); font-size: var(--editorial-font-size-sm); font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
+.uview .uv-beats__mark { flex: none; width: var(--editorial-space-2); height: var(--editorial-space-2); border: 1px solid var(--editorial-accent-primary); border-radius: var(--editorial-radius-xs); background: var(--editorial-accent-primary); }
+.uview .uv-beats__beat--waiting .uv-beats__mark { border-color: var(--editorial-border-strong); background: transparent; }
+.uview .uv-beats__where { width: 100%; font-size: var(--editorial-font-size-sm); }
+.uview .uv-beats__what { margin: var(--editorial-space-1) 0 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
+.uview .uv-beats__failed { margin: var(--editorial-space-2) 0 0; padding: var(--editorial-space-1) var(--editorial-space-2); border: 1px solid var(--editorial-status-warning-border); border-radius: var(--editorial-radius-control); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-sm); }
 
 /* A page of words in the middle (components/BeliefPage.tsx, PoliticsPage.tsx): parts under small headings, each
    an entry with a name that opens beside and what is written of it, held to the reading measure. */

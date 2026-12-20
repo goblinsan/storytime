@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { editorialApi, type StoryMovement as Kept, type TreeStory, type ViewItem } from '../api';
-import type { PickedChapter } from '../storyChart';
+import { NOTHING_DRAWN, type PickedChapter } from '../storyChart';
 import MovementChart, { type Layers } from './MovementChart';
 import StoryShelf from './StoryShelf';
 import { shortName } from '../viewWords';
@@ -14,6 +14,14 @@ import { shortName } from '../viewWords';
  * drawn is drawn on the way in, saying what it is doing while the agent draws,
  * and one whose chapters changed since can be drawn again. Choosing a chapter
  * opens it in the panel.
+ *
+ * The structure the story follows is chosen here too, beside the layers
+ * ("include some of the common story structure patterns to help guide the
+ * delivery of the story"): three-act, the hero's journey, the Fichtean curve,
+ * the story circle, or none. It is a decision about the story, kept with it,
+ * where the layers are only how it is looked at; its beats are a layer of the
+ * drawing, and are placed on chapters in the panel beside. It can be chosen
+ * before anything is drawn, and before there is a chapter.
  */
 
 interface Props {
@@ -78,31 +86,67 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
   }, [drawing]);
 
   const movement = kept?.movement ?? null;
+  const structure = kept?.structure ?? null;
+  const written = Boolean(kept?.chapters.length);
   const toggleArc = (thread: string) => onLayers({ ...layers, arcs: layers.arcs.includes(thread) ? layers.arcs.filter((a) => a !== thread) : [...layers.arcs, thread] });
+  // Choosing the structure it follows: kept with the story at once, and the drawing and the panel read it back.
+  const [choosing, setChoosing] = useState(false);
+  const [notChosen, setNotChosen] = useState<string | null>(null);
+  const choose = async (key: string | null) => {
+    setChoosing(true);
+    setNotChosen(null);
+    try {
+      onKept(story.id, await editorialApi.setStructure(universeId, story.id, key));
+    } catch (e) {
+      setNotChosen(e instanceof Error ? e.message : 'Its structure could not be changed.');
+    } finally {
+      setChoosing(false);
+    }
+  };
 
   return (
     <section className="uv-story" aria-label={`${story.name}, zoomed out`}>
       <StoryShelf universeId={universeId} stories={stories} current={story.id} size="compact" />
-      {movement && (
+      {kept && (
         <div className="uv-story__bar">
-          <div className="uv-story__layers" role="group" aria-label="Layers">
-            <span className="uv-story__label">Layers</span>
-            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.turns} onClick={() => onLayers({ ...layers, turns: !layers.turns })}>Turning points</button>
-            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.story} onClick={() => onLayers({ ...layers, story: !layers.story })}>Story arc</button>
-            {movement.arcs.map((a) => (
-              <button key={a.thread} type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.arcs.includes(a.thread)} onClick={() => toggleArc(a.thread)}>
-                {shortName(a.thread)}&rsquo;s arc
-              </button>
-            ))}
-            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.themes} onClick={() => onLayers({ ...layers, themes: !layers.themes })}>Themes</button>
-          </div>
-          <span className="uv-story__drawn">
-            {kept?.stale ? 'Its chapters have changed since this was drawn.' : 'Drawn from its chapters.'}
-            {' '}
-            <button type="button" className="editorial-link" disabled={Boolean(drawing)} onClick={() => void draw()}>Draw it again</button>
-          </span>
+          {(movement || (structure && written)) && (
+            <div className="uv-story__layers" role="group" aria-label="Layers">
+              <span className="uv-story__label">Layers</span>
+              {movement && (
+                <>
+                  <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.turns} onClick={() => onLayers({ ...layers, turns: !layers.turns })}>Turning points</button>
+                  <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.story} onClick={() => onLayers({ ...layers, story: !layers.story })}>Story arc</button>
+                  {movement.arcs.map((a) => (
+                    <button key={a.thread} type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.arcs.includes(a.thread)} onClick={() => toggleArc(a.thread)}>
+                      {shortName(a.thread)}&rsquo;s arc
+                    </button>
+                  ))}
+                  <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.themes} onClick={() => onLayers({ ...layers, themes: !layers.themes })}>Themes</button>
+                </>
+              )}
+              {/* The structure's beats, as a layer like the others: there once a structure is chosen. */}
+              {structure && written && (
+                <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={layers.structure} onClick={() => onLayers({ ...layers, structure: !layers.structure })}>Beats</button>
+              )}
+            </div>
+          )}
+          <label className="uv-story__structure" title={structure?.of ? `The structure of ${structure.of.title}, which this retells. Changing it here changes it there.` : undefined}>
+            <span className="uv-story__label">Structure</span>
+            <select className="uv-select" value={structure?.key ?? ''} disabled={choosing} onChange={(e) => void choose(e.target.value || null)}>
+              <option value="">None</option>
+              {kept.structures.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+            </select>
+          </label>
+          {movement && (
+            <span className="uv-story__drawn">
+              {kept?.stale ? 'Its chapters have changed since this was drawn.' : 'Drawn from its chapters.'}
+              {' '}
+              <button type="button" className="editorial-link" disabled={Boolean(drawing)} onClick={() => void draw()}>Draw it again</button>
+            </span>
+          )}
         </div>
       )}
+      {notChosen && <p className="uv-error" role="alert">{notChosen}</p>}
       <div className="uv-story__chart">
         {drawing && (
           <div className="uv-working uv-story__working">
@@ -121,15 +165,26 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
           </div>
         )}
         {!kept ? null : !kept.chapters.length ? (
-          <p className="uv-story__note uv-muted">No chapters yet, so nothing to draw. Shape it in the conversation below; its seed and decisions are in the panel.</p>
-        ) : movement ? (
+          <p className="uv-story__note uv-muted">
+            No chapters yet, so nothing to draw.
+            {structure ? ` It follows ${structure.name}: its beats are set out in the panel, and the collaborator works from them.` : ''}
+            {' '}Shape it in the conversation below; its seed and decisions are in the panel.
+          </p>
+        ) : movement || structure ? (
           <>
-            <MovementChart movement={movement} chapters={kept.chapters} layers={layers} picked={picked?.chapter.number ?? null} onPick={onPickChapter}
-              onOpenChapter={onOpenChapter} onOpenThread={onOpenThread} />
+            {/* With a structure and nothing drawn yet, the chapters are drawn with its beats over them: the
+                structure needs no thread, and no agent. */}
+            <MovementChart movement={movement ?? NOTHING_DRAWN} chapters={kept.chapters} layers={layers} structure={structure}
+              picked={picked?.chapter.number ?? null} onPick={onPickChapter} onOpenChapter={onOpenChapter} onOpenThread={onOpenThread} />
             <p className="uv-story__hint">
               {picked
                 ? `Chapter ${picked.chapter.number} is open beside. Choose it again, or press Escape, to close it.`
-                : 'Choose a chapter, a turning point or a name to open it beside. Double-click a chapter to go into it.'}
+                : movement
+                  ? `Choose a chapter, a turning point${structure ? ', a beat' : ''} or a name to open it beside. Double-click a chapter to go into it.`
+                  : 'Choose a chapter or a beat to open it beside. Double-click a chapter to go into it.'}
+              {!movement && !drawing && !error && (
+                <> Its threads have not been drawn yet. <button type="button" className="editorial-link" onClick={() => void draw()}>Draw them</button></>
+              )}
             </p>
           </>
         ) : !drawing && !error ? (

@@ -31,6 +31,13 @@ const excerpt = (prose) => {
   return text.length <= 2200 ? text : `${text.slice(0, 1400)} … ${text.slice(-700)}`;
 };
 
+/** The chapters in order, as a prompt reads them: what happens in each, and some of its prose. */
+export const chapterLines = (chapters) => chapters.map((c) => [
+  `${c.number}. ${c.title}`,
+  ...(said(c.description) ? [`   What happens: ${clip(c.description, 1500)}`] : []),
+  ...(excerpt(c.prose) ? [`   From its prose: ${excerpt(c.prose)}`] : []),
+].join('\n'));
+
 export function buildMovementPrompt({ universe, story, chapters, characters }) {
   return [
     'You are drawing a story\'s movement for its author: how it moves across its chapters, so they can see it whole',
@@ -57,11 +64,7 @@ export function buildMovementPrompt({ universe, story, chapters, characters }) {
     ...(story.openQuestions?.length ? ['OPEN QUESTIONS:', ...story.openQuestions.map((q) => `  - ${clip(q.text ?? q, 300)}`)] : []),
     '',
     'THE CHAPTERS, in order:',
-    ...chapters.map((c) => [
-      `${c.number}. ${c.title}`,
-      ...(said(c.description) ? [`   What happens: ${clip(c.description, 1500)}`] : []),
-      ...(excerpt(c.prose) ? [`   From its prose: ${excerpt(c.prose)}`] : []),
-    ].join('\n')),
+    ...chapterLines(chapters),
     '',
     'CHARACTERS IN THE UNIVERSE, by name, role and [character:id]:',
     ...characters.map((c) => `  ${clip(c.name, 60)}${said(c.role) ? ` (${clip(c.role, 60)})` : ''} [character:${c.id}]`),

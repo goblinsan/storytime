@@ -377,6 +377,149 @@ describe('a story zoomed out', () => {
   });
 });
 
+describe('the structure a story follows', () => {
+  const kept = async (id = ids.story) => (await request(app).get(`/api/universe-view/${U}/movement/${id}`)).body;
+  const choose = (key, id = ids.story) => request(app).put(`/api/universe-view/${U}/structure/${id}`).send({ key });
+  const place = (beat, chapterId, id = ids.story) => request(app).put(`/api/universe-view/${U}/structure/${id}/beats/${beat}`).send({ chapterId });
+  const ask = (id = ids.story) => request(app).post(`/api/universe-view/${U}/structure/${id}/place`).send({});
+  const beatOf = (body, key) => body.structure.beats.find((b) => b.key === key);
+  const say = async (inView) => {
+    writeFileSync(reply, JSON.stringify({ written: 'It is recorded.', sources: [], new: '', options: [], ask: '', next: '' }));
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView, thread: [], message: 'Where does this sit?' });
+    return JSON.parse(readFileSync(heard, 'utf8')).prompt;
+  };
+
+  it('follows none at first, and names the structures there are to choose between', async () => {
+    const body = await kept();
+    expect(body.structure).toBeNull();
+    expect(body.structures.map((x) => x.name)).toEqual(['Three-act', 'Hero\'s journey', 'Fichtean curve', 'Story circle (Dan Harmon)']);
+    // Nothing is said of a structure to the conversation until one is chosen.
+    expect(await say({ kind: 'story', id: ids.story })).not.toMatch(/STRUCTURE/);
+  });
+
+  it('is chosen for a story and kept with it, every beat waiting for a chapter, the rest of its shape untouched', async () => {
+    const chosen = await choose('three_act');
+    expect(chosen.status).toBe(200);
+    expect(chosen.body.structure).toMatchObject({ key: 'three_act', name: 'Three-act', of: null, stale: false });
+    expect(chosen.body.structure.parts.map((x) => x.name)).toEqual(['Act I: Setup', 'Act II: Confrontation', 'Act III: Resolution']);
+    expect(chosen.body.structure.beats).toHaveLength(8);
+    expect(chosen.body.structure.beats.every((b) => b.chapter === null && b.by === null)).toBe(true);
+    // The drawing kept with it, and what is decided about it, are as they were.
+    expect(chosen.body.movement).toMatchObject({ question: 'Will Lyra count the last lamp?' });
+    expect((await request(app).get(`/api/universe-view/${U}/item/story/${ids.story}`)).body).toMatchObject({
+      seed: 'A child counts the lamps.', decisions: ['A countdown.'], structure: { key: 'three_act' },
+    });
+  });
+
+  it('refuses a structure there is none of, and a story that is not in this universe', async () => {
+    expect((await choose('seven_point')).status).toBe(400);
+    expect((await choose('three_act', 'no-such-story')).status).toBe(404);
+    expect((await kept()).structure.key).toBe('three_act');
+  });
+
+  it('lets the author place a beat on a chapter, or say none carries it yet, and refuses what is not there', async () => {
+    const placed = await place('midpoint', ids.ch2);
+    expect(placed.status).toBe(200);
+    expect(beatOf(placed.body, 'midpoint')).toMatchObject({ chapter: 2, chapterTitle: 'The second night', by: 'author', how: '' });
+    expect(beatOf((await place('climax', null)).body, 'climax')).toMatchObject({ chapter: null, by: 'author' });
+    expect((await place('midpoint', 'no-such-chapter')).status).toBe(400);
+    expect((await place('twist', ids.ch1)).status).toBe(404);
+    expect(beatOf(await kept(), 'midpoint').chapter).toBe(2);
+  });
+
+  it('has the collaborator place only what the author has not, with how each chapter carries its beat', async () => {
+    writeFileSync(reply, JSON.stringify({ beats: [
+      { beat: 'setup', chapter: 1, how: 'Lyra counts the lamps' },
+      { beat: 'midpoint', chapter: 1, how: 'not its to move' },
+      { beat: 'climax', chapter: 2, how: 'the author said none yet' },
+      { beat: 'inciting', chapter: 7, how: 'no such chapter' },
+    ] }));
+    const placed = await ask();
+    expect(placed.status).toBe(200);
+    expect(beatOf(placed.body, 'setup')).toMatchObject({ chapter: 1, by: 'agent', how: 'Lyra counts the lamps' });
+    expect(beatOf(placed.body, 'midpoint')).toMatchObject({ chapter: 2, by: 'author' });
+    expect(beatOf(placed.body, 'climax')).toMatchObject({ chapter: null, by: 'author' });
+    expect(beatOf(placed.body, 'inciting')).toMatchObject({ chapter: null, by: null });
+    expect(placed.body.structure.stale).toBe(false);
+    const { prompt } = JSON.parse(readFileSync(heard, 'utf8'));
+    expect(prompt).toContain('THE STRUCTURE: Three-act.');
+    expect(prompt).toMatch(/THE AUTHOR HAS PLACED THESE THEMSELVES\.[^\n]*\n {2}midpoint: chapter 2\n {2}climax: no chapter carries it/);
+    expect(prompt).toMatch(/THE CHAPTERS, in order:\n1\. Two hundred and twelve\n {3}What happens: Lyra counts\./);
+    expect(prompt).toContain('Seed: A child counts the lamps.');
+  });
+
+  it('takes away what the collaborator placed before when it leaves that beat out the next time', async () => {
+    writeFileSync(reply, JSON.stringify({ beats: [{ beat: 'inciting', chapter: 1, how: 'one lamp goes out' }] }));
+    const again = await ask();
+    expect(beatOf(again.body, 'setup')).toMatchObject({ chapter: null, by: null });
+    expect(beatOf(again.body, 'inciting')).toMatchObject({ chapter: 1, by: 'agent', how: 'one lamp goes out' });
+    expect(beatOf(again.body, 'midpoint')).toMatchObject({ chapter: 2, by: 'author' });
+  });
+
+  it('keeps what it had when an answer cannot be read', async () => {
+    writeFileSync(reply, 'I could not decide.');
+    expect((await ask()).status).toBe(502);
+    expect(beatOf(await kept(), 'inciting')).toMatchObject({ chapter: 1, by: 'agent' });
+  });
+
+  it('says when its chapters have changed since the collaborator placed them', async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    await request(app).patch(`/api/derivatives/surface/${ids.ch2}`).send({ content: 'The second night she counted again.' });
+    expect((await kept()).structure.stale).toBe(true);
+  });
+
+  it('lets the author take over a beat the collaborator placed: its words for how stay while it stays on that chapter', async () => {
+    expect(beatOf((await place('inciting', ids.ch1)).body, 'inciting')).toMatchObject({ chapter: 1, by: 'author', how: 'one lamp goes out' });
+    expect(beatOf((await place('inciting', ids.ch2)).body, 'inciting')).toMatchObject({ chapter: 2, by: 'author', how: '' });
+    // Nothing of the collaborator's is left, so there is nothing to be out of date.
+    expect((await kept()).structure.stale).toBe(false);
+  });
+
+  it('tells the conversation the structure of the story in view, and what the chapter in view carries', async () => {
+    const story = await say({ kind: 'story', id: ids.story });
+    expect(story).toContain('THE STRUCTURE THE AUTHOR CHOSE FOR IT: Three-act.');
+    expect(story).toContain('It has 2 chapters so far; 2 of the 8 beats are placed on a chapter.');
+    expect(story).toContain('Carried by: chapter 2, "The second night", placed by the author.');
+    expect(story).toContain('Use it as a guide to pacing');
+    expect(story).toMatch(/CHAPTERS:\n {2}1\. Two hundred and twelve/);
+    const chapter = await say({ kind: 'chapter', id: ids.ch2 });
+    expect(chapter).toMatch(/In the story "The Lamp-Counter" \[story:[^\]]+\], chapter 2 of 2\./);
+    expect(chapter).toContain('THE CHAPTER IN VIEW IS CHAPTER 2 OF 2. It carries: Inciting incident; Midpoint.');
+    expect(await say({ kind: 'chapter', id: ids.ch1 })).toContain('THE CHAPTER IN VIEW IS CHAPTER 1 OF 2. It carries: none of the beats.');
+    // A place in view is asked about as it always was: no structure, and no word about pacing.
+    expect(await say({ kind: 'place', id: ids.cluster })).not.toMatch(/guide to pacing|THE STRUCTURE/);
+  });
+
+  it('gives a chapter in view its place in the story and the structure, for the panel', async () => {
+    const chapter = (await request(app).get(`/api/universe-view/${U}/item/chapter/${ids.ch2}`)).body;
+    expect(chapter).toMatchObject({ position: { number: 2, of: 2 }, structure: { key: 'three_act' }, previous: { id: ids.ch1, title: 'Two hundred and twelve' }, next: null });
+  });
+
+  it('gives a telling its story\'s structure with beats of its own to place, and sets the story\'s when chosen from the telling', async () => {
+    const telling = await kept(ids.telling);
+    expect(telling.structure).toMatchObject({ key: 'three_act', of: { id: ids.story, title: 'The Lamp-Counter' } });
+    // Where the story's beats land is the story's: the telling has its own parts, and none placed.
+    expect(telling.structure.beats.every((b) => b.chapter === null)).toBe(true);
+    // It has no parts yet, so nothing to place on.
+    expect((await ask(ids.telling)).status).toBe(409);
+    expect((await choose('story_circle', ids.telling)).body.structure).toMatchObject({ key: 'story_circle', of: { id: ids.story } });
+    expect((await kept()).structure).toMatchObject({ key: 'story_circle', name: 'Story circle', of: null });
+  });
+
+  it('keeps where the beats were placed for a structure while another is tried, and while none is followed', async () => {
+    expect(beatOf((await choose('three_act')).body, 'midpoint')).toMatchObject({ chapter: 2, by: 'author' });
+    const none = await choose(null);
+    expect(none.status).toBe(200);
+    expect(none.body.structure).toBeNull();
+    // With none followed there is nothing to place, by hand or by the collaborator.
+    expect((await place('midpoint', ids.ch1)).status).toBe(409);
+    expect((await ask()).status).toBe(409);
+    expect(await say({ kind: 'story', id: ids.story })).not.toMatch(/THE STRUCTURE/);
+    expect(beatOf((await choose('three_act')).body, 'inciting')).toMatchObject({ chapter: 2, by: 'author' });
+    await choose(null);
+  });
+});
+
 describe('who belongs to what is in view', () => {
   const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
 

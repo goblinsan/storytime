@@ -1,14 +1,15 @@
 import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { PreviewArt } from '../looks/art';
 import { Link } from 'react-router-dom';
-import { editorialApi, type ViewAnswer, type ViewCast, type ViewItem, type ViewMap, type ViewRef, type ViewTimeline } from '../api';
-import { namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
+import { editorialApi, type StoryMovement, type ViewAnswer, type ViewCast, type ViewItem, type ViewMap, type ViewRef, type ViewTimeline } from '../api';
+import { NOTHING_DRAWN, namesIn, runOn, type ChartView, type PickedChapter } from '../storyChart';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import type { ViewTurn } from '../viewThread';
 import { KIND_WORD, shortName } from '../viewWords';
 import { AboutPlace } from './Found';
 import InView from './InView';
+import StructureBeats from './StructureBeats';
 
 /**
  * The focus beside the conversation (docs/story-shaping-intent.md, "The focus
@@ -29,7 +30,9 @@ import InView from './InView';
  * story arc, each character's arc, the turning points, the themes), with what
  * is not shaped yet and the continuity questions (2026-10-19: "the right hand
  * panel should be where I can see the details of any of the context
- * information being viewed in the main panel").
+ * information being viewed in the main panel"). The structure the story
+ * follows leads it: the pattern in order, with the chapter that carries each
+ * beat, set here. A story with a structure and no chapters yet has that alone.
  *
  * A place with a map has the same, and opens on it: "On the map", the places
  * the drawing marks, in words, each opening beside.
@@ -46,6 +49,8 @@ interface Props {
   /** What the drawing of a story zoomed out shows, for "On the chart"; null when there is none. */
   chart?: ChartView | null;
   onPickChapter?: (chapter: number) => void;
+  /** The story as kept, after something about it was set from here (a beat of its structure placed on a chapter). */
+  onKept?: (storyId: string, kept: StoryMovement) => void;
   /** A record opened beside: by an answer about it ("where did Mara live?") or a name chosen on the drawing. */
   beside?: ViewRef | null;
   onCloseBeside?: () => void;
@@ -110,7 +115,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null, onChanged, under = false }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, onKept, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null, onChanged, under = false }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const art = useContext(PreviewArt);
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
@@ -128,7 +133,9 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
     view = track.held ? { ...track, at, fresh: at >= 0 } : { ...track, at, mode: at >= 0 ? 'question' : null };
     setTrack(view);
   }
-  const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : timeline ? 'timeline' : cast ? 'cast' : 'record');
+  // A story with a structure and no chapters yet has no drawing to open on: its record (its seed, what is decided)
+  // is what is being worked on, and the structure is a view to turn to.
+  const mode: Mode = view.mode ?? (chart && chart.chapters.length ? 'chart' : map ? 'map' : timeline ? 'timeline' : cast ? 'cast' : 'record');
   const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
   if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} onChanged={onChanged} />;
@@ -175,7 +182,8 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
       {ways > 1 ? (
         <div className="uv-focus__switch" role="group" aria-label="How this panel shows it">
           {chart && (
-            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>On the chart</button>
+            // With no chapters there is no chart yet: what this view holds then is the structure the story follows.
+            <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>{chart.chapters.length ? 'On the chart' : 'Its structure'}</button>
           )}
           {map && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'map'} onClick={() => choose('map')}>On the map</button>
@@ -202,7 +210,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
       <div className="uv-focus__body">
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
-          : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
+          : mode === 'chart' && chart ? <OnTheChart universeId={universeId} chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} onKept={onKept} />
             : mode === 'map' && map ? (
               <>
                 {/* Beside a place's map too, and before the map's own words: who rules it and what is found there
@@ -226,8 +234,15 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
  * stakes stand), each character's arc switched on, the turning points and the themes; then what is not
  * shaped yet and the continuity questions. A chapter named here opens like one chosen on the drawing.
  */
-function OnTheChart({ chart, onPickChapter, onOpenBeside }: { chart: ChartView; onPickChapter?: (chapter: number) => void; onOpenBeside?: (ref: ViewRef) => void }) {
-  const { movement, layers, chapters } = chart;
+function OnTheChart({ universeId, chart, onPickChapter, onOpenBeside, onKept }: {
+  universeId: string; chart: ChartView; onPickChapter?: (chapter: number) => void; onOpenBeside?: (ref: ViewRef) => void;
+  onKept?: (storyId: string, kept: StoryMovement) => void;
+}) {
+  const { layers, chapters } = chart;
+  // A story with a structure and nothing drawn yet has the structure alone to read here.
+  const movement = chart.movement ?? NOTHING_DRAWN;
+  // The structure's beats are a layer of the drawing; with no chapters there is no drawing to switch them off on.
+  const structure = chart.structure && (layers.structure || !chapters.length) ? chart.structure : null;
   const tint = new Map(movement.threads.map((t, k) => [t.name, (k % 6) + 1]));
   const names = namesIn(movement);
   const arcs = movement.arcs.filter((a) => layers.arcs.includes(a.thread));
@@ -239,10 +254,15 @@ function OnTheChart({ chart, onPickChapter, onOpenBeside }: { chart: ChartView; 
   const highest = stakes.indexOf(Math.max(...stakes)) + 1;
   const lowest = stakes.indexOf(Math.min(...stakes)) + 1;
   const swatch = (thread: string) => <span className={`uv-story__swatch uv-story__swatch--${tint.get(thread) ?? 1}`} aria-hidden="true" />;
-  const shown = layers.story || arcs.length > 0 || (layers.turns && movement.turns.length > 0) || (layers.themes && movement.themes.length > 0);
+  const storyArc = layers.story && Boolean(chart.movement);
+  const shown = Boolean(structure) || storyArc || arcs.length > 0 || (layers.turns && movement.turns.length > 0) || (layers.themes && movement.themes.length > 0);
   return (
     <div className="uv-arranged">
-      {layers.story && (
+      {structure && (
+        <StructureBeats universeId={universeId} storyId={chart.storyId} structure={structure} chapters={chapters}
+          onKept={(kept) => onKept?.(chart.storyId, kept)} onPickChapter={onPickChapter} />
+      )}
+      {storyArc && (
         <section className="uv-section">
           <h2 className="uv-section__label">Story arc</h2>
           {movement.question && <p className="uv-arranged__field"><span className="uv-arranged__name">The story's question:</span> {movement.question}</p>}
@@ -503,6 +523,14 @@ function PickedPanel({ universeId, picked, onUnpick, onOpenBeside }: { universeI
               <h2 className="uv-section__label">What turns</h2>
               {picked.turns.map((t) => (
                 <p key={`${t.thread}:${t.label}`} className="uv-arranged__field"><span className="uv-arranged__name">{t.label}</span> <span className="uv-arranged__label">({shortName(t.thread)})</span> {t.note}</p>
+              ))}
+            </section>
+          )}
+          {picked.beats.length > 0 && (
+            <section className="uv-section">
+              <h2 className="uv-section__label">{picked.structure ? `In ${picked.structure}, it carries` : 'It carries'}</h2>
+              {picked.beats.map((b) => (
+                <p key={b.name} className="uv-arranged__field"><span className="uv-arranged__name">{b.name}</span> {b.how || b.what}</p>
               ))}
             </section>
           )}

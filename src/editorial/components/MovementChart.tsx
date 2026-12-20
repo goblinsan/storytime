@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { Movement } from '../api';
+import type { Movement, StoryStructure } from '../api';
 import { shortName } from '../viewWords';
 
 /**
@@ -14,6 +14,12 @@ import { shortName } from '../viewWords';
  * open after the last chapter is dashed; continuity questions are marked at
  * their chapter.
  *
+ * The structure the story follows (three-act, the hero's journey...) is a
+ * layer too: under its name, each beat sits at the chapter that carries it,
+ * stacked where a chapter carries several, and the beats no chapter carries
+ * yet are named beside the count. It needs no thread: a story with chapters
+ * and nothing drawn yet shows its chapters with the beats over them.
+ *
  * It is drawn at the width it has, in the app's own type, never shrunk to fit:
  * a story with many chapters scrolls sideways instead. Chapters are what the
  * keyboard moves between (arrow keys step along them); a turning point or a
@@ -22,12 +28,14 @@ import { shortName } from '../viewWords';
  * character beside.
  */
 
-export interface Layers { turns: boolean; story: boolean; themes: boolean; arcs: string[] }
+export interface Layers { turns: boolean; story: boolean; themes: boolean; arcs: string[]; structure: boolean }
 
 interface Props {
   movement: Movement;
   chapters: Array<{ id: string; number: number; title: string }>;
   layers: Layers;
+  /** The structure the story follows, with the chapter that carries each beat; drawn when its layer is on. */
+  structure?: StoryStructure | null;
   picked: number | null;
   onPick: (chapter: number) => void;
   /** Goes into a chapter (a double click on it). */
@@ -66,7 +74,7 @@ function wrapTo(text: string, max: number, width: (t: string) => number, lines: 
   return kept;
 }
 
-export default function MovementChart({ movement, chapters, layers, picked, onPick, onOpenChapter, onOpenThread }: Props) {
+export default function MovementChart({ movement, chapters, layers, structure = null, picked, onPick, onOpenChapter, onOpenThread }: Props) {
   // The width the chart has, and the type it is drawn in, read from the page.
   const frame = useRef<HTMLDivElement>(null);
   const chapterMarks = useRef<Array<SVGGElement | null>>([]);
@@ -116,8 +124,51 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
   turns.forEach((turn, i) => {
     if (kOf(turn.thread) === 0) aboveUsed.set(turn.chapter, (aboveUsed.get(turn.chapter) ?? 0) + wrapped[i].length * LINE + 4);
   });
-  const top = layers.story ? 96 : 24;
-  const y0 = top + (aboveUsed.size ? ABOVE + Math.max(...aboveUsed.values()) : 12);
+  // The story arc is drawn only where there are stakes to draw: a story nothing has been drawn for has none.
+  const storyArc = layers.story && movement.tension.length > 0;
+
+  // The structure, as a band under the story arc: its name and how much of it is placed, then each chapter's
+  // beats stacked at that chapter, in the structure's own order.
+  const band = layers.structure ? structure : null;
+  const bandFrom = storyArc ? 96 : 6;
+  const HEAD = LINE + 12;
+  const PILL = 6;
+  const carried = band ? band.beats.filter((b) => b.chapter !== null && b.chapter >= 1 && b.chapter <= n) : [];
+  const beatLines = carried.map((b) => wrapTo(b.name, labelMax - 14, plain, 2));
+  const tall = (lines: string[]) => lines.length * LINE + PILL;
+  const stacked = new Map<number, number>();
+  const pills = carried.map((beat, i) => {
+    const lines = beatLines[i];
+    const wide = Math.max(...lines.map(plain)) + 16;
+    const from = stacked.get(beat.chapter!) ?? 0;
+    stacked.set(beat.chapter!, from + tall(lines) + 4);
+    return { beat, lines, wide, from, cx: Math.min(W - 4 - wide / 2, Math.max(4 + wide / 2, x(beat.chapter!))) };
+  });
+  const bandBody = stacked.size ? Math.max(...stacked.values()) : 0;
+  // The beats no chapter carries yet, named beside the count for as far as the width allows.
+  const waiting = band ? band.beats.filter((b) => b.chapter === null).map((b) => b.name) : [];
+  const counted = !band ? '' : carried.length === 0 ? `${band.name} · none of its ${band.beats.length} beats placed yet`
+    : `${band.name} · ${carried.length} of ${band.beats.length} beats placed`;
+  const named = (names: string[], room: number) => {
+    let shown = '';
+    for (let i = 0; i < names.length; i += 1) {
+      const next = shown ? `${shown}, ${names[i]}` : names[i];
+      const rest = names.length - i - 1;
+      if (plain(`${next}${rest ? `, and ${rest} more` : ''}`) > room) return shown ? `${shown}, and ${names.length - i} more` : '';
+      shown = next;
+    }
+    return shown;
+  };
+  const lead = ' · no chapter yet: ';
+  const yet = band && carried.length > 0 && waiting.length > 0
+    ? named(waiting, W - 28 - bold('STRUCTURE') - 12 - plain(counted) - plain(lead)) : '';
+
+  // The chapters are numbered again at the head of the band when it holds a beat: the chart's own chapter names
+  // are at its foot, which a short window may not reach, and a beat is read against its chapter.
+  const NUMBERS = band && bandBody ? LINE : 0;
+  const top = band ? bandFrom + HEAD : storyArc ? 96 : 24;
+  const beatsFrom = top + NUMBERS + 4;
+  const y0 = top + (band && bandBody ? NUMBERS + bandBody + 10 : 0) + (aboveUsed.size ? ABOVE + Math.max(...aboveUsed.values()) : 12);
 
   // A thread that meets the first one is drawn in beside it where they meet, always in the same
   // place, so it never swaps with another; where it is apart it keeps its own lane, below them.
@@ -185,7 +236,7 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
   const height = columnEnd + LINE * (1 + Math.max(1, ...titles.map((t) => t.length))) + 12;
 
   // The stakes, as a line across the top: high stakes higher.
-  const stakes = movement.tension.map((v, i) => ({ x: x(i + 1), y: 40 + (1 - v) * 44 }));
+  const stakes = storyArc ? movement.tension.map((v, i) => ({ x: x(i + 1), y: 40 + (1 - v) * 44 })) : [];
   const step = (i: number) => (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(chapters[i].number); }
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -200,7 +251,7 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
     <div ref={frame} className="uv-story__drawing">
       <svg className="uv-mv" width={W} height={height} viewBox={`0 0 ${W} ${height}`} role="group"
         aria-label={`How it moves across its ${n} chapters${movement.question ? `: ${movement.question}` : ''}`}>
-        {layers.story && (
+        {storyArc && (
           <g>
             <text x="14" y="22"><tspan className="uv-mv__band">STORY ARC</tspan><tspan className="uv-mv__note" dx="8">the stakes, chapter by chapter</tspan></text>
             <path className="uv-mv__stakes" d={pathOf(stakes)} />
@@ -222,6 +273,29 @@ export default function MovementChart({ movement, chapters, layers, picked, onPi
             ))}
           </g>
         ))}
+
+        {/* The structure it follows: its name and how much of it is placed, then each beat at the chapter that
+            carries it. A beat opens its chapter, as a turning point does. */}
+        {band && (
+          <g>
+            <text x="14" y={bandFrom + LINE}>
+              <tspan className="uv-mv__band">STRUCTURE</tspan>
+              <tspan className="uv-mv__note" dx="8">{counted}{yet ? `${lead}${yet}` : ''}</tspan>
+            </text>
+            {NUMBERS > 0 && chapters.map((ch) => (
+              <text key={ch.id} className="uv-mv__beatchapter" x={x(ch.number)} y={top + NUMBERS - Math.round((LINE - cap) / 2)} textAnchor="middle" aria-hidden="true">{ch.number}</text>
+            ))}
+            {pills.map(({ beat, lines, wide, from, cx }) => (
+              <g key={beat.key} className="uv-mv__beat" onClick={() => onPick(beat.chapter!)}>
+                <rect className="uv-mv__beatmark" x={cx - wide / 2} y={beatsFrom + from} width={wide} height={tall(lines)} rx="4" />
+                {lines.map((line, j) => (
+                  <text key={`${j}:${line}`} className="uv-mv__beatname" x={cx} y={beatsFrom + from + PILL / 2 + cap + j * LINE + Math.round((LINE - cap) / 2) - 1} textAnchor="middle">{line}</text>
+                ))}
+                <title>{`${beat.name}: ${beat.what}${beat.how ? ` Here: ${beat.how}` : ''}`}</title>
+              </g>
+            ))}
+          </g>
+        )}
 
         {/* Themes, as bands along their thread. */}
         {layers.themes && movement.themes.map((t, i) => {

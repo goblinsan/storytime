@@ -230,8 +230,9 @@ export default function UniverseView() {
   const wide = window.innerWidth;
   const treeMost = Math.max(200, Math.round(Math.min(520, wide * 0.32, wide - (sizes[panelKey] ?? (zoomed ? 320 : 416)) - MIDDLE)));
   const panelMost = Math.max(260, Math.round(Math.min(720, wide * 0.4, wide - (sizes.tree ?? 272) - MIDDLE)));
-  const chart: ChartView | null = item.data && keptHere?.movement
-    ? { storyTitle: item.data.name, movement: keptHere.movement, chapters: keptHere.chapters, layers } : null;
+  // What the panel reads beside a story zoomed out: its drawing, the structure it follows, or both.
+  const chart: ChartView | null = item.data && keptHere && (keptHere.movement || keptHere.structure)
+    ? { storyId: item.data.id, storyTitle: item.data.name, movement: keptHere.movement, structure: keptHere.structure, chapters: keptHere.chapters, layers } : null;
   const about: ViewRef | null = item.data ? { kind: item.data.kind, id: item.data.id, name: item.data.name } : null;
   // Who belongs to what is in view, for the list on the left ("if i'm working on a specific character, then i
   // should be able to easily get to the others they interact with - could change per context"): the people tied
@@ -302,7 +303,7 @@ export default function UniverseView() {
           </aside>
         ) : (
           <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
-            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline} cast={cast}
+            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} onKept={onKept} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline} cast={cast}
             beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)}
             // A link or a shelf set from a record: what is in view is read again, and so is the list, which shows shelves.
             onChanged={() => { item.retry(); tree.retry(); }} under={under} />

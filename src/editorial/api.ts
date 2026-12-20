@@ -2660,6 +2660,31 @@ export const editorialApi = {
     return readStages<StoryMovement>(response, onStage);
   },
 
+  /** Sets the structure a story follows (three-act, the hero's journey...), or none; the story comes back as kept. */
+  async setStructure(universeId: string, storyId: string, key: string | null): Promise<StoryMovement> {
+    return request<StoryMovement>('PUT', `/universe-view/${encodeURIComponent(universeId)}/structure/${encodeURIComponent(storyId)}`, { body: { key } });
+  },
+
+  /** Places a beat of the story's structure on a chapter by hand, or says no chapter carries it yet. */
+  async placeBeat(universeId: string, storyId: string, beat: string, chapterId: string | null): Promise<StoryMovement> {
+    return request<StoryMovement>('PUT', `/universe-view/${encodeURIComponent(universeId)}/structure/${encodeURIComponent(storyId)}/beats/${encodeURIComponent(beat)}`, { body: { chapterId } });
+  },
+
+  /** Has the agent find which chapter carries each beat the author has not placed; `onStage` hears where it has got to. */
+  async placeBeats(universeId: string, storyId: string, { signal, onStage }: { signal?: AbortSignal; onStage?: (stage: ViewStage) => void } = {}): Promise<StoryMovement> {
+    const response = await fetch(`${API_BASE}/universe-view/${encodeURIComponent(universeId)}/structure/${encodeURIComponent(storyId)}/place`, {
+      method: 'POST',
+      signal,
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.error === 'string' ? error.error : `Its beats could not be placed (${response.status}).`);
+    }
+    return readStages<StoryMovement>(response, onStage);
+  },
+
   /**
    * The universe's pictures for Inspiration, each with whether it has depth, and whether depth can be given here:
    * by the author's ChatGPT, through Codex, whatever agent answers ('chatgpt'), not yet (`depthNote` says why), or
@@ -2884,6 +2909,10 @@ export interface ViewItem {
   tellings?: Array<{ id: string; title: string; type: string }>;
   summary?: string; prose?: string;
   story?: { id: string; name: string };
+  /** A chapter's place in its story: which chapter it is, of how many. */
+  position?: { number: number; of: number } | null;
+  /** The structure a story follows (or the story a chapter in view belongs to), with where its beats land. */
+  structure?: StoryStructure | null;
   act?: string | null;
   previous?: { id: string; title: string } | null;
   next?: { id: string; title: string } | null;
@@ -2982,9 +3011,43 @@ export interface Movement {
   unshaped: Array<{ after: number; question: string }>;
   flags: Array<{ chapter: number; text: string }>;
 }
+/**
+ * The structure a story follows (server/storyStructures.js): a common pattern such as three-act or the hero's
+ * journey, with its parts and, for each beat in order, the chapter of this story that carries it now.
+ */
+export interface StoryStructure {
+  key: string;
+  name: string;
+  summary: string;
+  /** The story whose choice it is, when what is in view is a telling of that story; null for the story itself. */
+  of: { id: string; title: string } | null;
+  parts: Array<{ key: string; name: string; usually: string }>;
+  beats: StoryBeat[];
+  placedAt: string | null;
+  /** The chapters have changed since the collaborator placed the beats it placed. */
+  stale: boolean;
+}
+export interface StoryBeat {
+  key: string;
+  part: string;
+  name: string;
+  what: string;
+  /** Where in a story it usually falls, in words: "about a quarter of the way in". */
+  usually: string;
+  /** The chapter that carries it, by the number it has now; null when none does yet. */
+  chapter: number | null;
+  chapterTitle: string;
+  /** How that chapter carries it, in the collaborator's words, when it placed it. */
+  how: string;
+  /** Who placed it: the author (a chapter, or none), the collaborator, or nobody yet. */
+  by: 'author' | 'agent' | null;
+}
 export interface StoryMovement {
   movement: Movement | null;
   drawnAt: string | null;
   stale: boolean;
   chapters: Array<{ id: string; number: number; title: string }>;
+  /** The structure it follows, or null; and the structures there are to choose between. */
+  structure: StoryStructure | null;
+  structures: Array<{ key: string; name: string; summary: string }>;
 }

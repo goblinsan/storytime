@@ -23,7 +23,8 @@ import { BoundaryError } from '../../runner/boundary.js';
 import { NotDrawn, cannotDraw, codexReady, drawWithCodex } from '../codexDraw.js';
 import { FAR_PROMPT, OUTLINE_PROMPT, depthOffer } from '../pictureLayers.js';
 import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
-import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
+import { buildMovementPrompt, chapterLines, fingerprintOf, readMovement } from '../storyMovement.js';
+import { beatsToPlace, buildPlacingPrompt, keptStructure, readPlacing, structureByKey, structureChoices, structureView } from '../storyStructures.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 import { buildFamilyTrees } from '../story-harness/familyTree.js';
 import { readEdge } from '../tieWords.js';
@@ -724,9 +725,10 @@ export async function viewItem(universeId, kind, itemId) {
     return item;
   }
   if (kind === 'story') {
-    const w = await db.get(`SELECT id, title, type, description, metadata FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL`, itemId, universeId);
+    const w = await db.get(`SELECT id, title, type, description, metadata, adapted_from_id AS "adaptedFromId"
+      FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL`, itemId, universeId);
     if (!w) return null;
-    const shape = (parseJson(w.metadata, {}) ?? {}).shape ?? {};
+    const shape = shapeOf(w);
     const story = (await storiesOf(universeId)).find((s) => s.id === w.id);
     const chapters = await db.all(`SELECT id, part_number AS number, title, description, length(content)::int AS "proseLength"
       FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at`, w.id);
@@ -742,6 +744,8 @@ export async function viewItem(universeId, kind, itemId) {
       openQuestions: Array.isArray(shape.openQuestions) ? shape.openQuestions : [],
       startedFrom: Array.isArray(shape.startedFrom) ? shape.startedFrom.filter((s) => s.id) : [],
       chapters, tellings: story?.tellings ?? [],
+      // The structure it follows, with the chapter that carries each beat: what the conversation paces it by.
+      structure: await structureOf(w, await chaptersFor(w.id, { prose: false })),
     };
   }
   if (kind === 'chapter') {
@@ -750,8 +754,10 @@ export async function viewItem(universeId, kind, itemId) {
       FROM derivative_works p JOIN derivative_works w ON w.id = p.parent_id LEFT JOIN arc_acts a ON a.id = p.act_id
       WHERE p.id = ? AND p.project_id = ?`, itemId, universeId);
     if (!p) return null;
-    const siblings = await db.all('SELECT id, title FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at', p.storyId);
+    const siblings = await chaptersFor(p.storyId, { prose: false });
     const at = siblings.findIndex((s) => s.id === p.id);
+    const neighbor = (c) => (c ? { id: c.id, title: c.title } : null);
+    const work = await db.get('SELECT id, title, metadata, adapted_from_id AS "adaptedFromId" FROM derivative_works WHERE id = ?', p.storyId);
     return {
       kind, id: p.id, name: p.title, detail: p.number ? `Chapter ${p.number}` : null,
       // Who is in it: the friend in the conversation, the people in the memory.
@@ -759,7 +765,10 @@ export async function viewItem(universeId, kind, itemId) {
       summary: p.description || '', prose: p.content || '',
       story: { id: p.storyId, name: p.storyTitle },
       act: p.actNumber ? `Act ${p.actNumber}${p.actTitle ? `, ${p.actTitle}` : ''}` : null,
-      previous: siblings[at - 1] ?? null, next: siblings[at + 1] ?? null,
+      previous: neighbor(siblings[at - 1]), next: neighbor(siblings[at + 1]),
+      // Where it sits in its story, and the structure the story follows: which of its beats this chapter carries.
+      position: at >= 0 ? { number: at + 1, of: siblings.length } : null,
+      structure: work ? await structureOf(work, siblings) : null,
     };
   }
   return null;
@@ -1139,20 +1148,60 @@ router.post('/:id/keep/:keptId/undo', async (req, res) => {
   return res.json({ undone, leftAsIs });
 });
 
-/** A story's chapters in order, with what the movement is drawn from. */
-async function chaptersFor(storyId) {
-  const rows = await db.all(`SELECT id, part_number AS number, title, description, content AS prose,
+/**
+ * A story's chapters in order, numbered as they stand (1, 2, 3: the numbers the drawing and the conversation
+ * use), with what the movement is drawn from. Without their prose when only their order and state are wanted.
+ */
+async function chaptersFor(storyId, { prose = true } = {}) {
+  const rows = await db.all(`SELECT id, title, description, ${prose ? 'content AS prose,' : ''}
       length(content)::int AS length, updated_at AS "updatedAt"
     FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at`, storyId);
   return rows.map((c, i) => ({ ...c, number: i + 1 }));
 }
 
+/** What is decided about a work, kept with it: its seed, premise, decisions, drawing and structure. */
+function shapeOf(work) {
+  return (parseJson(work.metadata, {}) ?? {}).shape ?? {};
+}
+
+/** The story a work retells, followed back to where it began; the work itself when it is no telling. */
+async function storyRetold(work) {
+  let at = work;
+  for (let steps = 0; at.adaptedFromId && steps < 5; steps += 1) {
+    const above = await db.get('SELECT id, title, metadata, adapted_from_id AS "adaptedFromId" FROM derivative_works WHERE id = ? AND parent_id IS NULL', at.adaptedFromId);
+    if (!above) break;
+    at = above;
+  }
+  return at;
+}
+
+/**
+ * The structure a work follows (server/storyStructures.js), with the chapter of its own that carries each beat;
+ * null when it follows none. Which structure is the story's choice, and a telling follows its story's; where
+ * the beats land is each work's own.
+ */
+async function structureOf(work, chapters) {
+  const story = await storyRetold(work);
+  const structure = structureByKey(keptStructure(shapeOf(story)).key);
+  if (!structure) return null;
+  return structureView(structure, keptStructure(shapeOf(work)).placed[structure.key], chapters, {
+    of: story.id === work.id ? null : { id: story.id, title: story.title },
+    fingerprint: fingerprintOf(chapters),
+  });
+}
+
+/** Writes what is kept of a work's structure, leaving the rest of its shape as it is. */
+const keepStructure = (workId, value) => db.run(`UPDATE derivative_works SET metadata = jsonb_set(
+    jsonb_set(COALESCE(metadata, '{}'::jsonb), '{shape}', COALESCE(metadata->'shape', '{}'::jsonb), true),
+    '{shape,structure}', ?::jsonb, true) WHERE id = ?`, JSON.stringify(value), workId);
+
 /** A story in this universe, with the movement kept for it and whether its chapters have changed since. */
 async function storyWithMovement(universeId, storyId) {
-  const story = await db.get('SELECT id, title, metadata FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL', storyId, universeId);
+  const story = await db.get(`SELECT id, title, metadata, adapted_from_id AS "adaptedFromId"
+    FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL`, storyId, universeId);
   if (!story) return null;
   const chapters = await chaptersFor(story.id);
-  const kept = (parseJson(story.metadata, {}) ?? {}).shape?.movement ?? null;
+  const kept = shapeOf(story).movement ?? null;
   return {
     story,
     chapters,
@@ -1161,6 +1210,9 @@ async function storyWithMovement(universeId, storyId) {
       drawnAt: kept?.drawnAt ?? null,
       stale: Boolean(kept && kept.fingerprint !== fingerprintOf(chapters)),
       chapters: chapters.map((c) => ({ id: c.id, number: c.number, title: c.title })),
+      // The structure it follows, with the chapter that carries each beat, and the ones there are to choose between.
+      structure: await structureOf(story, chapters),
+      structures: structureChoices(),
     },
   };
 }
@@ -1211,13 +1263,114 @@ router.post('/:id/movement/:storyId', async (req, res) => {
         jsonb_set(COALESCE(metadata, '{}'::jsonb), '{shape}', COALESCE(metadata->'shape', '{}'::jsonb), true),
         '{shape,movement}', ?::jsonb, true) WHERE id = ?`,
     JSON.stringify({ drawnAt, fingerprint: fingerprintOf(chapters), movement }), story.id);
-    const body = { movement, drawnAt, stale: false, chapters: chapters.map((c) => ({ id: c.id, number: c.number, title: c.title })) };
+    const body = (await storyWithMovement(universe.id, story.id)).body;
     if (!streaming) return res.json(body);
     say({ stage: 'answer', answer: body });
     return res.end();
   } catch (error) {
     if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
     console.warn(`universe view movement: ${error.message}`);
+    if (!streaming) return res.status(502).json({ error: error.message });
+    say({ stage: 'error', error: error.message });
+    return res.end();
+  } finally {
+    clearInterval(beat);
+  }
+});
+
+/**
+ * Sets the structure a story follows, or none (server/storyStructures.js). Chosen from a telling, it is set on
+ * the story the telling retells, since the choice is the story's. Where its beats were placed is kept for each
+ * structure, so choosing another and coming back loses nothing.
+ */
+router.put('/:id/structure/:storyId', async (req, res) => {
+  const found = await storyWithMovement(req.params.id, req.params.storyId);
+  if (!found) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  const key = req.body?.key ?? null;
+  if (key !== null && !structureByKey(key)) return res.status(400).json({ error: 'There is no such structure.' });
+  const story = await storyRetold(found.story);
+  await keepStructure(story.id, { ...keptStructure(shapeOf(story)), key });
+  return res.json((await storyWithMovement(req.params.id, req.params.storyId)).body);
+});
+
+/**
+ * Places a beat on a chapter by hand, or says that no chapter carries it yet. What the author places stays
+ * where they put it: the collaborator places only the beats the author has not.
+ */
+router.put('/:id/structure/:storyId/beats/:beat', async (req, res) => {
+  const found = await storyWithMovement(req.params.id, req.params.storyId);
+  if (!found) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  const view = found.body.structure;
+  if (!view) return res.status(409).json({ error: 'It follows no structure yet. Choose one first.' });
+  const beat = view.beats.find((b) => b.key === req.params.beat);
+  if (!beat) return res.status(404).json({ error: `That is not a beat of ${view.name}.` });
+  const chapterId = req.body?.chapterId ?? null;
+  const chapter = chapterId === null ? null : found.chapters.find((c) => c.id === chapterId);
+  if (chapterId !== null && !chapter) return res.status(400).json({ error: 'That chapter is not in this story.' });
+  const own = keptStructure(shapeOf(found.story));
+  const placing = own.placed[view.key] ?? {};
+  // The collaborator's words for how a chapter carries it stay only while it stays on that chapter.
+  const how = chapter && chapter.number === beat.chapter ? beat.how : '';
+  await keepStructure(found.story.id, {
+    ...own,
+    placed: { ...own.placed, [view.key]: { ...placing, beats: { ...(placing.beats ?? {}), [beat.key]: { chapterId, how, by: 'author' } } } },
+  });
+  return res.json((await storyWithMovement(req.params.id, req.params.storyId)).body);
+});
+
+/**
+ * Asks the collaborator which chapter carries each beat the author has not placed, and keeps what it finds
+ * with the story. Asked for as a stream, it says what it is doing as it goes, as drawing the movement does.
+ * A beat it leaves out is left with no chapter: that is the gap the structure is there to show.
+ */
+router.post('/:id/structure/:storyId/place', async (req, res) => {
+  const universe = await db.get(`SELECT id, title FROM stories WHERE id = ? AND type = 'universe'`, req.params.id);
+  const found = universe ? await storyWithMovement(universe.id, req.params.storyId) : null;
+  if (!found) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  const view = found.body.structure;
+  if (!view) return res.status(409).json({ error: 'It follows no structure yet. Choose one first.' });
+  if (!found.chapters.length) return res.status(409).json({ error: 'It has no chapters yet to place its beats on.' });
+  if (!beatsToPlace(view).length) return res.status(409).json({ error: 'You have placed every beat yourself, so there is nothing left to place.' });
+  if (!agentEnabled()) return res.status(503).json({ error: 'No agent is answering. Choose one in Desk settings, or start the workstation\'s. You can still place each beat by hand.' });
+
+  const streaming = /text\/event-stream/.test(req.get('accept') ?? '');
+  const say = (event) => { if (streaming && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+  if (streaming) {
+    res.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+  }
+  const stopped = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) stopped.abort(); });
+  let beat = null;
+  try {
+    const { story, chapters } = found;
+    say({ stage: 'reading', text: `Reading the ${chapters.length} ${chapters.length === 1 ? 'chapter' : 'chapters'} of ${story.title}` });
+    const shaped = await viewItem(universe.id, 'story', story.id);
+    const prompt = buildPlacingPrompt({ universe, story: { title: story.title, ...shaped }, view, chapterLines: chapterLines(chapters) });
+    say({ stage: 'asking', text: `${agentLabel()} is finding which chapter carries each beat of ${view.name}` });
+    const started = Date.now();
+    beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
+    const raw = await runAgent(prompt, { signal: stopped.signal });
+    const placed = readPlacing(raw, { view, chapterCount: chapters.length });
+    if (!placed) throw new Error('What came back placed nothing that could be read. Ask again, or place each beat by hand.');
+    // Read again before writing: the author may have placed one by hand while this was being asked.
+    const fresh = await storyWithMovement(universe.id, story.id);
+    const own = keptStructure(shapeOf(fresh.story));
+    const placing = own.placed[view.key] ?? {};
+    const beats = { ...(placing.beats ?? {}) };
+    for (const b of beatsToPlace(fresh.body.structure ?? view)) {
+      const at = placed.get(b.key);
+      if (at) beats[b.key] = { chapterId: chapters[at.chapter - 1].id, how: at.how, by: 'agent' };
+      else delete beats[b.key];
+    }
+    await keepStructure(story.id, { ...own, placed: { ...own.placed, [view.key]: { placedAt: new Date().toISOString(), fingerprint: fingerprintOf(chapters), beats } } });
+    const body = (await storyWithMovement(universe.id, story.id)).body;
+    if (!streaming) return res.json(body);
+    say({ stage: 'answer', answer: body });
+    return res.end();
+  } catch (error) {
+    if (stopped.signal.aborted) return res.destroyed ? undefined : res.end();
+    console.warn(`universe view structure: ${error.message}`);
     if (!streaming) return res.status(502).json({ error: error.message });
     say({ stage: 'error', error: error.message });
     return res.end();
