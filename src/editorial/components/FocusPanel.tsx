@@ -375,7 +375,7 @@ function OnTheTimeline({ timeline, onOpenBeside }: { timeline: ViewTimeline; onO
       {when(e) ? <span className="uv-arranged__label">{when(e)} </span> : null}
       {open(e)}
       {e.summary ? <> {e.summary}</> : null}
-      {e.inside ? <span className="uv-arranged__label"> Holds {e.inside} more.</span> : null}
+      {e.inside ? <span className="uv-arranged__label"> Holds {e.inside} {e.inside === 1 ? 'event' : 'events'}.</span> : null}
     </p>
   );
   return (
@@ -383,6 +383,9 @@ function OnTheTimeline({ timeline, onOpenBeside }: { timeline: ViewTimeline; onO
       <section className="uv-section">
         <h2 className="uv-section__label">In order</h2>
         {timeline.events.length === 0 && <p className="uv-arranged__field uv-muted">Nothing here has a year yet.</p>}
+        {timeline.unordered && timeline.unordered.length > 0 && (
+          <p className="uv-arranged__field uv-muted">Within {timeline.unordered.join(' and ')} the order is not recorded; those are by name.</p>
+        )}
         {timeline.events.map(row)}
       </section>
       {timeline.undated.length > 0 && (

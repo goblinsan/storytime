@@ -705,3 +705,58 @@ describe('where creatures are found', () => {
   });
 });
 
+describe('events that share a year, in the order their own dates give', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const made = {};
+
+  beforeAll(async () => {
+    const add = async (key, title, date, parent = null) => {
+      made[key] = (await request(app).post('/api/events').send({ projectId: U, title, date })).body.id;
+      if (parent) await request(app).patch(`/api/events/${made[key]}`).send({ parentId: parent });
+    };
+    await add('glassing', 'The Glassing of the Port', 'Year 410');
+    // Named so that the wording of their dates, and their titles, both sort them wrongly.
+    await add('withdraw', 'A Fleet Withdraws', 'Year 410, fifth day', made.glassing);
+    await add('ultimatum', 'The Ultimatum', 'Year 410, first day', made.glassing);
+    await add('losses', 'Counting the Losses', 'Year 410, fourth day', made.glassing);
+    await add('blockade', 'The Blockade Closes', 'Year 410, second day', made.glassing);
+    await add('fire', 'The Fire', 'Year 410, third day', made.glassing);
+    // Four with one date between them and nothing said of their order.
+    await add('breach', 'The Breach of the Wall', 'Year 411');
+    for (const name of ['Holding the Wall', 'Static', 'The Gate Falls']) await add(name, name, 'Year 411, the Hour of the Falling Star', made.breach);
+  });
+
+  it('draws them in the order the dates say, not the order of the dates\' wording', async () => {
+    const { timeline } = await item('event', made.glassing);
+    expect(timeline.events.map((e) => e.name)).toEqual(['The Ultimatum', 'The Blockade Closes', 'The Fire', 'Counting the Losses', 'A Fleet Withdraws']);
+    expect(timeline.unordered).toEqual([]);
+  });
+
+  it('lets what is recorded as coming before what have the last word', async () => {
+    // The fire is recorded as coming before the ultimatum, whatever the days say.
+    await db.run('UPDATE timeline_events SET before_event_ids = ? WHERE id = ?', JSON.stringify([made.ultimatum]), made.fire);
+    const { timeline } = await item('event', made.glassing);
+    const names = timeline.events.map((e) => e.name);
+    expect(names.indexOf('The Fire')).toBeLessThan(names.indexOf('The Ultimatum'));
+    await db.run("UPDATE timeline_events SET before_event_ids = '[]' WHERE id = ?", made.fire);
+  });
+
+  it('says which years hold several events with no order recorded, and does not pretend to one', async () => {
+    const { timeline } = await item('event', made.breach);
+    expect(timeline.unordered).toEqual([411]);
+    expect(timeline.events.map((e) => e.name)).toEqual(['Holding the Wall', 'Static', 'The Gate Falls']);
+  });
+
+  it('counts the events lying inside the ones drawn, so the list and the line add up', async () => {
+    const whole = await item('timeline', 'all');
+    expect(whole.timeline.events.length + whole.timeline.undated.length + whole.timeline.more).toBe(whole.timeline.total);
+    expect((await item('event', made.glassing)).timeline.more).toBe(0);
+  });
+
+  it('lists them on the left in the same order the line draws them', async () => {
+    const { body } = await request(app).get(`/api/universe-view/${U}/tree`);
+    const glassing = body.groups.find((g) => g.kind === 'event').items.find((e) => e.id === made.glassing);
+    expect(glassing.children.map((e) => e.name)).toEqual(['The Ultimatum', 'The Blockade Closes', 'The Fire', 'Counting the Losses', 'A Fleet Withdraws']);
+  });
+});
+

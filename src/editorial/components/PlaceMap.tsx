@@ -90,6 +90,9 @@ export default function PlaceMap({ of, maps, shown: map, onShow, chosen, onChoos
               key={p.id}
               className={`uv-pin uv-pin--${sides.get(p.id) ?? (p.x > 0.6 ? 'left' : 'right')}${p.guessed ? ' uv-pin--guessed' : ''}${p.id === chosen ? ' uv-pin--chosen' : ''}`}
               style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
+              // The whole mark takes a press, the dot as well as the name: the button inside is what the keyboard
+              // reaches, and its press comes up through here.
+              onClick={() => onChoose(p)} onDoubleClick={() => onGoIn(p.id)}
             >
               <span className="uv-pin__dot" aria-hidden="true" />
               {/* The name sits on a plate of its own, so it reads over any picture; the control inside stays a plain link. */}
@@ -97,7 +100,6 @@ export default function PlaceMap({ of, maps, shown: map, onShow, chosen, onChoos
                 <button
                   type="button" className="editorial-link" aria-current={p.id === chosen ? 'true' : undefined}
                   title={`${p.name}${p.detail ? `, ${p.detail}` : ''}${p.guessed ? ' (a suggested position)' : ''}${p.hasMap ? ', with a map of its own' : ''}`}
-                  onClick={() => onChoose(p)} onDoubleClick={() => onGoIn(p.id)}
                 >
                   {p.name}
                 </button>

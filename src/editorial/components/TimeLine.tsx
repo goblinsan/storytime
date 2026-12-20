@@ -68,7 +68,9 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
       <div className="uv-time__bar">
         <span className="uv-time__what">{of}</span>
         <span className="uv-time__count">
-          {count} {count === 1 ? 'event' : 'events'}{first !== null ? (first === last ? `, ${first}` : `, ${first} to ${last}`) : ''}
+          {/* The list counts every event; the line draws the ones at this level. Saying how many lie inside them
+              is what makes the two numbers agree ("28" beside "10"). */}
+          {count} {count === 1 ? 'event' : 'events'}{timeline.more ? `, ${timeline.more} more inside ${count === 1 ? 'it' : 'them'}` : ''}{first !== null ? (first === last ? `, ${first}` : `, ${first} to ${last}`) : ''}
         </span>
       </div>
       <div className="uv-time__stage" ref={stage}>
@@ -88,15 +90,17 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
               const top = OVER + (drawn.rows - 1 - p.row) * rowHeight;
               return (
                 <Fragment key={p.id}>
-                  {p.span && <span className="uv-time__span" style={{ left: `${p.x}px`, width: `${p.x2 - p.x}px`, top: `${line}px` }} aria-hidden="true" />}
+                  {/* The whole mark takes a press, not only the letters of its name: the bar, the dot and the plate all
+                      choose the event, and a double click on any of them goes into it. The button inside the plate
+                      is what the keyboard reaches; its press comes up through the plate. */}
+                  {p.span && <span className="uv-time__span" style={{ left: `${p.x}px`, width: `${p.x2 - p.x}px`, top: `${line}px` }} aria-hidden="true" onClick={() => onChoose(e)} onDoubleClick={() => onGoIn(e.id)} />}
                   <span className="uv-time__stem" style={{ left: `${p.x}px`, top: `${top + rowHeight - 4}px`, height: `${line - (top + rowHeight - 4)}px` }} aria-hidden="true" />
-                  <span className={`uv-time__dot${e.inside ? ' uv-time__dot--holds' : ''}${p.id === chosen ? ' uv-time__dot--chosen' : ''}`} style={{ left: `${p.x}px`, top: `${line}px` }} aria-hidden="true" />
+                  <span className={`uv-time__dot${e.inside ? ' uv-time__dot--holds' : ''}${p.id === chosen ? ' uv-time__dot--chosen' : ''}`} style={{ left: `${p.x}px`, top: `${line}px` }} aria-hidden="true" onClick={() => onChoose(e)} onDoubleClick={() => onGoIn(e.id)} />
                   {/* The name sits on a plate of its own; the control inside stays a plain link, as a place's mark does. */}
-                  <span className={`uv-time__plate${p.id === chosen ? ' uv-time__plate--chosen' : ''}`} style={{ left: `${p.left}px`, top: `${top}px` }}>
+                  <span className={`uv-time__plate${p.id === chosen ? ' uv-time__plate--chosen' : ''}`} style={{ left: `${p.left}px`, top: `${top}px` }} onClick={() => onChoose(e)} onDoubleClick={() => onGoIn(e.id)}>
                     <button
                       type="button" className="editorial-link" aria-current={p.id === chosen ? 'true' : undefined}
-                      title={`${e.name}${e.date ? `, ${e.date}` : when(e) ? `, ${when(e)}` : ''}${e.inside ? `. Holds ${e.inside} more.` : ''}`}
-                      onClick={() => onChoose(e)} onDoubleClick={() => onGoIn(e.id)}
+                      title={`${e.name}${e.date ? `, ${e.date}` : when(e) ? `, ${when(e)}` : ''}${e.inside ? `. Holds ${e.inside} ${e.inside === 1 ? 'event' : 'events'}.` : ''}`}
                     >
                       {e.name}
                     </button>
@@ -124,6 +128,13 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
           <strong>{chosenHere.name}</strong>
           {chosenHere.date ? `, ${chosenHere.date}. ` : '. '}
           {chosenHere.summary || 'Nothing is written about it yet.'}
+        </p>
+      )}
+      {/* Several events in one year with nothing recorded of their order: shown by name, and said so, sooner
+          than an order nobody wrote down be drawn as if it were known. */}
+      {timeline.unordered && timeline.unordered.length > 0 && (
+        <p className="uv-time__unordered">
+          The order of the events within {timeline.unordered.join(' and ')} is not recorded, so they are shown by name.
         </p>
       )}
       <p className="uv-map__hint">

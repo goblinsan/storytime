@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheck, faImage, faLayerGroup, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { DESK_BUILD } from '../account';
@@ -108,7 +108,12 @@ export default function InspirationGallery() {
     if (shown) setFresh((f) => f.filter((id) => id !== shown.id));
     navigate(inspirationPath(universeId, pictures[(at + by + pictures.length) % pictures.length].id), { replace: true });
   };
-  const back = () => navigate(viewPath(universeId), { state: { whole: true }, replace: true });
+  // Close goes back to where Inspiration was opened from (kept from the first arrival: stepping between pictures
+  // replaces the address and would lose it), and to the universe as a whole when it was opened by its address.
+  const cameFrom = useRef((useLocation().state as { from?: string } | null)?.from ?? null);
+  const back = () => (cameFrom.current
+    ? navigate(cameFrom.current, { replace: true })
+    : navigate(viewPath(universeId), { state: { whole: true }, replace: true }));
   const sawEnding = (key: string | undefined) => {
     if (!key) return;
     setSeen((was) => {

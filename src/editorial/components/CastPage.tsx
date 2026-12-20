@@ -118,6 +118,8 @@ export default function CastPage({ universeId, of, cast, chosen, onChoose, onGoI
         )}
       </div>
 
+      <p className="uv-map__hint">Choose someone to open them beside. Double-click to go to them.</p>
+
       {cast.main.length > 0 && (
         <section className="uv-cast__part" aria-label="Main characters">
           <h2 className="uv-cast__label">Main characters</h2>
@@ -171,7 +173,6 @@ export default function CastPage({ universeId, of, cast, chosen, onChoose, onGoI
         )}
       </section>
 
-      <p className="uv-map__hint">Choose someone to open them beside. Double-click to go to them.</p>
     </section>
   );
 }

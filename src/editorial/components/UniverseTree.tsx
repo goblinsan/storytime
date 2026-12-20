@@ -136,6 +136,10 @@ export default function UniverseTree({ tree, universeId, current, around = null 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived, universeId]);
 
+  // Find lets go of its words once what was looked for is opened. Left there, they held every part open, so
+  // pressing a part did nothing, and the box itself had scrolled out of sight with the reason in it.
+  const seen = current ? `${current.kind}:${current.id}` : '';
+  useEffect(() => { setFind(''); }, [seen]);
   const toggle = (k: string) => keep(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]);
   useEffect(() => {
     const kind = reveal.current;

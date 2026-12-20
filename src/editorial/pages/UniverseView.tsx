@@ -67,7 +67,8 @@ const px = (n?: number) => (n ? `${n}px` : undefined);
 export default function UniverseView() {
   const { id: universeId = '', kind, itemId } = useParams();
   const navigate = useNavigate();
-  const choseWhole = (useLocation().state as { whole?: boolean } | null)?.whole === true;
+  const here = useLocation();
+  const choseWhole = (here.state as { whole?: boolean } | null)?.whole === true;
   const tree = useAsync((signal) => editorialApi.getUniverseTree(universeId, signal), [universeId]);
   const { theme } = useTheme(universeId);
   const [appearance, setAppearance] = useState(appearanceNow);
@@ -161,6 +162,15 @@ export default function UniverseView() {
   // The universe the view is open on, so opening Contesora lands here next time.
   const opened = Boolean(tree.data);
   useEffect(() => { if (opened) rememberUniverse(universeId); }, [universeId, opened]);
+  // The browser's tab, and so its history, names what is in view: every page of the view used to be "Contesora",
+  // and the history menu could not tell one from another.
+  const tabName = kind && itemId ? item.data?.name : tree.data?.universe.title;
+  useEffect(() => {
+    if (!tabName) return undefined;
+    const was = document.title;
+    document.title = `${tabName} · Contesora`;
+    return () => { document.title = was; };
+  }, [tabName]);
   // Escape closes a chapter chosen on the drawing, or what is open beside, unless the author is typing.
   const choosing = Boolean(pickedHere || besideHere);
   useEffect(() => {
@@ -315,7 +325,7 @@ export default function UniverseView() {
               <FontAwesomeIcon icon={faTableCellsLarge} aria-hidden="true" /><span className="uv-bar__label">The universe as a whole</span>
             </Link>
           )}
-          <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} title="Inspiration">
+          <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} state={{ from: here.pathname }} title="Inspiration">
             <FontAwesomeIcon icon={faPanorama} aria-hidden="true" /><span className="uv-bar__label">Inspiration</span>
           </Link>
           {/* For now ("a short term link somewhere for me to view the old layout"): its words stay at every width,

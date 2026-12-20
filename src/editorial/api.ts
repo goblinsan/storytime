@@ -2768,7 +2768,13 @@ export interface ViewMoment {
   id: string; name: string; date: string; year: number | null; from: number | null; to: number | null; inside: number; summary?: string;
 }
 /** The timeline at one level, in the order things happened, with the events that have no year set apart. */
-export interface ViewTimeline { events: ViewMoment[]; undated: ViewMoment[]; total: number }
+export interface ViewTimeline {
+  events: ViewMoment[]; undated: ViewMoment[]; total: number;
+  /** How many events lie inside the ones at this level, at any depth. */
+  more?: number;
+  /** The years holding several events with nothing recorded of their order (those are shown by name). */
+  unordered?: number[];
+}
 /**
  * Someone in the cast: whether they are a main character, and the years the canon gives them. `open` is a life the
  * canon says has no end, which is not an end nobody has written down. A main character carries a picture when one is recorded.

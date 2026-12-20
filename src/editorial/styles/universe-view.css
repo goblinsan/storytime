@@ -61,6 +61,9 @@
 .uview .uv-lost { margin: 0; padding: 0 var(--editorial-space-6) var(--editorial-space-6); }
 
 .uview .uv-universe select {
+  /* The universe's name gives the path beside it room before the path loses a level. */
+  max-width: min(16rem, 22vw);
+  text-overflow: ellipsis;
   height: var(--editorial-control-height);
   padding: 0 var(--editorial-control-pad-x);
   border: 1px solid var(--editorial-border-strong);
@@ -71,11 +74,14 @@
   font-size: var(--editorial-font-size-sm);
 }
 
-/* Where the author is, by level. It keeps to one line: the levels above shorten, each to its opening words,
-   before the bar takes a second row; the thing in view is the last to give way. */
+/* Where the author is, by level. It keeps to one line. The levels above are the way back, so they are the last
+   to give way: the thing in view shortens first (its name is the panel's title too), then the levels between,
+   each to its opening words; the first level (Timeline, Characters, the story) is not cut at all unless it is
+   long. It used to be the other way about, and three levels in the way back read "Time... > The ... >". */
 .uview .uv-path { flex: 1 1 12rem; display: flex; align-items: baseline; overflow: hidden; gap: var(--editorial-space-1) var(--editorial-space-2); min-width: 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
-.uview .uv-path a { flex: 0 100 auto; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.uview .uv-path strong { flex: 0 1 auto; min-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--editorial-text-heading); font-weight: var(--editorial-weight-medium); }
+.uview .uv-path a { flex: 0 1 auto; min-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uview .uv-path a:first-child { flex-shrink: 0; min-width: 0; max-width: 14rem; }
+.uview .uv-path strong { flex: 0 100 auto; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--editorial-text-heading); font-weight: var(--editorial-weight-medium); }
 .uview .uv-path__step { color: var(--editorial-text-muted); }
 .uview .uv-bar__end { margin-left: auto; display: flex; gap: var(--editorial-space-4); font-size: var(--editorial-font-size-sm); }
 
@@ -194,7 +200,9 @@
 .uview .uv-row { display: flex; align-items: center; gap: var(--editorial-space-1); min-height: var(--editorial-control-height-dense); }
 .uview .uv-row--in { padding-left: var(--editorial-space-4); }
 .uview .uv-fold { flex: none; }
-.uview .uv-fold-space { flex: none; width: var(--editorial-control-height-dense); }
+/* A row with nothing to fold keeps exactly the room its neighbor's arrow takes, so siblings start level: the
+   room was 8px short of the arrow's, and a row with an arrow read as a level further in. */
+.uview .uv-fold-space { flex: none; width: var(--editorial-control-height); }
 
 .uview .uv-node {
   flex: 1;
@@ -223,7 +231,7 @@
 .uview .uv-grouprow__fold { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
 /* Inside Characters: a small name over each run of people (who belongs to what is in view, the main characters),
    and the row that shows everyone, set in with the names. */
-.uview .uv-sub { margin: var(--editorial-space-2) 0 0; padding-left: calc(var(--editorial-space-4) + var(--editorial-control-height-dense) + var(--editorial-space-3)); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.uview .uv-sub { margin: var(--editorial-space-2) 0 0; padding-left: calc(var(--editorial-space-4) + var(--editorial-control-height) + var(--editorial-space-3)); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .uview .uv-grouprow--in { margin-top: var(--editorial-space-1); padding-inline-start: calc(var(--editorial-space-4) + var(--editorial-space-2)); }
 .uview .uv-node__word { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
 .uview .uv-grouprow[aria-current='page'] { background: var(--editorial-row-selected); color: var(--editorial-accent-on-selected); }
@@ -440,6 +448,7 @@
 .uview .uv-arranged__flag { padding: 0 var(--editorial-space-2); border-radius: var(--editorial-radius-control); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-xs); }
 .uview .uv-arranged__summary { flex-basis: 100%; margin: 0; max-width: var(--editorial-measure-prose); color: var(--editorial-text-body); font-size: var(--editorial-font-size-sm); }
 .uview .uv-arranged__open { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3); border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface-subtle); }
+.uview .uv-arranged__field + .uv-arranged__field { margin-top: var(--editorial-space-2); }
 .uview .uv-arranged__field { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
 .uview .uv-arranged__label { color: var(--editorial-text-muted); }
 .uview .uv-focus__acts { display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-3); margin-top: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); }
@@ -580,6 +589,12 @@
 .uview .uv-time__dot { position: absolute; width: var(--uv-dot); height: var(--uv-dot); transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid var(--editorial-canvas); background: var(--editorial-accent-primary); }
 /* One that holds others wears a ring; the one open beside, a heavier one. */
 .uview .uv-time__dot--holds { outline: 1px solid var(--editorial-accent-primary); outline-offset: 2px; }
+/* Every part of a mark takes a press and shows it will: the plate, the dot, the bar; on a map, the dot too. */
+.uview .uv-time__plate,
+.uview .uv-time__dot,
+.uview .uv-time__span,
+.uview .uv-pin__dot,
+.uview .uv-pin__plate { cursor: pointer; }
 .uview .uv-time__dot--chosen { outline: 2px solid var(--editorial-accent-primary); outline-offset: 2px; }
 .uview .uv-time__plate {
   position: absolute;
@@ -605,6 +620,7 @@
 @media (max-width: 1180px) {
   .uview .uv-time__chosen { display: block; }
 }
+.uview .uv-time__unordered { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 .uview .uv-time__none { margin: 0; padding: var(--editorial-space-5); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 
 /* Where creatures are found, in a record (components/Found.tsx), and the shelf a technology sits on
@@ -938,6 +954,10 @@
   .uview .uv-body:has(.uv-main--story, .uv-main--universe, .uv-main--map) { grid-template-columns: auto minmax(0, 1fr) min(var(--uv-panel, 20rem), 40vw); }
 }
 @media (max-width: 1180px) {
+  /* Not room in the bar for the way back as well: it takes a row of its own under the bar's controls, where
+     every level can be read. Beside them it had about 216px, and three levels in read "Time... > The ...". */
+  .uview .uv-bar { flex-wrap: wrap; row-gap: var(--editorial-space-1); }
+  .uview .uv-path { order: 5; flex: 1 1 100%; }
   .uview .uv-body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .uview .uv-nav { grid-row: 1 / span 2; }
   .uview .uv-splitter--panel { display: none; }

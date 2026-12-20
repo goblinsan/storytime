@@ -28,6 +28,7 @@ import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 import { buildFamilyTrees } from '../story-harness/familyTree.js';
 import { readEdge } from '../tieWords.js';
 import { SHELVES, onShelf, shelfOf } from '../technologyShelf.js';
+import { placeInYear } from '../placeInYear.js';
 
 const router = Router();
 
@@ -97,7 +98,7 @@ router.get('/:id/tree', async (req, res) => {
     storiesOf(u),
     db.all(`SELECT id, name, role AS detail, (importance = 'principal') AS main FROM characters WHERE project_id = ? ORDER BY name`, u),
     db.all('SELECT id, name, replace(region_type, \'_\', \' \') AS detail, parent_id AS "parentId" FROM locations WHERE project_id = ? ORDER BY name', u),
-    db.all('SELECT id, title AS name, date AS detail, parent_id AS "parentId" FROM timeline_events WHERE project_id = ? ORDER BY year NULLS LAST, title', u),
+    db.all('SELECT id, title AS name, date AS detail, parent_id AS "parentId", year, before_event_ids AS before FROM timeline_events WHERE project_id = ? ORDER BY year NULLS LAST, date, title', u),
     db.all('SELECT id, name FROM factions WHERE project_id = ? ORDER BY name', u),
     db.all('SELECT id, name, category AS detail FROM bestiary WHERE project_id = ? ORDER BY name', u),
     db.all('SELECT id, name, classification AS detail FROM technologies WHERE project_id = ? ORDER BY name', u),
@@ -122,7 +123,7 @@ router.get('/:id/tree', async (req, res) => {
       { kind: 'character', label: 'Characters', section: 'universe', items: characters.map((c) => ({ id: c.id, name: c.name, detail: c.detail, main: Boolean(c.main) })) },
       { kind: 'place', label: 'Places', section: 'universe', items: nest(places), count: places.length },
       { kind: 'creature', label: 'Creatures', section: 'universe', items: creatures },
-      { kind: 'event', label: 'Timeline', section: 'universe', items: nest(events), count: events.length },
+      { kind: 'event', label: 'Timeline', section: 'universe', items: nest(asTheyHappened(events)), count: events.length },
       { kind: 'picture', label: 'Pictures', section: 'universe', items: others.map(slim) },
       { kind: 'society', label: 'Societies', section: 'culture', items: societies },
       // Religions and Politics each open on a page of their own, so their rows work with nothing listed under them.
@@ -317,6 +318,24 @@ const peopleAt = (universeId, placeId) => db.all(`
   SELECT c.id, c.name, c.role AS detail FROM characters c
   WHERE c.project_id = ? AND c.current_location_id IN (SELECT id FROM within) ORDER BY (c.importance = 'principal') DESC, c.name`, placeId, universeId);
 
+/**
+ * Events that share a year, with the ones whose dates say where in the year they fall put in that order. The
+ * others keep their places: sorted by the wording of their dates, "fifth day" came before "first day".
+ */
+function byPlaceInYear(group) {
+  const placed = group.map((e, i) => ({ e, i, at: placeInYear(e.date) })).filter((x) => x.at !== null);
+  if (placed.length < 2) return group;
+  const inOrder = [...placed].sort((a, b) => a.at - b.at || a.i - b.i);
+  const out = [...group];
+  placed.forEach((slot, n) => { out[slot.i] = inOrder[n].e; });
+  return out;
+}
+
+/** Whether anything records the order of events that share a year: a place in the year in their dates, or what comes before what. */
+const orderRecorded = (group) => group.length < 2
+  || group.some((e) => placeInYear(e.date) !== null)
+  || group.some((e) => e.before.some((next) => next !== e.id && group.some((o) => o.id === next)));
+
 /** Events that share a year, in the order they happened: each records what it comes before; a loop keeps the order given. */
 function byWhatComesBefore(group) {
   if (group.length < 2) return group;
@@ -336,6 +355,17 @@ function byWhatComesBefore(group) {
   }
   for (const e of group) if (!out.includes(e)) out.push(e);
   return out;
+}
+
+/**
+ * The events of the left list in the order the timeline draws them, so the list and the drawing never disagree:
+ * by year (those with none last), and within a year as the drawing orders them. The rows come by year already.
+ */
+function asTheyHappened(rows) {
+  const events = rows.map((e) => ({ ...e, date: e.detail, before: (Array.isArray(parseJson(e.before, [])) ? parseJson(e.before, []) : []).map(String) }));
+  const years = [...new Set(events.map((e) => e.year ?? null))];
+  return years.flatMap((y) => byWhatComesBefore(byPlaceInYear(events.filter((e) => (e.year ?? null) === y))))
+    .map(({ id, name, detail, parentId }) => ({ id, name, detail, parentId }));
 }
 
 /**
@@ -364,16 +394,26 @@ async function timelineOf(universeId, within = null) {
     return span;
   };
   const level = under.get(within) ?? [];
+  const deepOf = (e, depth = 0) => (depth < 32 ? (under.get(e.id) ?? []).reduce((n, c) => n + 1 + deepOf(c, depth + 1), 0) : 0);
   const moment = (e) => ({
     id: e.id, name: e.name, date: e.date || '', year: e.year ?? null, ...spanOf(e),
     inside: (under.get(e.id) ?? []).length, summary: inBrief(e.description),
   });
   const dated = level.filter((e) => spanOf(e).from !== null);
   const years = [...new Set(dated.map((e) => spanOf(e).from))].sort((a, b) => a - b);
+  const inYear = (y) => dated.filter((e) => spanOf(e).from === y);
   return {
-    events: years.flatMap((y) => byWhatComesBefore(dated.filter((e) => spanOf(e).from === y))).map(moment),
+    // Within a year: by where in the year the dates' own words place them, then by what is recorded as coming
+    // before what, which has the last word.
+    events: years.flatMap((y) => byWhatComesBefore(byPlaceInYear(inYear(y)))).map(moment),
     undated: level.filter((e) => spanOf(e).from === null).map(moment),
     total: all.length,
+    // How many events lie inside the ones at this level, at any depth: the list counts 28 where the line draws
+    // 10, and the other 18 are these.
+    more: level.reduce((n, e) => n + deepOf(e), 0),
+    // The years holding several events with nothing recorded of their order: those are shown by name, and the
+    // page says so sooner than draw an order nobody wrote down.
+    unordered: years.filter((y) => !orderRecorded(inYear(y))),
   };
 }
 
