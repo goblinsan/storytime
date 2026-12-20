@@ -417,10 +417,12 @@ export default function UniverseTree({ tree, universeId, current, around = null,
         <>
           <div id="uv-part-stories">
             {/* The heading is a way in ("Clicking Stories opens a page"): every story and telling, by form. */}
+            {/* Its count is of the stories listed under it, as every part's count is of its rows; the tellings are
+                under their stories, and all of them are on the page it opens. */}
             <Link className="uv-heading uv-heading--link" to={viewPath(universeId, 'works', 'all')} aria-current={isHere('works', 'all') ? 'page' : undefined}
               title="Every story and telling, by form">
               <FontAwesomeIcon className="uv-heading__icon" icon={faBookOpen} aria-hidden="true" />Stories
-              <span className="uv-heading__count">{tree.stories.length + tree.stories.reduce((n, x) => n + x.tellings.length, 0)}</span>
+              <span className="uv-heading__count">{tree.stories.length}</span>
             </Link>
             <ul className="uv-list">
               {tree.stories.filter((s) => !q || s.title.toLowerCase().includes(q) || s.chapters.some((c) => c.title.toLowerCase().includes(q))).map((s) => {
@@ -454,10 +456,11 @@ export default function UniverseTree({ tree, universeId, current, around = null,
                         })}
                         {onNewWork && !q && (
                           <li>
+                            {/* Under its story, it needs no more than its own two words: the story's name is the row above. */}
                             <button type="button" className="editorial-button editorial-button--row uv-grouprow uv-grouprow--in uv-grouprow--new"
-                              onClick={() => onNewWork({ way: 'adapt', from: { id: s.id, title: s.title, type: s.type } })}>
+                              aria-label={`New telling of ${s.title}`} onClick={() => onNewWork({ way: 'adapt', from: { id: s.id, title: s.title, type: s.type } })}>
                               <FontAwesomeIcon className="uv-grouprow__fold" icon={faPlus} aria-hidden="true" />
-                              <span className="uv-group">New telling<span className="uv-node__word"> · of {s.title}</span></span>
+                              <span className="uv-group">New telling</span>
                             </button>
                           </li>
                         )}

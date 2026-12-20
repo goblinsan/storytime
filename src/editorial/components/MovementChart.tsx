@@ -49,6 +49,8 @@ interface Props {
   structure?: StoryStructure | null;
   /** The acts of the story's own plan; drawn over the chapters each holds when their layer is on. */
   acts?: PlannedAct[];
+  /** What the plan is called, said over its acts so they are not read as the structure's own parts. */
+  planTitle?: string;
   /** How many chapters the story is planned to have: the ones still to come are drawn after the ones there are. */
   planned?: number | null;
   picked: number | null;
@@ -89,7 +91,7 @@ function wrapTo(text: string, max: number, width: (t: string) => number, lines: 
   return kept;
 }
 
-export default function MovementChart({ movement, chapters, layers, structure = null, acts = [], planned = null, picked, onPick, onOpenChapter, onOpenThread }: Props) {
+export default function MovementChart({ movement, chapters, layers, structure = null, acts = [], planTitle = '', planned = null, picked, onPick, onOpenChapter, onOpenThread }: Props) {
   // The width the chart has, and the type it is drawn in, read from the page.
   const frame = useRef<HTMLDivElement>(null);
   const chapterMarks = useRef<Array<SVGGElement | null>>([]);
@@ -161,10 +163,20 @@ export default function MovementChart({ movement, chapters, layers, structure = 
     return runs.map(([from, to]) => ({ act, from, to, x1: Math.max(4, x(from) - reach), x2: Math.min(W - 4, x(to) + reach), name: `Act ${act.number}${act.title ? ` · ${act.title}` : ''}` }));
   }).sort((a, b) => a.x1 - b.x1);
   // An act's name starts where its span starts and runs as far as the next span begins, so an act of one
-  // chapter is still named in full where there is room beside it.
-  const spans = runsOf.map((run, i) => ({ ...run, label: wrapTo(run.name, Math.max(40, (runsOf[i + 1]?.x1 ?? W - 4) - run.x1 - 12), bold, 1)[0] ?? '' }));
+  // chapter is still named in full where there is room beside it. The last, where it would be cut at the
+  // drawing's edge, is set from its end instead when the whole name fits that way.
+  const spans = runsOf.map((run, i) => {
+    const room = Math.max(40, (runsOf[i + 1]?.x1 ?? W - 4) - run.x1 - 12);
+    const label = wrapTo(run.name, room, bold, 1)[0] ?? '';
+    const before = runsOf[i - 1];
+    const fromEnd = label !== run.name && !runsOf[i + 1] && bold(run.name) <= W - 6 - ((before ? before.x1 + bold(before.name) : 4) + 12);
+    return { ...run, label: fromEnd ? run.name : label, fromEnd };
+  });
   const actsFrom = storyArc ? 96 : 6;
-  const ACTS = spans.length ? LINE + 18 : 0;
+  // The acts are the plan's own, and are headed as such: the structure under them may have "acts" of its own.
+  const ACTS = spans.length ? LINE * 2 + 18 : 0;
+  const acted = new Set(spans.map((x) => x.act.id)).size;
+  const planHead = `${planTitle ? `${planTitle} · ` : ''}${acted} ${acted === 1 ? 'act' : 'acts'}, each over its chapters`;
 
   const band = layers.structure ? structure : null;
   const bandFrom = actsFrom + ACTS;
@@ -343,10 +355,15 @@ export default function MovementChart({ movement, chapters, layers, structure = 
         )}
 
         {/* The acts of its own plan, each across the chapters placed in it. */}
-        {spans.map(({ act, from, to, x1, x2, name, label }) => (
+        {spans.length > 0 && (
+          <text x="14" y={actsFrom + LINE}><tspan className="uv-mv__band">PLAN</tspan><tspan className="uv-mv__note" dx="8">{planHead}</tspan></text>
+        )}
+        {spans.map(({ act, from, to, x1, x2, name, label, fromEnd }) => (
           <g key={`${act.id}:${from}`} className="uv-mv__act">
-            <text className="uv-mv__actname" x={x1 + 1} y={actsFrom + LINE}>{label}</text>
-            <path className="uv-mv__actspan" d={`M${x1} ${actsFrom + LINE + 11} V ${actsFrom + LINE + 6} H ${x2} V ${actsFrom + LINE + 11}`} />
+            {fromEnd
+              ? <text className="uv-mv__actname" x={W - 6} y={actsFrom + LINE * 2} textAnchor="end">{label}</text>
+              : <text className="uv-mv__actname" x={x1 + 1} y={actsFrom + LINE * 2}>{label}</text>}
+            <path className="uv-mv__actspan" d={`M${x1} ${actsFrom + LINE * 2 + 11} V ${actsFrom + LINE * 2 + 6} H ${x2} V ${actsFrom + LINE * 2 + 11}`} />
             <title>{`${name}: ${from === to ? `chapter ${from}` : `chapters ${from} to ${to}`}`}</title>
           </g>
         ))}
@@ -368,7 +385,7 @@ export default function MovementChart({ movement, chapters, layers, structure = 
               return (
                 // One at a chapter there is opens that chapter, as a turning point does; one at a chapter still to come has nothing to open.
                 <g key={beat.key} className={`uv-mv__beat${outline ? ' uv-mv__beat--outline' : ''}${flag ? ' uv-mv__beat--off' : ''}${at > n ? ' uv-mv__beat--tocome' : ''}`}
-                  onClick={at <= n ? () => onPick(at) : undefined}>
+                  onClick={at <= n ? () => onPick(at) : undefined} onDoubleClick={at <= n ? () => onOpenChapter?.(at) : undefined}>
                   <rect className="uv-mv__beatmark" x={cx - wide / 2} y={beatsFrom + from} width={wide} height={height} rx="4" />
                   {lines.map((text, j) => (
                     <text key={`${j}:${text}`} className="uv-mv__beatname" x={cx} y={line(j)} textAnchor="middle">{text}</text>
@@ -444,7 +461,7 @@ export default function MovementChart({ movement, chapters, layers, structure = 
           const tint = (p.k % 6) + 1;
           const said = broken ? `${turn.note} ${shortName(turn.thread)}'s arc breaks here: ${broken.breaks!.text}` : turn.note;
           return (
-            <g key={`turn-${i}`} className="uv-mv__turn" onClick={() => onPick(turn.chapter)}>
+            <g key={`turn-${i}`} className="uv-mv__turn" onClick={() => onPick(turn.chapter)} onDoubleClick={() => onOpenChapter?.(turn.chapter)}>
               {broken
                 ? <rect className={`uv-mv__turnmark uv-mv__s${tint}`} {...diamond(p.x, p.y, 13)} />
                 : <circle className={`uv-mv__turnmark uv-mv__s${tint}`} cx={p.x} cy={p.y} r="7" />}

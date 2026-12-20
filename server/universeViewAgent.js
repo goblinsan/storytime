@@ -163,12 +163,17 @@ function inViewLines(item, picturesShown) {
       const own = t.parts.filter((x) => !x.retells);
       const retold = t.parts.filter((x) => x.retells);
       if (retold.length) lines.push(`Its ${t.partsWord} that retell a chapter of the story: ${retold.map((x) => `${x.number} (chapter ${x.retells.number})`).join(', ')}.`);
-      if (own.length) lines.push(`Its ${t.partsWord} that are its own, retelling no one chapter: ${own.map((x) => `${x.number}. ${clip(x.title, 60)}`).join('; ')}.`);
+      if (own.length) lines.push(`Its ${t.partsWord} set against no one chapter of the story (its own, or not yet linked to the chapter each retells): ${own.map((x) => `${x.number}. ${clip(x.title, 60)}`).join('; ')}.`);
       if (t.leftOut.length) lines.push(`Chapters of the story it has no ${t.partWord} for: ${t.leftOut.map((x) => `${x.number}. ${clip(x.title, 60)}`).join('; ')}.`);
     }
   }
   if (item.kind === 'chapter') {
     lines.push(`In the story "${item.story.name}" [story:${item.story.id}]${item.position ? `, chapter ${item.position.number} of ${item.position.of}` : ''}${item.act ? `, ${item.act}` : ''}.`);
+    if (item.tellingOf) {
+      lines.push(`That is a telling of "${item.tellingOf.name}" [story:${item.tellingOf.id}]. ${item.retells
+        ? `This part retells its chapter ${item.retells.number}, "${clip(item.retells.title, 80)}" [chapter:${item.retells.id}].`
+        : 'This part is set against no one chapter of it.'}`);
+    }
     if (item.summary) lines.push(`What happens: ${clip(item.summary, 1200)}`);
     lines.push(item.prose ? `ITS PROSE:\n${clip(item.prose, 9000)}` : 'It has no prose yet.');
     if (item.position) {

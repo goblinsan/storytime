@@ -49,6 +49,9 @@ export default function InView({ item, universeId, onChanged }: Props) {
   // or contests it) are not said a second time under Ties.
   const ties = (item.ties ?? []).filter((t) => t.outward || !['follows', 'rules', 'contests'].includes(t.type));
 
+  // The beats of its story's structure a chapter in view carries.
+  const carried = item.kind === 'chapter' && item.position ? (item.structure?.beats ?? []).filter((b) => b.chapter === item.position!.number) : [];
+
   let body: ReactNode = null;
   if (item.kind === 'picture' || item.kind === 'map') {
     body = (
@@ -62,7 +65,7 @@ export default function InView({ item, universeId, onChanged }: Props) {
   } else if (item.kind === 'story') {
     body = (
       <>
-        {item.telling && <Telling universeId={universeId} telling={item.telling} />}
+        {item.telling && <Telling universeId={universeId} telling={item.telling} onChanged={onChanged} />}
         {item.seed && <p className="uv-seed">{item.seed}</p>}
         {item.premise && section('Premise', <p className="uv-section__prose">{item.premise}</p>)}
         {item.decisions?.length ? section('Decided', <ul className="uv-bullets">{item.decisions.map((d) => <li key={d}>{d}</li>)}</ul>) : null}
@@ -85,6 +88,20 @@ export default function InView({ item, universeId, onChanged }: Props) {
           {item.previous && <> · <Link className="editorial-link" to={to('chapter', item.previous.id)}>Previous: {item.previous.title}</Link></>}
           {item.next && <> · <Link className="editorial-link" to={to('chapter', item.next.id)}>Next: {item.next.title}</Link></>}
         </p>
+        {/* A part of a telling says so, and which chapter of the story it retells: two chapters can share a name. */}
+        {item.tellingOf && (
+          <p className="uv-meta">
+            {item.retells
+              ? <>Retells <Link className="editorial-link" to={to('chapter', item.retells.id)}>chapter {item.retells.number}</Link> of </>
+              : <>A part of a telling of </>}
+            <Link className="editorial-link" to={to('story', item.tellingOf.id)}>{item.tellingOf.name}</Link>
+            {item.retells ? '' : ', set against no one chapter of it'}.
+          </p>
+        )}
+        {/* The beats of its story's structure this chapter carries: the same its place on the drawing says. */}
+        {carried.length > 0 && section(`In ${item.structure!.name}, it carries`, (
+          <ul className="uv-bullets">{carried.map((b) => <li key={b.key}>{b.name}{b.how ? `: ${b.how}` : ''}</li>)}</ul>
+        ))}
         {item.summary && section('What happens', <p className="uv-section__prose">{item.summary}</p>)}
         {item.prose
           ? <div className="uv-reading">{toParagraphs(item.prose).map((p) => <p key={p.index}>{p.text}</p>)}</div>

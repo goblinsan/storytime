@@ -46,6 +46,8 @@ export default function WorksPage({ works, chosen, onChoose, onGoIn, onNew }: Pr
   return (
     <section className="uv-page" aria-label="Stories">
       <p className="uv-map__hint">Choose a name to open its details. Double-click to go to it.</p>
+      {/* At the head of the page, where it is in sight: at its foot it was below the fold. */}
+      {onNew && <div><button type="button" className="editorial-button editorial-button--secondary" onClick={() => onNew(null)}>New story</button></div>}
       {works.length === 0 && <p className="uv-page__none">Nothing is told in this universe yet. A story can begin from one line.</p>}
       {forms.map((type) => (
         <section key={type} className="uv-page__part" aria-label={formatLabel(type)}>
@@ -56,30 +58,32 @@ export default function WorksPage({ works, chosen, onChoose, onGoIn, onNew }: Pr
                 <h3 className="uv-page__name">{name({ kind: 'story', id: w.id, name: w.title })}</h3>
                 <p className="uv-page__prose">
                   {w.retells && <><span className="uv-page__word">A telling of </span>{name({ kind: 'story', id: w.retells.id, name: w.retells.title })}. </>}
-                  {stands(w)}{w.audience ? `, for ${w.audience}` : ''}.
+                  {stands(w)}{!w.audience ? '' : /^all ages$/i.test(w.audience) ? ', for all ages' : `, rated ${w.audience}`}.
                 </p>
                 {w.brief && <p className="uv-page__prose">{w.brief}</p>}
                 {/* What it has been retold as, and the way to retell it again, on one quiet line: a telling is not
                     retold from here, since a new telling is made of the story itself. */}
-                {(w.tellings.length > 0 || (onNew && !w.retells)) && (
+                {w.tellings.length > 0 && (
                   <p className="uv-page__prose">
                     {w.tellings.length > 0 && (
                       <>
-                        <span className="uv-page__word">Retold as </span>
+                        <span className="uv-page__word">Told as </span>
                         {w.tellings.map((t, i) => (
                           <span key={t.id} className="uv-page__one">{name({ kind: 'story', id: t.id, name: t.title }, t.form.toLowerCase())}{i < w.tellings.length - 1 ? ',' : '.'} </span>
                         ))}
                       </>
                     )}
-                    {onNew && !w.retells && <button type="button" className="editorial-link" aria-label={`New telling of ${w.title}`} onClick={() => onNew(w)}>New telling</button>}
                   </p>
+                )}
+                {/* A button, so it is not taken for another name on the line above. */}
+                {onNew && !w.retells && (
+                  <div><button type="button" className="editorial-button editorial-button--ghost" aria-label={`New telling of ${w.title}`} onClick={() => onNew(w)}>New telling</button></div>
                 )}
               </li>
             ))}
           </ul>
         </section>
       ))}
-      {onNew && <div><button type="button" className="editorial-button editorial-button--secondary" onClick={() => onNew(null)}>New story</button></div>}
     </section>
   );
 }

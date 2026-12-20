@@ -278,8 +278,12 @@ export default function UniverseView() {
   // is long enough to need a row of its own at any width.
   // A story of its own sits under Stories, the page of every work; a telling or a chapter under its story.
   const ownStory = kind === 'story' && !parentStory;
-  const above = (parentStory ? 1 : 0) + (ownStory ? 1 : 0) + (placed?.universeMap ? 1 : 0) + trail.length + (kind === 'character' ? 1 : 0)
-    + (happened ? 1 + (happened.path?.length ?? 0) : 0);
+  // A part of a telling is in no list of the tree, so where it is comes from the part itself: the story the
+  // telling retells, then the telling. Without it the path was the part's bare name, the same as the name of the
+  // story's own chapter it retells.
+  const tellingPart = kind === 'chapter' && !parentStory && item.data?.story ? item.data : null;
+  const above = (parentStory ? 1 : 0) + (ownStory ? 1 : 0) + (tellingPart ? 1 + (tellingPart.tellingOf ? 1 : 0) : 0) + (placed?.universeMap ? 1 : 0) + trail.length
+    + (kind === 'character' ? 1 : 0) + (happened ? 1 + (happened.path?.length ?? 0) : 0);
   // The works a telling can be made of: every story, and every telling of one.
   const sources = tree.data.stories.flatMap((x) => [{ id: x.id, title: x.title, type: x.type }, ...x.tellings]);
 
@@ -351,6 +355,18 @@ export default function UniverseView() {
             {parentStory && (
               <>
                 <Link className="editorial-link" to={viewPath(universeId, 'story', parentStory.id)}>{parentStory.title}</Link>
+                <span className="uv-path__step" aria-hidden="true">›</span>
+              </>
+            )}
+            {tellingPart && (
+              <>
+                {tellingPart.tellingOf && (
+                  <>
+                    <Link className="editorial-link" to={viewPath(universeId, 'story', tellingPart.tellingOf.id)} title={tellingPart.tellingOf.name}>{tellingPart.tellingOf.name}</Link>
+                    <span className="uv-path__step" aria-hidden="true">›</span>
+                  </>
+                )}
+                <Link className="editorial-link" to={viewPath(universeId, 'story', tellingPart.story!.id)} title={tellingPart.story!.name}>{tellingPart.story!.name}</Link>
                 <span className="uv-path__step" aria-hidden="true">›</span>
               </>
             )}

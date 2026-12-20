@@ -97,6 +97,9 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
   const written = Boolean(kept?.chapters.length);
   // The acts of the story's own plan that hold a chapter: a layer of the drawing, like the structure's beats.
   const acts = (story.plan?.acts ?? []).filter((a) => a.chapters.length > 0);
+  const planned = kept?.planned ?? null;
+  // Whether a beat is drawn at all: the hint under the drawing only offers what is there to choose.
+  const beats = Boolean(structure && layers.structure && (planned || structure.beats.some((b) => b.chapter !== null)));
   const toggleArc = (thread: string) => onLayers({ ...layers, arcs: layers.arcs.includes(thread) ? layers.arcs.filter((a) => a !== thread) : [...layers.arcs, thread] });
   // Choosing the structure it follows: kept with the story at once, and the drawing and the panel read it back.
   const [choosing, setChoosing] = useState(false);
@@ -112,11 +115,14 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
       setChoosing(false);
     }
   };
-  const choose = (key: string | null) => set(() => editorialApi.setStructure(universeId, story.id, key), 'Its structure could not be changed.');
+  // Choosing a structure switches its beats on: chosen with them remembered as off, it would show nowhere.
+  const choose = (key: string | null) => {
+    if (key && !layers.structure) onLayers({ ...layers, structure: true });
+    return set(() => editorialApi.setStructure(universeId, story.id, key), 'Its structure could not be changed.');
+  };
   const plan = (chapters: number | null) => set(() => editorialApi.setPlannedLength(universeId, story.id, chapters), 'Its length could not be changed.');
   // The lengths it can be planned at: from the chapters it has (it is all there) upward.
   const has = kept?.chapters.length ?? 0;
-  const planned = kept?.planned ?? null;
   const lengths = Array.from({ length: 40 }, (_, i) => Math.max(has, 1) + i);
   if (planned && !lengths.includes(planned)) lengths.push(planned);
 
@@ -149,12 +155,14 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
               )}
             </div>
           )}
-          <label className="uv-story__structure" title={structure?.of ? `The structure of ${structure.of.title}, which this retells. Changing it here changes it there.` : undefined}>
+          <label className="uv-story__structure">
             <span className="uv-story__label">Structure</span>
             <select className="uv-select uv-story__pick" value={structure?.key ?? ''} disabled={choosing} onChange={(e) => void choose(e.target.value || null)}>
               <option value="">None</option>
               {kept.structures.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
             </select>
+            {/* On a telling the structure is its story's, said in words: a tooltip alone told nobody that changing it here changes it there. */}
+            {story.telling && <span className="uv-story__from">{story.telling.of.name}&rsquo;s: changing it here changes it there</span>}
           </label>
           <label className="uv-story__structure" title="How many chapters it is meant to have. With a length, the drawing shows the chapters still to come, and a beat carried early or late is marked.">
             <span className="uv-story__label">Length</span>
@@ -200,7 +208,7 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
           <>
             {/* With a structure and nothing drawn yet, the chapters are drawn with its beats over them: the
                 structure needs no thread, and no agent. */}
-            <MovementChart movement={movement ?? NOTHING_DRAWN} chapters={kept.chapters} layers={layers} structure={structure} acts={acts} planned={planned}
+            <MovementChart movement={movement ?? NOTHING_DRAWN} chapters={kept.chapters} layers={layers} structure={structure} acts={acts} planTitle={story.plan?.title} planned={planned}
               picked={picked?.chapter.number ?? null} onPick={onPickChapter} onOpenChapter={onOpenChapter} onOpenThread={onOpenThread} />
             <p className="uv-story__hint">
               {picked
@@ -208,8 +216,8 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
                 : !written
                   ? 'None of its chapters is written yet: these are the ones planned.'
                   : movement
-                    ? `Choose a chapter, a turning point${structure ? ', a beat' : ''} or a name to open it beside. Double-click a chapter to go into it.`
-                    : `Choose a chapter${structure ? ' or a beat' : ''} to open it beside. Double-click a chapter to go into it.`}
+                    ? `Choose a chapter, a turning point${beats ? ', a beat' : ''} or a name to open it beside. Double-click to go into a chapter.`
+                    : `Choose a chapter${beats ? ' or a beat' : ''} to open it beside. Double-click to go into it.`}
               {written && !movement && !drawing && !error && (
                 <> Its threads have not been drawn yet. <button type="button" className="editorial-link" onClick={() => void draw()}>Draw them</button></>
               )}

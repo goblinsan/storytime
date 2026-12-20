@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { StoryTelling } from '../api';
+import { editorialApi, type StoryTelling } from '../api';
 import { viewPath } from '../paths';
 
 /**
@@ -11,21 +12,44 @@ import { viewPath } from '../paths';
  * universe - games, campaigns, videos, graphic novels, audio books, novels,
  * shows... several of them could retell the same story and add specific
  * elements". So a telling says which of its parts retell a chapter and which
- * are its own (what it adds), and which chapters of the story it leaves out.
+ * retell no one chapter (what it adds), and which chapters of the story it
+ * leaves out.
+ *
+ * Which chapter a part retells is a link, and so is set here by hand. A
+ * telling made of a story starts with a part for each chapter, each linked;
+ * one reshaped since, or written before it was made a telling, has parts
+ * linked to nothing, which is not the same as their being its own. So it says
+ * "no one chapter", and each part has a chooser.
  */
 
 const titleOf = (title: string) => title.replace(/^Chapter \d+:\s*/i, '');
 const article = (form: string) => (/^[aeiou]/i.test(form) ? 'An' : 'A');
+/** Who it is for, as it is said after its form: "for all ages", "rated PG-13". */
+const audienceOf = (audience: string) => (!audience ? '' : /^all ages$/i.test(audience) ? ', for all ages' : `, rated ${audience}`);
 
-export default function Telling({ universeId, telling }: { universeId: string; telling: StoryTelling }) {
+export default function Telling({ universeId, telling, onChanged }: { universeId: string; telling: StoryTelling; onChanged?: () => void }) {
   const own = telling.parts.filter((p) => !p.retells);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const link = async (partId: string, chapterId: string | null) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await editorialApi.setChapterRetells(universeId, partId, chapterId);
+      onChanged?.();
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'That could not be kept.');
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="uv-section">
       <h2 className="uv-section__label">A telling</h2>
       <p className="uv-plan__prose">
         {article(telling.form)} {telling.form.toLowerCase()} of{' '}
         <Link className="editorial-link" to={viewPath(universeId, 'story', telling.of.id)}>{telling.of.name}</Link>
-        {telling.audience ? `, for ${telling.audience}` : ''}.
+        {audienceOf(telling.audience)}.
       </p>
       <dl className="uv-written">
         <div className="uv-written__row">
@@ -40,19 +64,23 @@ export default function Telling({ universeId, telling }: { universeId: string; t
             {telling.parts.map((p) => (
               <li key={p.id} className="uv-telling__part">
                 <Link className="editorial-link" to={viewPath(universeId, 'chapter', p.id)}>{p.number}. {titleOf(p.title)}</Link>
-                <span className="uv-telling__what">
-                  {p.retells
-                    ? <>retells <Link className="editorial-link" to={viewPath(universeId, 'chapter', p.retells.id)}>chapter {p.retells.number}</Link></>
-                    : 'its own'}
-                  {p.written ? '' : ', not written yet'}
-                </span>
+                <label className="uv-telling__what">
+                  retells
+                  <select className="uv-select" aria-label={`The chapter of ${telling.of.name} that ${p.number}. ${titleOf(p.title)} retells`} disabled={busy}
+                    value={p.retells?.id ?? ''} onChange={(e) => void link(p.id, e.target.value || null)}>
+                    <option value="">No one chapter</option>
+                    {telling.chapters.map((c) => <option key={c.id} value={c.id}>{c.number}. {titleOf(c.title)}</option>)}
+                  </select>
+                  {p.written ? '' : 'not written yet'}
+                </label>
               </li>
             ))}
           </ol>
+          {failed && <p className="uv-found__failed" role="alert">{failed}</p>}
           <p className="uv-plan__note">
             {own.length === 0
-              ? `Every one retells a chapter of ${telling.of.name}: nothing here is its own yet.`
-              : `${own.length} of its ${telling.parts.length} ${telling.parts.length === 1 ? telling.partWord : telling.partsWord} ${own.length === 1 ? 'is' : 'are'} its own, retelling no one chapter of ${telling.of.name}.`}
+              ? `Every one retells a chapter of ${telling.of.name}.`
+              : `${own.length} of its ${telling.parts.length} ${telling.parts.length === 1 ? telling.partWord : telling.partsWord} ${own.length === 1 ? 'retells' : 'retell'} no one chapter of ${telling.of.name}: what this telling adds, or not set against the story yet.`}
           </p>
         </>
       ) : (

@@ -29,7 +29,8 @@ const plan: Plan = {
   loose: [3], sharedWith: [{ id: 'g', title: 'The Harrowed Veil: Graphic novel', type: 'graphic_novel' }],
 };
 const story = (more: Partial<ViewItem> = {}): ViewItem => ({
-  kind: 'story', id: 's', name: 'The Harrowed Veil', plan, plans: [{ id: 'arc', title: 'Arc I: The Ghost Signal' }, { id: 'other', title: 'Safe Harbor' }],
+  kind: 'story', id: 's', name: 'The Harrowed Veil', plan,
+  plans: [{ id: 'arc', title: 'Arc I: The Ghost Signal', followedBy: ['The Harrowed Veil', 'The Harrowed Veil: Graphic novel'] }, { id: 'other', title: 'Safe Harbor', followedBy: ['The Harrowed Veil: Illustrated novel'] }],
   chapters: [{ id: 'c1', number: 1, title: 'Chapter 1: The Carrion Tether', proseLength: 10 }, { id: 'c2', number: 2, title: 'Chapter 2: Ambush', proseLength: 10 }, { id: 'c3', number: 3, title: 'Chapter 3: The Ghost Hulk', proseLength: 0 }],
   ...more,
 } as ViewItem);
@@ -42,20 +43,37 @@ describe("a story's plan on its record", () => {
     expect(said).toContain('In brief A hunter is drawn in.');
     expect(said).toContain('Throughline Not a revenge story.');
     expect(said).toContain('Kept out of it The frame-up stays hidden.');
-    expect(said).toContain('Act 1: Reluctant Entanglement Where it falls: Ch1-2, written He is pulled in. The distress call is an intrusion. Chapters: 1. The Carrion Tether , 2. Ambush');
-    // An act with nothing written says so, and that the conversation is where it is shaped.
-    expect(said).toContain('Act 2 Nothing is written of it yet. Ask the collaborator to shape it. No chapter is placed in it yet.');
+    // Where the author wrote that an act falls is not repeated once chapters are placed in it: the chapters are the fact.
+    expect(said).toContain('Act 1: Reluctant Entanglement He is pulled in. The distress call is an intrusion. Chapters: 1. The Carrion Tether , 2. Ambush');
+    expect(said).not.toContain('Where it falls');
+    // An act with nothing written says so, that the conversation is where it is shaped, and can be taken back.
+    expect(said).toContain('Act 2 Nothing is written of it yet. Ask the collaborator to shape it. Remove it No chapter is placed in it yet.');
+  });
+
+  it('says where the author wrote an act falls while no chapter is placed in it, and keeps an act with words from being removed', () => {
+    const noted = { ...plan, acts: [{ ...plan.acts[1], span: 'Ch6-8, planned' }] };
+    const html = record(story({ plan: noted }));
+    expect(text(html)).toContain('Act 2 Where it falls: Ch6-8, planned');
+    expect(html).not.toContain('aria-label="Remove act 2"');
   });
 
   it('says who shares the plan, since a change to it is a change for them too', () => {
-    expect(text(record(story()))).toContain('Shared with The Harrowed Veil: Graphic novel : a change to it is a change for that too.');
+    expect(text(record(story()))).toContain('Shared with The Harrowed Veil: Graphic novel . A change to it is a change for that too.');
     expect(text(record(story({ plan: { ...plan, sharedWith: [] } })))).not.toContain('Shared with');
   });
 
-  it('offers the plans there are to follow, none, or a new one of its own, with the one followed chosen', () => {
+  it('offers the plans there are to follow, each with whose it is, and none; a new one is a button, never a slip of the list', () => {
     const html = record(story());
-    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>([^<]+)<\/option>/g)].slice(0, 4).map((m) => [m[1], m[3], Boolean(m[2])]);
-    expect(options).toEqual([['', 'None', false], ['arc', 'Arc I: The Ghost Signal', true], ['other', 'Safe Harbor', false], ['new', 'A new plan of its own', false]]);
+    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>([^<]+)<\/option>/g)].slice(0, 3).map((m) => [m[1], m[3], Boolean(m[2])]);
+    expect(options).toEqual([
+      ['', 'None', false],
+      ['arc', 'Arc I: The Ghost Signal (The Harrowed Veil: Graphic novel)', true],
+      ['other', 'Safe Harbor (The Harrowed Veil: Illustrated novel)', false],
+    ]);
+    expect(html).not.toContain('value="new"');
+    // It shares its plan, so it may start one of its own; a story on a plan of its own is not offered another.
+    expect(html).toContain('>Start a plan of its own</button>');
+    expect(record(story({ plan: { ...plan, sharedWith: [] } }))).not.toContain('Start a plan of its own');
   });
 
   it('gives every chapter a chooser for its act, set to the one it is placed in or to none', () => {
@@ -69,6 +87,7 @@ describe("a story's plan on its record", () => {
   it('says what a plan is for when the story follows none, and offers no act to add until it has one', () => {
     const html = record(story({ plan: null }));
     expect(text(html)).toContain('It follows no plan yet. A plan says what the story is about underneath what happens');
+    expect(html).toContain('>Start a plan of its own</button>');
     expect(html).not.toContain('Add an act');
     expect(html).toMatch(/<option value="" selected="">None<\/option>/);
   });
@@ -76,6 +95,8 @@ describe("a story's plan on its record", () => {
   it('asks for its words when a plan has none yet', () => {
     const empty = { ...plan, brief: '', throughline: '', keptOut: [], acts: [] };
     expect(text(record(story({ plan: empty })))).toContain('Nothing is written of it yet. Tell the collaborator what the story is about underneath, and what to keep out of it.');
+    // One started by mistake, that nothing else follows, is said to go when the plan is set back to None.
+    expect(text(record(story({ plan: { ...empty, sharedWith: [] } })))).toContain('Chosen by mistake? Set the plan back to None, and this empty one is removed.');
   });
 });
 
@@ -95,6 +116,12 @@ describe("the plan's acts on the drawing", () => {
     expect(drawn[1].from).toBeGreaterThan(drawn[0].to);
     expect(drawn[2].from).toBeGreaterThan(drawn[1].to);
     expect(drawn[0].to - drawn[0].from).toBeGreaterThan(drawn[2].to - drawn[2].from);
+  });
+
+  it('heads them as the plan\'s own, by its name, so they are not read as the structure\'s parts', () => {
+    const html = renderToStaticMarkup(<MovementChart movement={movement} chapters={chapters} layers={layers} acts={acts} planTitle="Arc I: The Ghost Signal" picked={null} onPick={nothing} />);
+    expect(text(html)).toContain('PLAN Arc I: The Ghost Signal · 3 acts, each over its chapters');
+    expect(text(chart(layers))).toContain('PLAN 3 acts, each over its chapters');
   });
 
   it('says which chapters an act spans to a pointer resting on it', () => {
@@ -122,20 +149,25 @@ describe('a telling, against the story it retells', () => {
       { id: 'p2', number: 2, title: 'The Toll', written: false, retells: { id: 'c4', number: 4, title: 'The Toll at Veil Sentinel' } },
     ],
     leftOut: [{ id: 'c1', number: 1, title: 'Chapter 1: The Carrion Tether' }],
+    chapters: [{ id: 'c1', number: 1, title: 'Chapter 1: The Carrion Tether' }, { id: 'c4', number: 4, title: 'The Toll at Veil Sentinel' }],
   };
   const shown = (t: StoryTelling) => text(inRouter(<Telling universeId="u" telling={t} />));
 
   it('leads with what it is a telling of, in what form and for whom, and what was asked of it', () => {
     const said = shown(telling);
-    expect(said).toContain('An illustrated novel of The Harrowed Veil , for PG-13.');
+    expect(said).toContain('An illustrated novel of The Harrowed Veil , rated PG-13.');
     expect(said).toContain("What was asked of it Retell it as Taruc's story.");
   });
 
-  it('sets each of its parts against the story: the chapter it retells, or that it is its own', () => {
-    const said = shown(telling);
-    expect(said).toContain('1. Prologue: The Iron Lich its own');
-    expect(said).toContain('2. The Toll retells chapter 4 , not written yet');
-    expect(said).toContain('1 of its 2 chapters is its own, retelling no one chapter of The Harrowed Veil.');
+  it('sets each of its parts against the story, with a chooser for the chapter it retells or none', () => {
+    const html = inRouter(<Telling universeId="u" telling={telling} />);
+    expect(html.match(/<select/g)).toHaveLength(2);
+    expect(html).toMatch(/aria-label="The chapter of The Harrowed Veil that 1\. Prologue: The Iron Lich retells"[^>]*><option value="" selected="">No one chapter<\/option>/);
+    expect(html).toMatch(/aria-label="The chapter of The Harrowed Veil that 2\. The Toll retells"[^>]*>.*?<option value="c4" selected="">4\. The Toll at Veil Sentinel<\/option>/);
+    const said = text(html);
+    expect(said).toContain('not written yet');
+    // A part set against no chapter may be what the telling adds, or only not linked yet: it does not claim which.
+    expect(said).toContain('1 of its 2 chapters retells no one chapter of The Harrowed Veil: what this telling adds, or not set against the story yet.');
     expect(said).toContain('Of The Harrowed Veil, it has no chapter for: 1. The Carrion Tether .');
   });
 
@@ -145,7 +177,7 @@ describe('a telling, against the story it retells', () => {
     expect(said).toContain('A tabletop campaign of The Harrowed Veil .');
     expect(said).toContain('Nothing in particular was asked of it when it was made.');
     expect(said).toContain('Its sessions, against the story');
-    expect(said).toContain('Every one retells a chapter of The Harrowed Veil: nothing here is its own yet.');
+    expect(said).toContain('Every one retells a chapter of The Harrowed Veil.');
     expect(shown({ ...campaign, parts: [] })).toContain('It has no sessions yet.');
   });
 });
@@ -168,8 +200,8 @@ describe('the page Stories opens on', () => {
 
   it('says how far each is written in its form\'s own words, who it is for, and what a telling retells', () => {
     const said = text(page(works));
-    expect(said).toMatch(/The Harrowed Veil 5 chapters, all written\. A hunter is drawn in\. Retold as graphic novel ?\./);
-    expect(said).toContain('The Harrowed Veil: Graphic novel A telling of The Harrowed Veil . 5 chapters, 1 written, for PG-13.');
+    expect(said).toMatch(/The Harrowed Veil 5 chapters, all written\. A hunter is drawn in\. Told as graphic novel ?\./);
+    expect(said).toContain('The Harrowed Veil: Graphic novel A telling of The Harrowed Veil . 5 chapters, 1 written, rated PG-13.');
     expect(said).toContain('The Lamp-Counter No chapters yet.');
     expect(said).toContain('The Long Crossing 1 session, none written yet.');
   });
@@ -178,6 +210,8 @@ describe('the page Stories opens on', () => {
     expect(page(works)).not.toContain('New story');
     const html = page(works, nothing);
     expect(html).toContain('>New story</button>');
+    // At the head of the page, before the first form's heading, where it is in sight.
+    expect(html.indexOf('>New story</button>')).toBeLessThan(html.indexOf('uv-page__label'));
     expect([...html.matchAll(/aria-label="New telling of ([^"]+)"/g)].map((m) => m[1])).toEqual(['The Harrowed Veil', 'The Lamp-Counter', 'The Long Crossing']);
   });
 

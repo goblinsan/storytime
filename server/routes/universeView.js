@@ -24,7 +24,7 @@ import { NotDrawn, cannotDraw, codexReady, drawWithCodex } from '../codexDraw.js
 import { FAR_PROMPT, OUTLINE_PROMPT, depthOffer } from '../pictureLayers.js';
 import { CHANGEABLE, LIST_FIELDS, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { parseList } from '../arcActs.js';
-import { actName, planOf, plansIn } from '../storyPlan.js';
+import { actName, planIsEmpty, planOf, plansIn } from '../storyPlan.js';
 import { audienceOf, formOf } from '../workForms.js';
 import { buildMovementPrompt, chapterLines, fingerprintOf, readMovement } from '../storyMovement.js';
 import { beatsToPlace, buildPlacingPrompt, keptStructure, plannedLength, readPlacing, structureByKey, structureChoices, structureView } from '../storyStructures.js';
@@ -796,7 +796,7 @@ export async function viewItem(universeId, kind, itemId) {
   }
   if (kind === 'chapter') {
     const p = await db.get(`SELECT p.id, p.title, p.description, p.content, p.part_number AS number, p.parent_id AS "storyId", p.act_id AS "actId",
-        w.title AS "storyTitle", a.act_number AS "actNumber", a.title AS "actTitle"
+        p.adapted_from_id AS "retellsId", w.title AS "storyTitle", w.adapted_from_id AS "tellingOf", a.act_number AS "actNumber", a.title AS "actTitle"
       FROM derivative_works p JOIN derivative_works w ON w.id = p.parent_id LEFT JOIN arc_acts a ON a.id = p.act_id
       WHERE p.id = ? AND p.project_id = ?`, itemId, universeId);
     if (!p) return null;
@@ -818,6 +818,9 @@ export async function viewItem(universeId, kind, itemId) {
       structure: work ? await structureOf(work, siblings) : null,
       // The plan its story follows, and the act of it this chapter is placed in (null when in none, or the act is of another plan).
       plan, actId: plan?.acts.some((a) => a.id === p.actId) ? p.actId : null,
+      // In a telling: the story it is a telling of, and the chapter of that story this part retells.
+      tellingOf: await retoldStory(p.tellingOf),
+      retells: await retoldChapter(p.retellsId),
     };
   }
   return null;
@@ -1248,6 +1251,22 @@ const partWord = (type) => formOf(type).parts.replace(/s$/, '');
 /** A form as it is named on its own: "Graphic novel". */
 const formTitle = (type) => formOf(type).label.replace(/^an? /, '').replace(/^./, (c) => c.toUpperCase());
 
+/** The story a telling retells, by name; null for a work that is no telling. */
+async function retoldStory(storyId) {
+  if (!storyId) return null;
+  const story = await db.get('SELECT id, title FROM derivative_works WHERE id = ? AND parent_id IS NULL', storyId);
+  return story ? { id: story.id, name: story.title } : null;
+}
+
+/** The chapter a part of a telling retells: which chapter of its story it is, by the number it has now. */
+async function retoldChapter(chapterId) {
+  if (!chapterId) return null;
+  const chapter = await db.get('SELECT id, title, parent_id AS "storyId" FROM derivative_works WHERE id = ? AND parent_id IS NOT NULL', chapterId);
+  if (!chapter) return null;
+  const at = (await chaptersFor(chapter.storyId, { prose: false })).find((c) => c.id === chapter.id);
+  return at ? { id: chapter.id, number: at.number, title: chapter.title } : null;
+}
+
 /**
  * What a telling is made of, against the story it retells ("several of them could retell the same story and
  * add specific elements"): its form and who it is for, what was asked of it, each of its parts with the chapter
@@ -1271,6 +1290,8 @@ async function tellingOf(work, parts) {
     partsWord: formOf(work.type).parts,
     parts: parts.map((p) => ({ ...brief(p), written: p.length > 0, retells: p.retellsId && byId.has(p.retellsId) ? brief(byId.get(p.retellsId)) : null })),
     leftOut: chapters.filter((c) => !retold.has(c.id)).map(brief),
+    // The story's chapters, for saying which one each part retells.
+    chapters: chapters.map(brief),
   };
 }
 
@@ -1540,8 +1561,49 @@ router.put('/:id/plan/:storyId', async (req, res) => {
     const arc = await db.get('SELECT id FROM story_arcs WHERE id = ? AND project_id = ?', arcId, req.params.id);
     if (!arc) return res.status(400).json({ error: 'That plan is not in this universe.' });
   }
+  const before = (await db.get('SELECT arc_id AS "arcId" FROM derivative_works WHERE id = ?', work.id))?.arcId ?? null;
   await db.run('UPDATE derivative_works SET arc_id = ?, updated_at = ? WHERE id = ?', arcId, new Date().toISOString(), work.id);
-  return res.json({ arcId });
+  // A plan left behind that was only a name (nothing written of it, no act) and that nothing else is told from is
+  // removed, so starting one by mistake leaves nothing in every story's list.
+  let removed = false;
+  if (before && before !== arcId && await planIsEmpty(db, before)) {
+    const others = await db.get('SELECT count(*)::int AS n FROM derivative_works WHERE arc_id = ?', before);
+    if (others.n === 0) removed = (await db.run('DELETE FROM story_arcs WHERE id = ? AND project_id = ?', before, req.params.id)).changes > 0;
+  }
+  return res.json({ arcId, removed });
+});
+
+/** Removes an act of the plan a story follows, while it is still empty: no words, no beats, and no chapter placed in it by any work. */
+router.delete('/:id/plan/:storyId/acts/:actId', async (req, res) => {
+  const work = await db.get('SELECT arc_id AS "arcId" FROM derivative_works WHERE id = ? AND project_id = ? AND parent_id IS NULL', req.params.storyId, req.params.id);
+  if (!work) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  const act = await db.get('SELECT id, span, summary, beats FROM arc_acts WHERE id = ? AND arc_id = ?', req.params.actId, work.arcId ?? '');
+  if (!act) return res.status(404).json({ error: 'That act is not in the plan it follows.' });
+  const placed = await db.get('SELECT count(*)::int AS n FROM derivative_works WHERE act_id = ?', act.id);
+  if (String(act.summary ?? '').trim() || String(act.span ?? '').trim() || parseList(act.beats).length || placed.n > 0) {
+    return res.status(409).json({ error: 'It is not empty: it has words, beats or chapters. Only an act with nothing in it can be removed here.' });
+  }
+  await db.run('DELETE FROM arc_acts WHERE id = ?', act.id);
+  return res.json({ removed: true });
+});
+
+/**
+ * Says which chapter of the story a part of a telling retells, or that it retells no one chapter. A telling made
+ * of a story starts with a part for each chapter, each linked; one reshaped since, or written first, is linked here.
+ */
+router.put('/:id/chapter/:chapterId/retells', async (req, res) => {
+  const part = await db.get(`SELECT p.id, w.adapted_from_id AS "storyId" FROM derivative_works p JOIN derivative_works w ON w.id = p.parent_id
+    WHERE p.id = ? AND p.project_id = ?`, req.params.chapterId, req.params.id);
+  if (!part) return res.status(404).json({ error: 'There is no such chapter in this universe.' });
+  if (!part.storyId) return res.status(409).json({ error: 'It is not part of a telling, so it retells nothing.' });
+  const chapterId = req.body?.chapterId ?? null;
+  if (chapterId !== null) {
+    const chapter = await db.get('SELECT id FROM derivative_works WHERE id = ? AND parent_id = ?', chapterId, part.storyId);
+    if (!chapter) return res.status(400).json({ error: 'That is not a chapter of the story it retells.' });
+  }
+  // Not a change to the part itself: its time of change stays, as when it is placed in an act.
+  await db.run('UPDATE derivative_works SET adapted_from_id = ? WHERE id = ?', chapterId, part.id);
+  return res.json({ chapterId });
 });
 
 /** Adds an act to the plan a story follows, after its last: empty, for the author and the collaborator to shape. */

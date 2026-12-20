@@ -15,8 +15,10 @@ import { viewPath } from '../paths';
  * words when asked, as changes to keep.
  *
  * What is set here by hand is what is a choice and not words: which plan the
- * story follows (one of the universe's, a new one, or none), a new act, and
- * the act each chapter is placed in.
+ * story follows (one of the universe's, or none), starting one of its own, a
+ * new act, and the act each chapter is placed in. What is started by mistake
+ * can be taken back while nothing is written of it: an empty act is removed
+ * here, and a plan that is only a name goes when the story stops following it.
  */
 
 interface Props { universeId: string; story: ViewItem; onChanged?: () => void }
@@ -53,10 +55,21 @@ export default function StoryPlan({ universeId, story, onChanged }: Props) {
         <span className="uv-found__addlabel">The plan it follows</span>
         <select className="uv-select" value={plan?.id ?? ''} disabled={busy} onChange={(e) => void run(() => editorialApi.setPlan(universeId, story.id, e.target.value || null))}>
           <option value="">None</option>
-          {plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-          <option value="new">A new plan of its own</option>
+          {/* Each plan with whose it is, so another story's plan is not taken for a spare one. */}
+          {plans.map((p) => {
+            const others = (p.followedBy ?? []).filter((t) => t !== story.name);
+            return <option key={p.id} value={p.id}>{p.title}{others.length ? ` (${others[0]}${others.length > 1 ? ` and ${others.length - 1} more` : ''})` : ''}</option>;
+          })}
         </select>
       </label>
+      {/* Starting a plan is a press of its own, never a slip of a list: where it has none, or shares another's. */}
+      {(!plan || plan.sharedWith.length > 0) && (
+        <div className="uv-plan__ask">
+          <button type="button" className="editorial-button editorial-button--secondary" disabled={busy} onClick={() => void run(() => editorialApi.setPlan(universeId, story.id, 'new'))}>
+            Start a plan of its own
+          </button>
+        </div>
+      )}
       {failed && <p className="uv-found__failed" role="alert">{failed}</p>}
       {!plan ? (
         <p className="uv-plan__note">
@@ -70,7 +83,7 @@ export default function StoryPlan({ universeId, story, onChanged }: Props) {
               {plan.sharedWith.map((w, i) => (
                 <span key={w.id}>{i > 0 && (i === plan.sharedWith.length - 1 ? ' and ' : ', ')}<Link className="editorial-link" to={viewPath(universeId, 'story', w.id)}>{w.title}</Link></span>
               ))}
-              : a change to it is a change for {plan.sharedWith.length === 1 ? 'that too' : 'those too'}.
+              . A change to it is a change for {plan.sharedWith.length === 1 ? 'that too' : 'those too'}.
             </p>
           )}
           <dl className="uv-written uv-plan__words">
@@ -84,15 +97,28 @@ export default function StoryPlan({ universeId, story, onChanged }: Props) {
             )}
           </dl>
           {!plan.brief && !plan.throughline && !plan.keptOut.length && (
-            <p className="uv-plan__note">Nothing is written of it yet. Tell the collaborator what the story is about underneath, and what to keep out of it.</p>
+            <p className="uv-plan__note">
+              Nothing is written of it yet. Tell the collaborator what the story is about underneath, and what to keep out of it.
+              {plan.acts.length === 0 && plan.sharedWith.length === 0 ? ' Chosen by mistake? Set the plan back to None, and this empty one is removed.' : ''}
+            </p>
           )}
           {plan.acts.map((act) => (
             <div key={act.id} className="uv-plan__act">
               <h3 className="uv-plan__acthead">Act {act.number}{act.title ? `: ${act.title}` : ''}</h3>
-              {act.span && <p className="uv-plan__where">Where it falls: {act.span}</p>}
+              {/* Where the author wrote that it falls, until chapters are placed in it: after that the chapters are
+                  the fact, and the note may be about another telling of the same plan. */}
+              {act.span && act.chapters.length === 0 && <p className="uv-plan__where">Where it falls: {act.span}</p>}
               {act.summary && <p className="uv-plan__prose">{act.summary}</p>}
               {act.beats.length > 0 && <ul className="uv-bullets">{act.beats.map((b) => <li key={b}>{b}</li>)}</ul>}
-              {!act.summary && !act.beats.length && <p className="uv-plan__note">Nothing is written of it yet. Ask the collaborator to shape it.</p>}
+              {!act.summary && !act.beats.length && (
+                <p className="uv-plan__note">
+                  Nothing is written of it yet. Ask the collaborator to shape it.
+                  {/* An act with nothing in it can be taken back here; one with words or chapters cannot. */}
+                  {!act.span && act.chapters.length === 0 && (
+                    <> <button type="button" className="editorial-link" disabled={busy} aria-label={`Remove act ${act.number}`} onClick={() => void run(() => editorialApi.removePlanAct(universeId, story.id, act.id))}>Remove it</button></>
+                  )}
+                </p>
+              )}
               <p className="uv-plan__where">
                 {act.chapters.length ? 'Chapters: ' : 'No chapter is placed in it yet.'}
                 {act.chapters.map((n, i) => {

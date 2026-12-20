@@ -201,10 +201,12 @@
 .uview .uv-list { list-style: none; margin: 0; padding: 0; }
 .uview .uv-row { display: flex; align-items: center; gap: var(--editorial-space-1); min-height: var(--editorial-control-height-dense); }
 /* The Stories heading is a way in too: every work, by form. It keeps a heading's look and takes a row's hover. */
-.uview .uv-heading--link { display: flex; align-items: center; text-decoration: none; border-radius: var(--editorial-radius-control); }
+.uview .uv-heading--link { display: flex; align-items: center; min-height: var(--editorial-control-height); padding-inline: var(--editorial-space-1); text-decoration: none; border-radius: var(--editorial-radius-control); }
 .uview .uv-heading--link:hover,
 .uview .uv-heading--link[aria-current='page'] { color: var(--editorial-accent-on-selected); }
-.uview .uv-heading--link:hover { text-decoration: underline; }
+/* It takes a row's own hover and its mark of where the author is, so it reads as something to press. */
+.uview .uv-heading--link:hover { background: var(--editorial-surface-hover); }
+.uview .uv-heading--link[aria-current='page'] { background: var(--editorial-row-selected); }
 .uview .uv-heading__count { margin-left: auto; padding-right: var(--editorial-space-2); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .uview .uv-row--in { padding-left: var(--editorial-space-4); }
 .uview .uv-fold { flex: none; }
@@ -334,6 +336,7 @@
 .uview .uv-story__structure { display: inline-flex; align-items: center; gap: var(--editorial-space-2); }
 /* The structure's name is held to a width, so the length beside it and what the drawing was made from share its row. */
 .uview .uv-story__pick { max-width: 11rem; }
+.uview .uv-story__from { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 .uview .uv-story > .uv-error { padding: 0; }
 .uview .uv-story__chart { flex: none; border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface); }
 .uview .uv-story__drawing { overflow-x: auto; font-family: var(--editorial-font-body); font-size: var(--editorial-font-size-xs); }
@@ -720,7 +723,7 @@
 .uview .uv-plan__chaptername { color: var(--editorial-text-body); }
 .uview .uv-telling__parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); }
 .uview .uv-telling__part { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--editorial-space-1) var(--editorial-space-3); }
-.uview .uv-telling__what { color: var(--editorial-text-muted); }
+.uview .uv-telling__what { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-2); color: var(--editorial-text-muted); }
 
 /* A page of words in the middle (components/BeliefPage.tsx, PoliticsPage.tsx): parts under small headings, each
    an entry with a name that opens beside and what is written of it, held to the reading measure. */

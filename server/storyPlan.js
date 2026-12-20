@@ -40,8 +40,20 @@ async function arcIn(db, universeId, arcId) {
   return arc ?? null;
 }
 
-/** The plans there are in a universe to follow, by name. */
-export const plansIn = (db, universeId) => db.all('SELECT id, title FROM story_arcs WHERE project_id = ? ORDER BY arc_number, title', universeId);
+/** The plans there are in a universe to follow, by name, each with the works told from it (so a list can say whose it is). */
+export async function plansIn(db, universeId) {
+  const plans = await db.all('SELECT id, title FROM story_arcs WHERE project_id = ? ORDER BY arc_number, title', universeId);
+  const works = await db.all('SELECT arc_id AS "arcId", title FROM derivative_works WHERE project_id = ? AND parent_id IS NULL AND arc_id IS NOT NULL ORDER BY created_at', universeId);
+  return plans.map((p) => ({ ...p, followedBy: works.filter((w) => w.arcId === p.id).map((w) => w.title) }));
+}
+
+/** Whether nothing is written of a plan at all: no words of its own, and no act. Such a plan is only a name. */
+export async function planIsEmpty(db, arcId) {
+  const arc = await db.get('SELECT description, throughline, out_of_scope AS "outOfScope", details FROM story_arcs WHERE id = ?', arcId);
+  if (!arc) return false;
+  const acts = await db.get('SELECT count(*)::int AS n FROM arc_acts WHERE arc_id = ?', arcId);
+  return !said(arc.description) && !said(arc.throughline) && !parseList(arc.outOfScope).length && !parseList(arc.details).length && acts.n === 0;
+}
 
 /**
  * The plan a work follows, with each act's chapters among this work's own
@@ -97,7 +109,9 @@ export function planLines(plan, { actId = null, chapterCount = null } = {}) {
     lines.push('ITS ACTS, in order:');
     for (const act of plan.acts) {
       const where = act.chapters.length ? `chapters placed in it: ${act.chapters.join(', ')}` : 'no chapter placed in it yet';
-      lines.push(`  ${actName(act)} [act:${act.id}]${said(act.span) ? ` (where it falls: ${clip(act.span, 80)})` : ''}; ${where}.`);
+      // Where the author wrote that it falls is said only until chapters are placed in it: after that the
+      // chapters are the fact, and the note may be about another telling of the same plan.
+      lines.push(`  ${actName(act)} [act:${act.id}]${said(act.span) && !act.chapters.length ? ` (where it falls: ${clip(act.span, 80)})` : ''}; ${where}.`);
       if (said(act.summary)) lines.push(`    What it does: ${clip(act.summary, 900)}`);
       if (act.beats.length) lines.push('    Its beats:', ...act.beats.map((b) => `      - ${clip(b, 400)}`));
     }

@@ -1110,7 +1110,8 @@ describe("a story's plan: the arc it follows, read on the story", () => {
     expect(plan.two.number).toBe(2);
     const story = await item('story', ids.story);
     expect(story.plan.acts.map((a) => [a.number, a.title, a.beats, a.chapters])).toEqual([[1, '', [], []], [2, '', [], []]]);
-    expect(story.plans).toEqual([{ id: plan.id, title: 'The Lamp-Counter' }]);
+    // The plans to follow say whose each is.
+    expect(story.plans).toEqual([{ id: plan.id, title: 'The Lamp-Counter', followedBy: ['The Lamp-Counter'] }]);
   });
 
   it('places a chapter in an act, shown on the story and on the chapter, without marking the drawing out of date', async () => {
@@ -1212,10 +1213,53 @@ describe("a story's plan: the arc it follows, read on the story", () => {
     expect((await setPlan(null)).status).toBe(200);
     const none = await item('story', ids.story);
     expect(none.plan).toBeNull();
-    expect(none.plans).toEqual([{ id: plan.id, title: 'The Lamp-Counter' }]);
+    // It has words and acts, so it stays for the campaign that still follows it and to be followed again.
+    expect(none.plans).toEqual([{ id: plan.id, title: 'The Lamp-Counter', followedBy: ['The Lamp-Counter: Campaign'] }]);
     expect(await item('chapter', ids.ch1)).toMatchObject({ actId: null, plan: null });
     expect((await setPlan(plan.id)).status).toBe(200);
     expect((await item('story', ids.story)).plan.acts[0].chapters).toEqual([1]);
+  });
+
+  it('takes back what was started by mistake: an empty act is removed, and a plan that is only a name goes when it is left', async () => {
+    const extra = (await addAct()).body;
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(3);
+    expect((await request(app).delete(`/api/universe-view/${U}/plan/${ids.story}/acts/${extra.id}`)).status).toBe(200);
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(2);
+    // An act with words, or with a chapter placed in it, is not removed here.
+    const kept = await request(app).delete(`/api/universe-view/${U}/plan/${ids.story}/acts/${plan.one.id}`);
+    expect(kept.status).toBe(409);
+    expect((await request(app).delete(`/api/universe-view/${U}/plan/${ids.story}/acts/no-such-act`)).status).toBe(404);
+    // A plan started on the telling by mistake, with nothing written of it, goes when the telling leaves it.
+    const started = await setPlan('new', ids.telling);
+    const mistaken = started.body.arcId;
+    expect((await item('story', ids.story)).plans.map((x) => x.id)).toContain(mistaken);
+    const left = await setPlan(null, ids.telling);
+    expect(left.body).toEqual({ arcId: null, removed: true });
+    expect((await item('story', ids.story)).plans.map((x) => x.id)).not.toContain(mistaken);
+    // The story's own plan, which has words and acts, was never at risk.
+    expect((await item('story', ids.story)).plan.id).toBe(plan.id);
+  });
+
+  it('lets a part of a telling be set against the chapter it retells, or against none, and refuses what is not the story\'s', async () => {
+    const parts = (await item('story', plan.campaign)).telling.parts;
+    const retells = (partId, chapterId) => request(app).put(`/api/universe-view/${U}/chapter/${partId}/retells`).send({ chapterId });
+    expect((await retells(parts[0].id, null)).status).toBe(200);
+    const unlinked = await item('story', plan.campaign);
+    expect(unlinked.telling.parts[0].retells).toBeNull();
+    expect(unlinked.telling.leftOut.map((c) => c.id)).toEqual([ids.ch1]);
+    // The story's chapters are given, to choose from.
+    expect(unlinked.telling.chapters.map((c) => c.id)).toEqual([ids.ch1, ids.ch2]);
+    expect(await item('chapter', parts[0].id)).toMatchObject({ tellingOf: { id: ids.story, name: 'The Lamp-Counter' }, retells: null });
+    expect((await retells(parts[0].id, ids.ch1)).status).toBe(200);
+    expect(await item('chapter', parts[0].id)).toMatchObject({ retells: { id: ids.ch1, number: 1, title: 'Two hundred and twelve' } });
+    expect((await item('story', plan.campaign)).telling.leftOut).toEqual([]);
+    // Not a chapter of the story it retells; and a chapter of a story that is no telling retells nothing.
+    expect((await retells(parts[0].id, parts[1].id)).status).toBe(400);
+    expect((await retells(ids.ch1, ids.ch2)).status).toBe(409);
+    expect((await retells('no-such-part', ids.ch1)).status).toBe(404);
+    expect(await item('chapter', ids.ch1)).toMatchObject({ tellingOf: null, retells: null });
+    const { prompt } = await converse({ kind: 'chapter', id: parts[0].id });
+    expect(prompt).toContain(`That is a telling of "The Lamp-Counter" [story:${ids.story}]. This part retells its chapter 1, "Two hundred and twelve" [chapter:${ids.ch1}].`);
   });
 
   it('shows a telling what it is made of against the story: the parts that retell a chapter, its own, and what it leaves out', async () => {
@@ -1243,7 +1287,7 @@ describe("a story's plan: the arc it follows, read on the story", () => {
     expect(prompt).toContain(`IT IS A TELLING OF "The Lamp-Counter" [story:${ids.story}] AS TABLETOP CAMPAIGN, for PG.`);
     expect(prompt).toContain('What the author asked of this telling, which it is held to: Let the players keep the count.');
     expect(prompt).toContain('Its sessions that retell a chapter of the story: 1 (chapter 1), 2 (chapter 2).');
-    expect(prompt).toContain('Its sessions that are its own, retelling no one chapter: 3. The players choose.');
+    expect(prompt).toContain('Its sessions set against no one chapter of the story (its own, or not yet linked to the chapter each retells): 3. The players choose.');
     expect(prompt).toContain('Chapters of the story it has no session for: 3. The third night.');
     await request(app).delete(`/api/derivatives/${third}`);
   });

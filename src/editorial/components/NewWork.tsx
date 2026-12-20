@@ -77,9 +77,14 @@ export default function NewWork({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    if (open && !el.open) el.showModal();
+    if (open && !el.open) {
+      el.showModal();
+      // Opened from outside it arrives at its questions, and the keyboard goes to the first one not yet
+      // answered: the form of a telling (what it retells was chosen where it was asked for), or a story's name.
+      if (driven) el.querySelector<HTMLElement>(shown === 'adapt' ? '#newwork-form' : '#newwork-title')?.focus();
+    }
     if (!open && el.open) el.close();
-  }, [open]);
+  }, [open, driven, shown]);
 
   const source = works.find((w) => w.id === sourceId) ?? null;
   const form = WORK_FORMATS.find((f) => f.key === type) ?? null;
@@ -251,7 +256,9 @@ export default function NewWork({
               className="editorial-field__input"
               value={shownTitle}
               autoFocus={!adapting}
-              placeholder={adapting ? 'Chosen from what it adapts, or your own' : 'The Harrowed Veil'}
+              placeholder={driven
+                ? (adapting ? 'Offered once a form is chosen, or your own' : 'Its title')
+                : (adapting ? 'Chosen from what it adapts, or your own' : 'The Harrowed Veil')}
               onChange={(e) => { setTitle(e.target.value); setTitled(true); }}
             />
 
@@ -275,6 +282,8 @@ export default function NewWork({
             </p>
 
             {failed && <p className="editorial-field__failed" role="alert">{`Not created: ${failed}`}</p>}
+            {/* What Create is waiting for, said where it was opened straight at its questions. */}
+            {driven && !ready && <p className="editorial-newrecord__note">{adapting && !type ? 'Choose a form to go on.' : 'Give it a name to go on.'}</p>}
 
             <div className="editorial-field__actions">
               <button type="submit" className="editorial-button editorial-button--secondary" disabled={busy || !ready}>

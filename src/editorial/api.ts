@@ -2703,6 +2703,16 @@ export const editorialApi = {
     return request<{ id: string; number: number }>('POST', `/universe-view/${encodeURIComponent(universeId)}/plan/${encodeURIComponent(storyId)}/acts`, { body: { title } });
   },
 
+  /** Removes an act of the plan a story follows, while nothing is written of it and no chapter is placed in it. */
+  async removePlanAct(universeId: string, storyId: string, actId: string): Promise<{ removed: boolean }> {
+    return request<{ removed: boolean }>('DELETE', `/universe-view/${encodeURIComponent(universeId)}/plan/${encodeURIComponent(storyId)}/acts/${encodeURIComponent(actId)}`);
+  },
+
+  /** Says which chapter of the story a part of a telling retells, or null for no one chapter. */
+  async setChapterRetells(universeId: string, partId: string, chapterId: string | null): Promise<{ chapterId: string | null }> {
+    return request<{ chapterId: string | null }>('PUT', `/universe-view/${encodeURIComponent(universeId)}/chapter/${encodeURIComponent(partId)}/retells`, { body: { chapterId } });
+  },
+
   /** Places a chapter in an act of its story's plan, or in none. */
   async setChapterAct(universeId: string, chapterId: string, actId: string | null): Promise<{ actId: string | null }> {
     return request<{ actId: string | null }>('PUT', `/universe-view/${encodeURIComponent(universeId)}/chapter/${encodeURIComponent(chapterId)}/act`, { body: { actId } });
@@ -2940,8 +2950,11 @@ export interface ViewItem {
   planned?: number | null;
   /** A story's own plan (or the plan of the story a chapter in view belongs to); null when it follows none. */
   plan?: StoryPlan | null;
-  /** The plans there are in the universe for a story to follow. */
-  plans?: Array<{ id: string; title: string }>;
+  /** The plans there are in the universe for a story to follow, each with the works told from it. */
+  plans?: Array<{ id: string; title: string; followedBy?: string[] }>;
+  /** A chapter of a telling: the story the telling retells, and the chapter of it this part retells. */
+  tellingOf?: { id: string; name: string } | null;
+  retells?: { id: string; number: number; title: string } | null;
   /** The act of the plan a chapter in view is placed in. */
   actId?: string | null;
   /** Every work in the universe, when the Stories page is in view. */
@@ -3130,6 +3143,8 @@ export interface StoryTelling {
   parts: Array<{ id: string; number: number; title: string; written: boolean; retells: { id: string; number: number; title: string } | null }>;
   /** The story's chapters this telling has no part for. */
   leftOut: Array<{ id: string; number: number; title: string }>;
+  /** The story's chapters, for saying which one each part retells. */
+  chapters: Array<{ id: string; number: number; title: string }>;
 }
 export interface StoryMovement {
   movement: Movement | null;

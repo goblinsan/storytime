@@ -28,7 +28,9 @@ describe('a story\'s plan, in words', () => {
     expect(lines).toContain('It is shared with "The Harrowed Veil: Graphic novel": a change to it changes it for them too.');
     expect(lines).toContain('In brief: A hunter is drawn into shepherding a convoy.');
     expect(lines).toMatch(/KEPT OUT OF IT\. Hold to these:[^\n]*\n {2}- The frame-up stays hidden\.\n {2}- No rescue from outside\./);
-    expect(lines).toContain('  Act 1, Reluctant Entanglement [act:a1] (where it falls: Ch1-2, written); chapters placed in it: 1, 2.');
+    // Where the author wrote that it falls is left out once chapters are placed in it: the chapters are the fact.
+    expect(lines).toContain('  Act 1, Reluctant Entanglement [act:a1]; chapters placed in it: 1, 2.');
+    expect(planLines({ ...plan, acts: [{ ...plan.acts[1], span: 'Ch6-8, planned' }] }, {}).join('\n')).toContain('  Act 2 [act:a2] (where it falls: Ch6-8, planned); no chapter placed in it yet.');
     expect(lines).toContain('    What it does: He is pulled in against his will.');
     expect(lines).toContain('  Act 2 [act:a2]; no chapter placed in it yet.');
     expect(lines).toContain('Chapters placed in no act: 5.');
