@@ -1931,6 +1931,26 @@ export const editorialApi = {
     );
   },
 
+  /** A new faith, by name. */
+  async createFaith(universeId: string, name: string, signal?: AbortSignal): Promise<{ id: string; name: string }> {
+    return request('POST', `/universe-view/${encodeURIComponent(universeId)}/faiths`, { signal, body: { name } });
+  },
+
+  /** Delete a faith, with the ties that say who holds it. */
+  async deleteFaith(universeId: string, faithId: string, signal?: AbortSignal) {
+    return request('DELETE', `/universe-view/${encodeURIComponent(universeId)}/faiths/${encodeURIComponent(faithId)}`, { signal });
+  },
+
+  /** Set a tie directly on a record: who follows a faith, who rules a place, who contests it. Said twice it is one tie. */
+  async setViewTie(universeId: string, type: 'follows' | 'rules' | 'contests', from: { kind: string; id: string }, to: { kind: string; id: string }, signal?: AbortSignal): Promise<{ id: string }> {
+    return request('POST', `/universe-view/${encodeURIComponent(universeId)}/tie`, { signal, body: { type, from, to } });
+  },
+
+  /** Take back a tie set that way. */
+  async removeViewTie(universeId: string, tieId: string, signal?: AbortSignal) {
+    return request('DELETE', `/universe-view/${encodeURIComponent(universeId)}/tie/${encodeURIComponent(tieId)}`, { signal });
+  },
+
   /** Put a technology on a shelf of the universe's list (vehicle, medicine, weapon), or on none (''). */
   async setTechnologyShelf(universeId: string, technologyId: string, shelf: string, signal?: AbortSignal): Promise<{ id: string; shelf: string; kind: string }> {
     return request('POST', `/universe-view/${encodeURIComponent(universeId)}/shelf/${encodeURIComponent(technologyId)}`, { signal, body: { shelf } });
@@ -2795,8 +2815,10 @@ export interface ViewCast {
  * Belief, for the page Religions opens on: the faiths recorded as records of their own, and what each society
  * believes (its creed), which is where belief has been written since the faiths' own screen was retired.
  */
+/** Whoever stands at the first end of a tie set on a record (who follows a faith, who rules a place), with the tie to take back. */
+export interface ViewHolder { tieId: string; kind: string; id: string; name: string }
 export interface ViewBelief {
-  faiths: Array<{ id: string; name: string; teaches: string[]; worships: string[] }>;
+  faiths: Array<{ id: string; name: string; teaches: string[]; worships: string[]; held?: ViewHolder[] }>;
   societies: Array<{ id: string; name: string; believes: string }>;
 }
 /** One standing tie, read from its first end: "the Guild, in cold war with, the Cartel". */
@@ -2806,6 +2828,8 @@ export interface ViewPolitics {
   system: { type: string; description: string } | null;
   between: ViewStanding[];
   withOthers: ViewStanding[];
+  /** Every place with a ruler or a contender recorded. */
+  ruled?: Array<{ id: string; name: string; rules: ViewHolder[]; contests: ViewHolder[] }>;
   places: Array<{ id: string; name: string; notes: string }>;
 }
 /** One map of a place, or of the universe itself: its picture, what it is for, its pins, and what is inside but not drawn on it. */
@@ -2838,6 +2862,10 @@ export interface ViewItem {
   creatures?: Array<{ id: string; name: string; detail?: string | null; at: Array<{ rangeId: string; id: string; name: string; notes?: string }> }>;
   /** The shelf a technology sits on in the list: vehicle, medicine, weapon, or none. */
   category?: string;
+  /** Who holds a faith: the societies, places and people recorded as following it. */
+  held?: ViewHolder[];
+  /** Who rules a place, and who contests it. */
+  rule?: { rules: ViewHolder[]; contests: ViewHolder[] };
   /** Who belongs to it: the people a chapter or a story names, the people at a place, the people in an event. */
   people?: Array<{ id: string; name: string; detail?: string | null }>;
   /** A place's maps (a map in view carries itself here), the places it is inside, outermost first, and the universe's own map above them. */

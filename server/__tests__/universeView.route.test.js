@@ -610,7 +610,7 @@ describe('the list in its two sections, and what Culture holds', () => {
   it('gives belief both ways it is recorded: the faiths of their own, and what each society believes', async () => {
     const whole = await item('religions', 'all');
     expect(whole).toMatchObject({ kind: 'religions', id: 'all', name: 'Religions' });
-    expect(whole.belief.faiths).toEqual([{ id: 'faith-view-1', name: 'The Lamp-Keepers', teaches: ['Every lamp is a soul owed a count'], worships: ['The Unlit'] }]);
+    expect(whole.belief.faiths).toEqual([{ id: 'faith-view-1', name: 'The Lamp-Keepers', teaches: ['Every lamp is a soul owed a count'], worships: ['The Unlit'], held: [] }]);
     expect(whole.belief.societies.find((x) => x.id === made.guild)).toMatchObject({ name: 'Scrap-Guild', believes: 'Salvage is owed to whoever reaches it first.' });
     expect(whole.belief.societies.find((x) => x.id === made.quiet).believes).toBe('');
     const withCreed = whole.belief.societies.filter((x) => x.believes).length;
@@ -625,7 +625,8 @@ describe('the list in its two sections, and what Culture holds', () => {
 
   it('gives politics from what is recorded: how the powers stand to each other, and to people', async () => {
     const whole = await item('politics', 'all');
-    expect(whole).toMatchObject({ kind: 'politics', id: 'all', name: 'Politics', detail: '2 standing ties recorded' });
+    expect(whole).toMatchObject({ kind: 'politics', id: 'all', name: 'Politics', detail: '0 places with a ruler, 1 tie between powers, 1 with people' });
+    expect(whole.politics.ruled).toEqual([]);
     expect(whole.politics.between).toEqual([{
       id: 'tie-view-pol-1', type: 'cold_war', reads: 'in cold war with', notes: 'Over the salvage lanes',
       a: { kind: 'society', id: made.guild, name: 'Scrap-Guild' }, b: { kind: 'society', id: made.cartel, name: 'Orbital Cartel' },
@@ -757,6 +758,100 @@ describe('events that share a year, in the order their own dates give', () => {
     const { body } = await request(app).get(`/api/universe-view/${U}/tree`);
     const glassing = body.groups.find((g) => g.kind === 'event').items.find((e) => e.id === made.glassing);
     expect(glassing.children.map((e) => e.name)).toEqual(['The Ultimatum', 'The Blockade Closes', 'The Fire', 'Counting the Losses', 'A Fleet Withdraws']);
+  });
+});
+
+describe('making a faith, and the ties set on a record', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const tie = (body) => request(app).post(`/api/universe-view/${U}/tie`).send(body);
+  const made = {};
+
+  beforeAll(async () => {
+    made.guild = (await request(app).post('/api/factions').send({ projectId: U, name: 'The Lamp Guild' })).body.id;
+  });
+
+  it('makes a faith by name, a record of its own that the list shows', async () => {
+    expect((await request(app).post(`/api/universe-view/${U}/faiths`).send({ name: '  ' })).status).toBe(400);
+    const res = await request(app).post(`/api/universe-view/${U}/faiths`).send({ name: 'The Long Count' });
+    expect(res.status).toBe(201);
+    made.faith = res.body.id;
+    const faith = await item('religion', made.faith);
+    expect(faith).toMatchObject({ kind: 'religion', name: 'The Long Count', detail: 'faith', written: [], held: [] });
+    const { body } = await request(app).get(`/api/universe-view/${U}/tree`);
+    expect(body.groups.find((g) => g.kind === 'religion').items.map((f) => f.name)).toContain('The Long Count');
+  });
+
+  it('lets the conversation write a faith, as changes that are kept like any other', async () => {
+    writeFileSync(reply, JSON.stringify({ written: '', sources: [], new: 'A creed of the convoys.', options: [], ask: '', next: '', changes: [
+      { kind: 'religion', id: made.faith, field: 'beliefs', value: 'Every lamp is a soul still owed its passage.' },
+      { kind: 'religion', id: made.faith, field: 'name', value: 'Not a field it may change' },
+    ] }));
+    const { body } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'religion', id: made.faith }, thread: [], message: 'Draft it' });
+    expect(body.changes).toEqual([expect.objectContaining({ kind: 'religion', id: made.faith, field: 'beliefs', label: 'What it teaches', protected: false })]);
+    const kept = await request(app).post(`/api/universe-view/${U}/keep`).send({ changes: body.changes, about: { kind: 'religion', id: made.faith } });
+    expect(kept.status).toBe(200);
+    expect((await item('religion', made.faith)).written).toEqual([{ label: 'What it teaches', value: 'Every lamp is a soul still owed its passage.' }]);
+  });
+
+  it('records who holds a faith, once however often it is said, and takes it back', async () => {
+    const first = await tie({ type: 'follows', from: { kind: 'society', id: made.guild }, to: { kind: 'religion', id: made.faith } });
+    expect(first.status).toBe(201);
+    const again = await tie({ type: 'follows', from: { kind: 'society', id: made.guild }, to: { kind: 'religion', id: made.faith } });
+    expect(again.body.id).toBe(first.body.id);
+    expect((await item('religion', made.faith)).held).toEqual([{ tieId: first.body.id, kind: 'society', id: made.guild, name: 'The Lamp Guild' }]);
+    // The Religions page lists it with who holds it; the society's own record shows the tie from its side.
+    expect((await item('religions', 'all')).belief.faiths.find((f) => f.id === made.faith).held.map((h) => h.name)).toEqual(['The Lamp Guild']);
+    expect((await item('society', made.guild)).ties).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'follows', outward: true, other: expect.objectContaining({ kind: 'religion', id: made.faith }) })]));
+    // Following a faith is belief, not politics: it is not listed among the powers' standings.
+    const politics = (await item('politics', 'all')).politics;
+    expect([...politics.between, ...politics.withOthers].some((t) => t.type === 'follows')).toBe(false);
+    await request(app).delete(`/api/universe-view/${U}/tie/${first.body.id}`);
+    expect((await item('religion', made.faith)).held).toEqual([]);
+  });
+
+  it('records who rules a place and who contests it, on the place and on the Politics page', async () => {
+    const rules = await tie({ type: 'rules', from: { kind: 'society', id: made.guild }, to: { kind: 'place', id: ids.cluster } });
+    const contests = await tie({ type: 'contests', from: { kind: 'character', id: ids.mara }, to: { kind: 'place', id: ids.cluster } });
+    expect([rules.status, contests.status]).toEqual([201, 201]);
+    expect((await item('place', ids.cluster)).rule).toEqual({
+      rules: [{ tieId: rules.body.id, kind: 'society', id: made.guild, name: 'The Lamp Guild' }],
+      contests: [{ tieId: contests.body.id, kind: 'character', id: ids.mara, name: 'Mara Sunder' }],
+    });
+    const whole = await item('politics', 'all');
+    expect(whole.politics.ruled).toEqual([expect.objectContaining({ id: ids.cluster, name: 'Nexus Prime', rules: [expect.objectContaining({ name: 'The Lamp Guild' })], contests: [expect.objectContaining({ name: 'Mara Sunder' })] })]);
+    expect(whole.detail).toMatch(/^1 place with a ruler, /);
+    await request(app).delete(`/api/universe-view/${U}/tie/${rules.body.id}`);
+    await request(app).delete(`/api/universe-view/${U}/tie/${contests.body.id}`);
+    expect((await item('politics', 'all')).politics.ruled).toEqual([]);
+  });
+
+  it('refuses a tie it is not for, an end that is not in this universe, and to take back any other kind of tie', async () => {
+    expect((await tie({ type: 'rules', from: { kind: 'place', id: ids.cluster }, to: { kind: 'place', id: ids.overlook } })).status).toBe(400);
+    expect((await tie({ type: 'sibling', from: { kind: 'character', id: ids.mara }, to: { kind: 'character', id: ids.lyra } })).status).toBe(400);
+    expect((await tie({ type: 'rules', from: { kind: 'society', id: 'no-such-society' }, to: { kind: 'place', id: ids.cluster } })).status).toBe(404);
+    // The guardian tie made when the tests were set up is the conversation's, not one of these.
+    expect((await request(app).delete(`/api/universe-view/${U}/tie/tie-view-1`)).status).toBe(400);
+    expect(await db.get('SELECT id FROM canon_relationships WHERE id = ?', 'tie-view-1')).toEqual({ id: 'tie-view-1' });
+  });
+
+  it('deletes a faith with the ties that say who holds it', async () => {
+    const held = await tie({ type: 'follows', from: { kind: 'society', id: made.guild }, to: { kind: 'religion', id: made.faith } });
+    expect((await request(app).delete(`/api/universe-view/${U}/faiths/${made.faith}`)).status).toBe(200);
+    expect((await request(app).get(`/api/universe-view/${U}/item/religion/${made.faith}`)).status).toBe(404);
+    expect(await db.get('SELECT id FROM canon_relationships WHERE id = ?', held.body.id)).toBeFalsy();
+    expect((await request(app).delete(`/api/universe-view/${U}/faiths/${made.faith}`)).status).toBe(404);
+  });
+
+  it("shows a technology's Kind without the category it is filed under", async () => {
+    const tech = (await request(app).post('/api/technologies').send({ projectId: U, name: 'Orbital Lance', classification: 'kinetic strike' })).body.id;
+    await request(app).post(`/api/universe-view/${U}/shelf/${tech}`).send({ shelf: 'weapon' });
+    const lance = await item('technology', tech);
+    expect(lance).toMatchObject({ category: 'weapon', detail: 'kinetic strike' });
+    expect(lance.written.find((f) => f.label === 'Kind')).toEqual({ label: 'Kind', value: 'kinetic strike' });
+    // A technology whose Kind is only its category has no Kind of its own to show.
+    const bare = (await request(app).post('/api/technologies').send({ projectId: U, name: 'Field Suture' })).body.id;
+    await request(app).post(`/api/universe-view/${U}/shelf/${bare}`).send({ shelf: 'medicine' });
+    expect((await item('technology', bare)).written.some((f) => f.label === 'Kind')).toBe(false);
   });
 });
 

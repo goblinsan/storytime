@@ -36,6 +36,12 @@ export const SPECS = {
     fields: [['classification', 'Kind'], ['description', 'What it is'], ['principles', 'How it works'],
       ['history', 'History'], ['limitations', 'Limits'], ['patents_or_taboos', 'Who may have it']],
   },
+  // A faith, kept in the first app's table for them: no protection flag and no time of change, only its
+  // name and these two. "should get added back", and as a record of its own.
+  religion: {
+    table: 'religions', name: 'name', word: 'faith',
+    fields: [['beliefs', 'What it teaches'], ['deities', 'Who or what it worships']],
+  },
   arc: {
     table: 'story_arcs', name: 'title', word: 'story arc',
     fields: [['description', 'In brief'], ['throughline', 'Throughline'], ['out_of_scope', 'Kept out of it'],

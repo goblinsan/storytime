@@ -7,6 +7,7 @@ import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import type { ViewTurn } from '../viewThread';
 import { KIND_WORD, shortName } from '../viewWords';
+import { AboutPlace } from './Found';
 import InView from './InView';
 
 /**
@@ -58,6 +59,12 @@ interface Props {
   cast?: ViewCast | null;
   /** Something was changed from a record shown here (where a creature is found, a technology's shelf): read it again. */
   onChanged?: () => void;
+  /**
+   * The panel sits under what is drawn in the middle (a narrow window). There a page of the universe as a whole
+   * (the timeline, the cast, belief, politics) does not repeat its own name, which the bar already says, and
+   * shows nothing at all when it has nothing to list.
+   */
+  under?: boolean;
 }
 
 type Mode = 'question' | 'record' | 'chart' | 'map' | 'timeline' | 'cast';
@@ -103,7 +110,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null, onChanged }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null, onChanged, under = false }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const art = useContext(PreviewArt);
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
@@ -146,8 +153,11 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
   // How many ways the panel can show what is in view: the switch is only for choosing between them.
   const ways = [chart, map, timeline, cast, latest, hasRecord].filter(Boolean).length;
   const picture = item.pictures?.[0];
+  // Under the drawing, a page with nothing of its own to list (nothing asked, nothing chosen) takes no room.
+  if (under && !hasRecord && ways === 0) return null;
   return (
     <aside className="uv-focus" aria-label={`In view: ${item.name}`}>
+      {!(under && !hasRecord) && (
       <header className="uv-focus__head">
         {arranged && picture ? <img className="uv-focus__thumb" src={mediaUrl(picture.url)} alt="" /> : null}
         <div className="uv-focus__who">
@@ -159,6 +169,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
+      )}
       {/* A switch is a choice between ways of seeing: with only one way there is nothing to choose, so it is
           not shown ("On the timeline" used to stand there alone). */}
       {ways > 1 ? (
@@ -192,12 +203,19 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
           : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
-            : mode === 'map' && map ? <OnTheMap of={map.of} map={map.map} creatures={item.creatures} onOpenBeside={onOpenBeside} />
+            : mode === 'map' && map ? (
+              <>
+                {/* Beside a place's map too, and before the map's own words: who rules it and what is found there
+                    are on no map, so they are what the panel has to add. The same block the record leads with. */}
+                {item.kind === 'place' && <div className="uv-arranged uv-arranged--before"><AboutPlace universeId={universeId} place={item} onChanged={onChanged} /></div>}
+                <OnTheMap of={map.of} map={map.map} onOpenBeside={onOpenBeside} />
+              </>
+            )
               : mode === 'timeline' && timeline ? <OnTheTimeline timeline={timeline} onOpenBeside={onOpenBeside} />
                 : mode === 'cast' && cast ? <TheHouses cast={cast} onOpenBeside={onOpenBeside} />
               : hasRecord ? <InView item={item} universeId={universeId} onChanged={onChanged} />
                 // A page of the universe (Religions, Politics) has no record of its own: what it shows is in the middle.
-                : <p className="uv-focus__hint">Choose a name in the middle to open it here.</p>}
+                : <p className="uv-focus__hint">Choose a name on the page to open its details here.</p>}
       </div>
     </aside>
   );
@@ -303,9 +321,9 @@ function OnTheChart({ chart, onPickChapter, onOpenBeside }: { chart: ChartView; 
  * line, and whether there is further to step down; then the places inside that are on no map yet. A name
  * opens that place beside, as choosing its mark does.
  */
-function OnTheMap({ of, map, creatures = [], onOpenBeside }: { of: string; map: ViewMap; creatures?: NonNullable<ViewItem['creatures']>; onOpenBeside?: (ref: ViewRef) => void }) {
-  const open = (p: { id: string; name: string }, kind = 'place') => (onOpenBeside
-    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind, id: p.id, name: p.name })}>{p.name}</button>
+function OnTheMap({ of, map, onOpenBeside }: { of: string; map: ViewMap; onOpenBeside?: (ref: ViewRef) => void }) {
+  const open = (p: { id: string; name: string }) => (onOpenBeside
+    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind: 'place', id: p.id, name: p.name })}>{p.name}</button>
     : <span className="uv-arranged__name">{p.name}</span>);
   // What else there is to know about a mark, as one sentence: how far down it goes, and whether anyone chose its spot.
   const more = (p: ViewMap['pins'][number]) => {
@@ -337,23 +355,6 @@ function OnTheMap({ of, map, creatures = [], onOpenBeside }: { of: string; map: 
           {map.off.map((p) => (
             <p key={p.id} className="uv-arranged__field">{open(p)}{p.detail ? <span className="uv-arranged__label"> ({p.detail})</span> : null}</p>
           ))}
-        </section>
-      )}
-      {/* The creatures found at the place this is a map of, or anywhere inside it: they are met in places, so the
-          map's own words name them too. Adding and removing one is on the place's record. */}
-      {creatures.length > 0 && (
-        <section className="uv-section">
-          <h2 className="uv-section__label">Creatures found here</h2>
-          {creatures.map((c) => {
-            const inside = c.at.filter((a) => a.name !== of);
-            return (
-              <p key={c.id} className="uv-arranged__field">
-                {open(c, 'creature')}
-                {c.detail ? <span className="uv-arranged__label"> ({c.detail})</span> : null}
-                {inside.length > 0 ? <span className="uv-arranged__label"> In {inside.map((a) => a.name).join(', ')}.</span> : null}
-              </p>
-            );
-          })}
         </section>
       )}
     </div>

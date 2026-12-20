@@ -111,3 +111,41 @@ describe('a surface can start a record', () => {
     ).toEqual([]);
   });
 });
+
+describe("the universe's new view can start every kind of record", () => {
+  // "start with making new things": the new view was the one surface that held records and could start none.
+  // It uses the same dialog as every old page, from a row at the foot of each part's list.
+  const view = readFileSync(path.join(editorial, 'components', 'ViewNew.tsx'), 'utf8');
+  const list = readFileSync(path.join(editorial, 'components', 'UniverseTree.tsx'), 'utf8');
+  const page = readFileSync(path.join(pagesDir, 'UniverseView.tsx'), 'utf8');
+
+  it('starts them with the one dialog, not a form of its own', () => {
+    expect(view).toMatch(/from '\.\/NewRecord'/);
+    expect(view).toMatch(/<NewRecord\b/);
+    expect(view).not.toMatch(/<dialog|<form/);
+  });
+
+  it('can make each kind the list holds, and says where a new one goes', () => {
+    for (const call of ['createCharacter', 'createPlace', 'createCreature', 'createEvent', 'createSociety', 'createFaith', 'createTechnology']) {
+      expect(view, `the new view cannot start one with ${call}`).toContain(`editorialApi.${call}(`);
+    }
+    // A place and an event go inside another; a creature is found somewhere; a technology sits on a shelf.
+    expect(view).toMatch(/Inside which place\?/);
+    expect(view).toMatch(/Part of which event\?/);
+    expect(view).toMatch(/Found at which place\?/);
+    expect(view).toMatch(/On which shelf\?/);
+  });
+
+  it('offers a row for each of them at the foot of its part of the list', () => {
+    for (const kind of ['character', 'place', 'creature', 'event', 'society', 'religion', 'technology']) {
+      expect(list, `the list has no "New" row for ${kind}`).toMatch(new RegExp(`${kind}: \\{ kind: '${kind}', row: 'New `));
+    }
+    expect(page).toMatch(/<ViewNew\b/);
+  });
+
+  it('opens it when the author goes into a place or an event with nothing inside', () => {
+    expect(page).toMatch(/startInside\('place'/);
+    expect(page).toMatch(/startInside\('event'/);
+  });
+});
+

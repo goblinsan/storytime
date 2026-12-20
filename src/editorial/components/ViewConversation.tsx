@@ -58,6 +58,9 @@ interface Props {
   onThread?: (turns: ViewTurn[]) => void;
   /** Opens beside the answer the one record it is about ("where did Mara live?"), for the conversation about `at`. */
   onOpen?: (ref: ViewRef, at: string) => void;
+  /** Words to send on arriving at one thing, once: what the author wrote when they started it by describing it. */
+  ask?: { kind: string; id: string; text: string } | null;
+  onAsked?: () => void;
 }
 
 const aboutKey = (a: ViewRef | null) => (a ? `${a.kind}:${a.id}` : 'universe');
@@ -69,7 +72,7 @@ const listedLetters = (picked: number[]) => {
   return letters.length > 1 ? `${letters.slice(0, -1).join(', ')} and ${letters.at(-1)}` : letters[0] ?? '';
 };
 
-export default function ViewConversation({ universeId, about, onChanged, onThread, onOpen }: Props) {
+export default function ViewConversation({ universeId, about, onChanged, onThread, onOpen, ask = null, onAsked }: Props) {
   const [turns, setTurnsState] = useState<ViewTurn[]>(() => readViewThread(universeId));
   const [draft, setDraft] = useState('');
   const [mixing, setMixing] = useState<{ turn: number; picked: number[] } | null>(null);
@@ -280,6 +283,19 @@ export default function ViewConversation({ universeId, about, onChanged, onThrea
   // Only a suggestion about the thing in view, and not one the author put away.
   const suggestion = !working && !draft && last?.role === 'agent' && !last.setAside && aboutKey(last.about) === aboutKey(about) && putAway !== turns.length
     ? (last.next ?? '').trim() : '';
+  // Something just made by describing it: what the author wrote is asked once, when the thing itself has arrived
+  // in view (the address changes first, the record a moment later).
+  const askedFor = useRef<string | null>(null);
+  const askKey = ask ? `${ask.kind}:${ask.id}:${ask.text}` : '';
+  const arrived = Boolean(ask && about && about.kind === ask.kind && about.id === ask.id);
+  useEffect(() => {
+    if (!ask || !arrived || askedFor.current === askKey) return;
+    askedFor.current = askKey;
+    void send(ask.text, about);
+    onAsked?.();
+    // Only when what is to be asked, or its arrival, changes: `send` and `about` are this render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askKey, arrived]);
   // Gone quiet: the dot stops and the words say so, plainly, where the eye already is.
   const quiet = working !== null && now - working.heard > QUIET_MS;
   const long = working !== null && !quiet && now - working.started > LONG_MS;

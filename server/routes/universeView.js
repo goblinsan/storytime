@@ -45,9 +45,25 @@ const RECORDS = {
   society: { table: 'factions', name: 'name', extra: null, pictures: ['faction', 'faction_crest', 'society'] },
   creature: { table: 'bestiary', name: 'name', extra: 'category', pictures: ['creature', 'bestiary'] },
   technology: { table: 'technologies', name: 'name', extra: 'classification', pictures: ['technology'] },
+  religion: { table: 'religions', name: 'name', extra: null, pictures: ['religion'] },
 };
 /** A tie's entity type, as the tree's kind. */
-const TIE_KIND = { character: 'character', faction: 'society', location: 'place', event: 'event', creature: 'creature', technology: 'technology' };
+const TIE_KIND = { character: 'character', faction: 'society', location: 'place', event: 'event', creature: 'creature', technology: 'technology', religion: 'religion' };
+/** The tree's kind, as a tie's entity type: the other way round. */
+const TIE_ENTITY = { character: 'character', society: 'faction', place: 'location', religion: 'religion' };
+/**
+ * The ties the author sets directly on a record, not through the conversation, each with who may stand at its
+ * first end and what stands at its second: a society, a place or a person follows a faith; a society or a
+ * person rules a place, or contests it.
+ */
+const SET_TIES = {
+  follows: { from: ['society', 'place', 'character'], to: 'religion' },
+  rules: { from: ['society', 'character'], to: 'place' },
+  contests: { from: ['society', 'character'], to: 'place' },
+};
+/** The record kinds kept in the first app's tables, which have no protection flag and no time of change. */
+const PLAIN = new Set(['religion']);
+const protectionOf = (kind) => (PLAIN.has(kind) ? 'false AS protected' : 'is_protected AS protected');
 
 /** Rows with a parent among them, as a tree; orphans at the top. */
 function nest(rows) {
@@ -468,6 +484,20 @@ async function castOf(universeId) {
   };
 }
 
+/** Whoever stands at the first end of a tie of one kind that ends at this record, by name: who follows a faith, who rules a place. */
+async function tiesTo(id, type) {
+  const rows = await db.all(`SELECT id, source_entity_id AS "fromId", source_entity_type AS "fromType" FROM canon_relationships
+    WHERE target_entity_id = ? AND relationship_type = ? ORDER BY created_at, id`, id, type);
+  const out = [];
+  for (const r of rows) {
+    const kind = TIE_KIND[r.fromType];
+    const spec = RECORDS[kind];
+    const row = spec ? await db.get(`SELECT ${spec.name} AS name FROM ${spec.table} WHERE id = ?`, r.fromId) : null;
+    if (row) out.push({ tieId: r.id, kind, id: r.fromId, name: row.name });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** A list kept as JSON text (the first app's beliefs and deities), or as plain words, as its lines. */
 const linesOf = (value) => {
   const parsed = parseJson(value, null);
@@ -486,8 +516,10 @@ async function beliefOf(universeId) {
     db.all('SELECT id, name, beliefs, deities FROM religions WHERE project_id = ? ORDER BY name', universeId),
     db.all('SELECT id, name, doctrine FROM factions WHERE project_id = ? ORDER BY name', universeId),
   ]);
+  const kept = [];
+  for (const f of faiths) kept.push({ id: f.id, name: f.name, teaches: linesOf(f.beliefs), worships: linesOf(f.deities), held: await tiesTo(f.id, 'follows') });
   return {
-    faiths: faiths.map((f) => ({ id: f.id, name: f.name, teaches: linesOf(f.beliefs), worships: linesOf(f.deities) })),
+    faiths: kept,
     societies: societies.map((x) => ({ id: x.id, name: x.name, believes: String(x.doctrine ?? '').trim() })),
   };
 }
@@ -514,10 +546,17 @@ async function politicsOf(universeId) {
   };
   const standing = [];
   for (const e of edges) {
+    // Following a faith is belief, and ruling or contesting a place has its own part of the page.
+    if (SET_TIES[e.type]) continue;
     const a = await named(e.aType, e.aId);
     const b = await named(e.bType, e.bId);
     if (a && b) standing.push({ id: e.id, a, b, type: e.type, reads: readEdge(e.type, true), notes: e.notes || '' });
   }
+  // Who rules each place, and who contests it: every place with either recorded, by name.
+  const held = await db.all(`SELECT DISTINCT l.id, l.name FROM canon_relationships r JOIN locations l ON l.id = r.target_entity_id
+    WHERE r.project_id = ? AND r.relationship_type IN ('rules', 'contests') ORDER BY l.name`, universeId);
+  const ruled = [];
+  for (const place of held) ruled.push({ id: place.id, name: place.name, rules: await tiesTo(place.id, 'rules'), contests: await tiesTo(place.id, 'contests') });
   const powers = (x) => x.a.kind === 'society' && x.b.kind === 'society';
   const byName = (x, y) => x.a.name.localeCompare(y.a.name) || x.b.name.localeCompare(y.b.name);
   const type = String(system?.type ?? '').trim();
@@ -526,6 +565,7 @@ async function politicsOf(universeId) {
     system: type || description ? { type, description } : null,
     between: standing.filter(powers).sort(byName),
     withOthers: standing.filter((x) => !powers(x)).sort(byName),
+    ruled,
     places: places.map((p) => ({ id: p.id, name: p.name, notes: p.notes })),
   };
 }
@@ -567,16 +607,12 @@ export async function viewItem(universeId, kind, itemId) {
   // Politics as a whole: where the Politics part of the list opens.
   if (kind === 'politics') {
     const politics = await politicsOf(universeId);
-    const ties = politics.between.length + politics.withOthers.length;
-    return { kind, id: 'all', name: 'Politics', politics, detail: `${ties} standing ${ties === 1 ? 'tie' : 'ties'} recorded` };
-  }
-  // A faith recorded as a record of its own, as the first app kept it.
-  if (kind === 'religion') {
-    const row = await db.get('SELECT id, name, beliefs, deities FROM religions WHERE id = ? AND project_id = ?', itemId, universeId);
-    if (!row) return null;
-    const written = [['What it teaches', linesOf(row.beliefs)], ['Who or what it worships', linesOf(row.deities)]]
-      .filter(([, lines]) => lines.length).map(([label, lines]) => ({ label, value: lines.join('\n') }));
-    return { kind, id: row.id, name: row.name, detail: 'faith', written, pictures: [], ties: [], mentionedIn: [] };
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    return {
+      kind, id: 'all', name: 'Politics', politics,
+      detail: [count(politics.ruled.length, 'place with a ruler', 'places with a ruler'), `${count(politics.between.length, 'tie', 'ties')} between powers`,
+        politics.withOthers.length ? `${politics.withOthers.length} with people` : ''].filter(Boolean).join(', '),
+    };
   }
   // The cast as a whole: where the Characters part of the list opens.
   if (kind === 'cast') {
@@ -605,9 +641,12 @@ export async function viewItem(universeId, kind, itemId) {
     if (!row) return null;
     const record = await describeRecord(kind, itemId);
     const names = [row.name, kind === 'character' ? await firstNameOf(universeId, row.name) : null];
+    // A technology's Kind is shown without the category written at its front: that is how it is filed, not
+    // something the author wrote of it (server/technologyShelf.js).
+    const kindOf = (value) => (kind === 'technology' ? shelfOf(value).rest : value);
     const item = {
-      kind, id: row.id, name: row.name, detail: words(row.detail),
-      written: (record?.fields ?? []).map((f) => (f.label === 'Kind' ? { ...f, value: words(f.value) } : f)),
+      kind, id: row.id, name: row.name, detail: words(kindOf(row.detail)),
+      written: (record?.fields ?? []).map((f) => (f.label === 'Kind' ? { ...f, value: words(kindOf(f.value)) } : f)).filter((f) => f.value),
       pictures: await picturesOf(universeId, spec.pictures, row.id),
       ties: await tiesOf(row.id),
       mentionedIn: await mentionedIn(universeId, names),
@@ -630,6 +669,13 @@ export async function viewItem(universeId, kind, itemId) {
     }
     // The shelf a technology sits on in the list: vehicle, medicine, weapon, or none (server/technologyShelf.js).
     if (kind === 'technology') item.category = shelfOf(row.detail).shelf;
+    // Who holds a faith: the societies, places and people recorded as following it.
+    if (kind === 'religion') {
+      item.detail = 'faith';
+      item.held = await tiesTo(row.id, 'follows');
+    }
+    // Who rules a place, and who contests it.
+    if (kind === 'place') item.rule = { rules: await tiesTo(row.id, 'rules'), contests: await tiesTo(row.id, 'contests') };
     if (kind === 'event') {
       item.parent = await db.get('SELECT p.id, p.title AS name FROM timeline_events e JOIN timeline_events p ON p.id = e.parent_id WHERE e.id = ?', row.id) ?? null;
       item.inside = await db.all('SELECT id, title AS name, date AS detail FROM timeline_events WHERE parent_id = ? ORDER BY year NULLS LAST, title', row.id);
@@ -798,6 +844,65 @@ const listed = (parts) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} 
  * once, as JSON.
  */
 /**
+ * A new faith, by name: the one kind of record with no route of its own elsewhere, since its screen was retired.
+ * What it teaches and who or what it worships are written afterwards, by the author or through the conversation.
+ */
+router.post('/:id/faiths', async (req, res) => {
+  const name = String(req.body?.name ?? '').trim();
+  if (!name) return res.status(400).json({ error: 'A faith needs a name.' });
+  const universe = await db.get('SELECT id FROM stories WHERE id = ? AND type = \'universe\'', req.params.id);
+  if (!universe) return res.status(404).json({ error: 'There is no such universe.' });
+  const id = `faith-${randomUUID()}`;
+  await db.run('INSERT INTO religions (id, project_id, name) VALUES (?, ?, ?)', id, universe.id, name);
+  return res.status(201).json({ id, name });
+});
+
+/**
+ * Delete a faith, with the ties that say who holds it. Every other kind of record is deleted from its old page,
+ * which also tidies what mentions it; a faith has no old page, so without this one made by mistake could not be
+ * unmade at all.
+ */
+router.delete('/:id/faiths/:faithId', async (req, res) => {
+  const row = await db.get('SELECT id, name FROM religions WHERE id = ? AND project_id = ?', req.params.faithId, req.params.id);
+  if (!row) return res.status(404).json({ error: 'There is no such faith in this universe.' });
+  await db.transaction(async (q) => {
+    await q.run('DELETE FROM canon_relationships WHERE project_id = ? AND (source_entity_id = ? OR target_entity_id = ?)', req.params.id, row.id, row.id);
+    await q.run('DELETE FROM religions WHERE id = ?', row.id);
+  });
+  return res.json({ ok: true, name: row.name });
+});
+
+/**
+ * A tie the author sets directly on a record: who follows a faith, who rules a place, who contests it
+ * (SET_TIES). Said twice it is one tie. Both ends must be in this universe.
+ */
+router.post('/:id/tie', async (req, res) => {
+  const { type, from, to } = req.body ?? {};
+  const rule = SET_TIES[type];
+  if (!rule || !from || !to || !rule.from.includes(from.kind) || to.kind !== rule.to) {
+    return res.status(400).json({ error: 'That is not a tie that can be set here.' });
+  }
+  const there = async (ref) => db.get(`SELECT id FROM ${RECORDS[ref.kind].table} WHERE id = ? AND project_id = ?`, ref.id, req.params.id);
+  if (!(await there(from)) || !(await there(to))) return res.status(404).json({ error: 'One of those is not in this universe.' });
+  const existing = await db.get(`SELECT id FROM canon_relationships WHERE project_id = ? AND source_entity_id = ? AND target_entity_id = ? AND relationship_type = ?`,
+    req.params.id, from.id, to.id, type);
+  if (existing) return res.json({ id: existing.id });
+  const id = `tie-${randomUUID()}`;
+  await db.run(`INSERT INTO canon_relationships (id, project_id, source_entity_id, source_entity_type, target_entity_id, target_entity_type, relationship_type, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, '')`, id, req.params.id, from.id, TIE_ENTITY[from.kind], to.id, TIE_ENTITY[to.kind], type);
+  return res.status(201).json({ id });
+});
+
+/** Take back a tie set that way. Only those: every other tie is the conversation's or the old pages' to change. */
+router.delete('/:id/tie/:tieId', async (req, res) => {
+  const row = await db.get('SELECT id, relationship_type AS type FROM canon_relationships WHERE id = ? AND project_id = ?', req.params.tieId, req.params.id);
+  if (!row) return res.json({ ok: true });
+  if (!SET_TIES[row.type]) return res.status(400).json({ error: 'That tie is not one that is taken back here.' });
+  await db.run('DELETE FROM canon_relationships WHERE id = ?', row.id);
+  return res.json({ ok: true });
+});
+
+/**
  * Put a technology on a shelf of the list (vehicle, medicine, weapon), or take it off them all. The author's
  * own choice, made on the technology's record; the shelf is written into how its Kind begins and the Kind's
  * own words are kept (server/technologyShelf.js).
@@ -918,6 +1023,7 @@ function writeField(q, kind, id, field, value) {
     const year = value.trim() ? ((value.match(/(\d+)(?!.*\d)/) || [])[1] ?? null) : null;
     return q.run(`UPDATE timeline_events SET date = ?, year = ?::int, updated_at = ${stamp} WHERE id = ?`, value, year, id);
   }
+  if (PLAIN.has(kind)) return q.run(`UPDATE ${CHANGEABLE[kind].table} SET ${field} = ? WHERE id = ?`, value, id);
   return q.run(`UPDATE ${CHANGEABLE[kind].table} SET ${field} = ?, updated_at = ${stamp} WHERE id = ?`, value, id);
 }
 
@@ -933,7 +1039,7 @@ async function asTheyStand(universeId, changes) {
       out.push((await tieThere(universeId, c)) ? { ...c, already: true } : c);
       continue;
     }
-    const row = await db.get(`SELECT ${c.field} AS value, is_protected AS protected FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universeId);
+    const row = await db.get(`SELECT ${c.field} AS value, ${protectionOf(c.kind)} FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universeId);
     if (!row || (row.value ?? '').trim() === c.value) continue;
     out.push({ ...c, before: row.value ?? '', protected: Boolean(row.protected) });
   }
@@ -974,7 +1080,7 @@ router.post('/:id/keep', async (req, res) => {
           ties.push({ id, from: c.from, to: c.to, type: c.type, words: c.words });
           continue;
         }
-        const row = await q.get(`SELECT ${c.field} AS value, is_protected AS protected FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universe.id);
+        const row = await q.get(`SELECT ${c.field} AS value, ${protectionOf(c.kind)} FROM ${CHANGEABLE[c.kind].table} WHERE id = ? AND project_id = ?`, c.id, universe.id);
         const expected = shown.get(`${c.kind}:${c.id}:${c.field}`);
         const key = `${c.kind}:${c.id}:${c.field}`;
         if (!row) { refused.push({ key, why: `${c.name} is not in this universe any more` }); continue; }

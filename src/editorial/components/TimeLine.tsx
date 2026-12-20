@@ -58,7 +58,6 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
   );
   const byId = new Map(dated.map((e) => [e.id, e]));
   const line = OVER + drawn.rows * rowHeight + rowHeight / 2;
-  const chosenHere = [...dated, ...timeline.undated].find((e) => e.id === chosen) ?? null;
   const first = dated.length ? Math.min(...dated.map((e) => e.from ?? 0)) : null;
   const last = dated.length ? Math.max(...dated.map((e) => e.to ?? e.from ?? 0)) : null;
   const count = dated.length + timeline.undated.length;
@@ -73,6 +72,13 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
           {count} {count === 1 ? 'event' : 'events'}{timeline.more ? `, ${timeline.more} more inside ${count === 1 ? 'it' : 'them'}` : ''}{first !== null ? (first === last ? `, ${first}` : `, ${first} to ${last}`) : ''}
         </span>
       </div>
+      {/* How it works, said over the drawing: under it the line fell below the fold whenever the drawing filled
+          the room. It says the same whether or not an event is chosen: words that changed with the choice changed
+          their height, which moved the drawing between the two presses of a double-click and lost the second. */}
+      <p className="uv-map__hint">
+        Choose an event for its details; choose it again, or press Escape, to close them. Double-click to go into it; where nothing
+        is inside it yet, that starts an event there. A number beside a name is how many events it holds.
+      </p>
       <div className="uv-time__stage" ref={stage}>
         {hasLabels && (
           <div className="uv-time__sheet" style={{ width: `${drawn.wide}px`, height: `${line + UNDER}px` }}>
@@ -121,15 +127,6 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
           ))}
         </p>
       )}
-      {chosenHere && (
-        // Where the panel has no room beside the drawing it sits above it, too short to read in. So what the
-        // chosen event is says so here, under the line, where nothing above has to move to make room for it.
-        <p className="uv-time__chosen">
-          <strong>{chosenHere.name}</strong>
-          {chosenHere.date ? `, ${chosenHere.date}. ` : '. '}
-          {chosenHere.summary || 'Nothing is written about it yet.'}
-        </p>
-      )}
       {/* Several events in one year with nothing recorded of their order: shown by name, and said so, sooner
           than an order nobody wrote down be drawn as if it were known. */}
       {timeline.unordered && timeline.unordered.length > 0 && (
@@ -137,11 +134,6 @@ export default function TimeLine({ of, timeline, chosen, onChoose, onGoIn }: Pro
           The order of the events within {timeline.unordered.join(' and ')} is not recorded, so they are shown by name.
         </p>
       )}
-      <p className="uv-map__hint">
-        {chosenHere
-          ? 'Choose it again, or press Escape, to close it. Double-click to go into it.'
-          : 'Choose an event to open it beside. Double-click to go into it. A number beside a name is how many events it holds.'}
-      </p>
     </section>
   );
 }

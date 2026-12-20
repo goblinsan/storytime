@@ -31,6 +31,10 @@ export const EDGE_LABEL = {
   cold_war: { forward: 'in cold war with', back: 'in cold war with' },
   trade_war: { forward: 'in trade war with', back: 'in trade war with' },
   uneasy_alliance: { forward: 'uneasily allied with', back: 'uneasily allied with' },
+  // A society, a place or a person and the faith they hold; who rules a place, and who contests it.
+  follows: { forward: 'follows', back: 'followed by' },
+  rules: { forward: 'rules', back: 'ruled by' },
+  contests: { forward: 'contests', back: 'contested by' },
 };
 
 /** An unknown kind reads as its own words rather than not at all. */
@@ -51,6 +55,6 @@ export const readEdge = (type, forward) => {
 export const ALIGNED = new Set(['uneasy_alliance', 'allied', 'ally', 'alliance',
   'member_of', 'sworn_to', 'serves', 'loyal_to', 'patron_of', 'protective_bond',
   'guardian_of', 'spouse', 'sibling', 'family', 'parent', 'parent_of', 'child_of',
-  'ancestor', 'resemblance']);
+  'ancestor', 'resemblance', 'follows']);
 
 export const isAligned = (kind) => ALIGNED.has(kind);

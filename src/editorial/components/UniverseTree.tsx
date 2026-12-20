@@ -3,11 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faBookOpen, faChevronDown, faChevronLeft, faChevronRight, faGear, faHourglassHalf, faImage, faLandmark, faLocationDot,
-  faMagnifyingGlass, faMap, faPaw, faPeopleGroup, faPlaceOfWorship, faUser, type IconDefinition,
+  faMagnifyingGlass, faMap, faPaw, faPeopleGroup, faPlaceOfWorship, faPlus, faUser, type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
 import type { TreeGroup, TreeNode, UniverseTree as Tree } from '../api';
 import { viewPath } from '../paths';
 import { SHELVES } from '../viewWords';
+import type { Making, MakingKind } from './ViewNew';
 
 /**
  * The left navigation of the universe's new view (docs/story-shaping-plan.md):
@@ -52,13 +53,41 @@ const readOpen = (universeId: string): string[] => {
   try { const v = JSON.parse(window.localStorage.getItem(openKey(universeId)) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 };
 
+/** One thing in a part of the tree, by id, at any depth; null when it is not there. */
+const findIn = (nodes: TreeNode[], id: string): TreeNode | null => {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const below = n.children ? findIn(n.children, id) : null;
+    if (below) return below;
+  }
+  return null;
+};
+const findNode = (groups: TreeGroup[], kind: string, id: string): { id: string; name: string } | null => {
+  const found = findIn(groups.find((g) => g.kind === kind)?.items ?? [], id);
+  return found ? { id: found.id, name: found.name } : null;
+};
 const containsId = (nodes: TreeNode[], id: string): boolean => nodes.some((n) => n.id === id || (n.children ? containsId(n.children, id) : false));
 const matches = (node: TreeNode, q: string): boolean => node.name.toLowerCase().includes(q) || (node.children ?? []).some((c) => matches(c, q));
 
 /** Who belongs to what is in view, and what to call them as a group ("Around Lyra", "In this chapter"). */
 export interface Around { label: string; people: Array<{ id: string; name: string; detail?: string | null }> }
 
-interface Props { tree: Tree; universeId: string; current: { kind: string; id: string } | null; around?: Around | null }
+interface Props {
+  tree: Tree; universeId: string; current: { kind: string; id: string } | null; around?: Around | null;
+  /** Start a new record of a part's kind: the row at the foot of each part's list ("start with making new things"). */
+  onNew?: (making: Making) => void;
+}
+
+/** The parts something new can be started in, with what the row at the foot of the part's list says. */
+const MAKES: Record<string, { kind: MakingKind; row: string }> = {
+  character: { kind: 'character', row: 'New character' },
+  place: { kind: 'place', row: 'New place' },
+  creature: { kind: 'creature', row: 'New creature' },
+  event: { kind: 'event', row: 'New event' },
+  society: { kind: 'society', row: 'New society' },
+  religion: { kind: 'religion', row: 'New faith' },
+  technology: { kind: 'technology', row: 'New technology' },
+};
 
 const EVERYONE = 'contesora.view.everyone';
 const readEveryone = () => { try { return window.localStorage.getItem(EVERYONE) === 'shown'; } catch { return false; } };
@@ -76,7 +105,7 @@ function RailButton({ icon, label, onClick, here = false, disabled = false }: {
   );
 }
 
-export default function UniverseTree({ tree, universeId, current, around = null }: Props) {
+export default function UniverseTree({ tree, universeId, current, around = null, onNew }: Props) {
   const navigate = useNavigate();
   const [open, setOpenState] = useState<string[]>(() => readOpen(universeId));
   const [everyone, setEveryoneState] = useState(readEveryone);
@@ -288,13 +317,20 @@ export default function UniverseTree({ tree, universeId, current, around = null 
   const part = (g: TreeGroup) => {
     const k = `group:${g.kind}`;
     const items = q ? g.items.filter((n) => matches(n, q)) : g.items;
-    if (q && !items.length) return null;
+    // With words in Find a part shows for what matches in it, or for its own name: "politics" finds Politics.
+    const named = Boolean(q) && g.label.toLowerCase().includes(q);
+    if (q && !items.length && !named) return null;
     // Where a part opens on something of its own, its row goes there. Chosen again from there, the row closes
     // and opens the list, as a part with nothing to open on always does.
     const landing = landingOf(g);
     const onLanding = Boolean(landing && isHere(landing.kind, landing.id));
-    // A part that is only a page (Politics; Religions while no faith is recorded) has no list to fold.
-    const lists = g.items.length > 0;
+    // What can be started here, and where it would go by default: inside the place or the event in view, or at
+    // the place in view for a creature.
+    const makes = onNew ? MAKES[g.kind] : undefined;
+    const within = current && (g.kind === 'place' || g.kind === 'creature') && current.kind === 'place' ? findNode(tree.groups, 'place', current.id)
+      : current && g.kind === 'event' && current.kind === 'event' ? findNode(tree.groups, 'event', current.id) : null;
+    // A part that is only a page (Politics) has no list to fold; any other opens, if only on its "New" row.
+    const lists = g.items.length > 0 || Boolean(makes);
     const choose = () => {
       if (landing && !onLanding) {
         navigate(viewPath(universeId, landing.kind, landing.id));
@@ -320,13 +356,21 @@ export default function UniverseTree({ tree, universeId, current, around = null 
           : g.kind === 'technology' && !q
             ? shelved(g.items)
             : <ul className="uv-list">{items.map((n) => node(n, g.kind, 1))}</ul>)}
+        {/* Something new of this kind, at the foot of its list: the same dialog every old page starts one with. */}
+        {makes && isOpen(k) && !q && (
+          <button type="button" className="editorial-button editorial-button--row uv-grouprow uv-grouprow--in uv-grouprow--new"
+            onClick={() => onNew?.({ kind: makes.kind, inside: within })}>
+            <FontAwesomeIcon className="uv-grouprow__fold" icon={faPlus} aria-hidden="true" />
+            <span className="uv-group">{makes.row}{within ? <span className="uv-node__word"> · {g.kind === 'creature' ? 'found at' : 'inside'} {within.name}</span> : null}</span>
+          </button>
+        )}
       </li>
     );
   };
   // With words in Find and nothing to show for them, the list says so instead of standing empty.
   const nothingFound = Boolean(q)
     && !tree.stories.some((x) => x.title.toLowerCase().includes(q) || x.chapters.some((c) => c.title.toLowerCase().includes(q)))
-    && !tree.groups.some((g) => g.items.some((n) => matches(n, q)));
+    && !tree.groups.some((g) => g.label.toLowerCase().includes(q) || g.items.some((n) => matches(n, q)));
 
   return (
     <nav className={rail ? 'uv-nav uv-nav--rail' : 'uv-nav'} aria-label={tree.universe.title}>
@@ -346,8 +390,9 @@ export default function UniverseTree({ tree, universeId, current, around = null 
           <div className="uv-rail__run">
             <RailButton icon={faBookOpen} label={`Stories · ${tree.stories.length}`} here={holding === 'stories'} onClick={() => expandTo('stories')} />
           </div>
-          <div className="uv-rail__run">
-            {tree.groups.map((g) => {
+          {SECTIONS.map((section) => (
+          <div className="uv-rail__run" key={section.key} role="group" aria-label={section.label}>
+            {tree.groups.filter((g) => (g.section ?? 'universe') === section.key).map((g) => {
               const landing = landingOf(g);
               return (
                 <RailButton key={g.kind} icon={ICONS[g.kind] ?? faBookOpen} label={g.count === null ? g.label : `${g.label} · ${g.count}`} here={holding === g.kind}
@@ -357,6 +402,7 @@ export default function UniverseTree({ tree, universeId, current, around = null 
               );
             })}
           </div>
+          ))}
         </>
       ) : (
         <>
@@ -397,8 +443,8 @@ export default function UniverseTree({ tree, universeId, current, around = null 
             if (!parts.length) return null;
             return (
               <Fragment key={section.key}>
-                <div className="uv-heading">{section.label}</div>
-                <ul className="uv-list">{parts}</ul>
+                <div className="uv-heading" id={`uv-section-${section.key}`}>{section.label}</div>
+                <ul className="uv-list" aria-labelledby={`uv-section-${section.key}`}>{parts}</ul>
               </Fragment>
             );
           })}

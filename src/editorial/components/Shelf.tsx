@@ -14,9 +14,10 @@ export default function Shelf({ universeId, technology, onChanged }: { universeI
   const { busy, failed, run } = useTie(onChanged);
   return (
     <section className="uv-section">
-      <h2 className="uv-section__label">Shelf in the list</h2>
+      {/* His word for it: "sub categories of Vehicles, Medicine, and Weapons". */}
+      <h2 className="uv-section__label">Category</h2>
       <label className="uv-found__add">
-        <span className="uv-found__addlabel">Listed under</span>
+        <span className="uv-hidden">The category this technology is listed under</span>
         <select className="uv-select" value={technology.category ?? ''} disabled={busy}
           onChange={(e) => { const shelf = e.target.value; run(() => editorialApi.setTechnologyShelf(universeId, technology.id, shelf)); }}>
           <option value="">Other</option>

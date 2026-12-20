@@ -27,7 +27,7 @@ import { useEffect, useRef, useState } from 'react';
  */
 export default function NewRecord({
   label, prompt, placeholder, briefPrompt, briefPlaceholder, extra, parent,
-  onCreate, onCreated, onWrite, onFailed,
+  onCreate, onCreated, onWrite, onFailed, shown, onDone, lead, writeNote,
 }: {
   /** The masthead control, before it is opened. "New creature". */
   label: string;
@@ -54,6 +54,8 @@ export default function NewRecord({
     options: Array<{ id: string; name: string; depth?: number }>;
     /** What the empty choice means here: "Not inside anything". */
     none: string;
+    /** What to say beside the one chosen by default, when "(the one you have open)" would be wrong; '' says nothing. */
+    selectedNote?: string;
   };
   onCreate: (name: string, extra: string, parentId: string) => Promise<string>;
   /** `written` is true when the record was handed to an agent as well. */
@@ -65,8 +67,23 @@ export default function NewRecord({
    */
   onWrite?: (id: string, brief: string) => Promise<void>;
   onFailed: (why: string) => void;
+  /**
+   * Opened from outside: the universe's new view starts a record from a row
+   * of its list, or when the author goes into something with nothing inside
+   * it, so there the dialog has no control of its own on the page. With
+   * `shown` given, it is open exactly while `shown` is true and `onDone` is
+   * told when it closes.
+   */
+  shown?: boolean;
+  onDone?: () => void;
+  /** The line that opens the dialog, when it should say more than the label: why it has come up. */
+  lead?: string;
+  /** What having it written does on this surface, when that is not proposals arriving in the record. */
+  writeNote?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const controlled = shown !== undefined;
+  const [opened, setOpen] = useState(false);
+  const open = controlled ? Boolean(shown) : opened;
   const [mode, setMode] = useState<'choose' | 'name' | 'describe'>('choose');
   const [name, setName] = useState('');
   const [other, setOther] = useState('');
@@ -96,6 +113,7 @@ export default function NewRecord({
     // Back to the control that opened it, or focus lands on the body and the
     // tab order restarts at the top of the page.
     opener.current?.focus();
+    if (controlled) onDone?.();
   };
 
   useEffect(() => {
@@ -117,14 +135,16 @@ export default function NewRecord({
 
   return (
     <>
-      <button
-        ref={opener}
-        type="button"
-        className="editorial-button editorial-button--secondary"
-        onClick={() => setOpen(true)}
-      >
-        {label}
-      </button>
+      {!controlled && (
+        <button
+          ref={opener}
+          type="button"
+          className="editorial-button editorial-button--secondary"
+          onClick={() => setOpen(true)}
+        >
+          {label}
+        </button>
+      )}
 
       <dialog
         ref={box}
@@ -135,7 +155,7 @@ export default function NewRecord({
       >
         {mode === 'choose' ? (
           <div className="editorial-newrecord__choices">
-            <p className="editorial-newrecord__lead">{label}</p>
+            <p className="editorial-newrecord__lead">{lead ?? label}</p>
             <button
               type="button"
               className="editorial-button editorial-newrecord__choice"
@@ -210,7 +230,7 @@ export default function NewRecord({
                   {parent.options.map((o) => (
                     <option key={o.id} value={o.id}>
                       {`${'  '.repeat(o.depth ?? 0)}${o.name}`}
-                      {o.id === parent.selected?.id ? '  (the one you have open)' : ''}
+                      {o.id === parent.selected?.id ? (parent.selectedNote ?? '  (the one you have open)') : ''}
                     </option>
                   ))}
                 </select>
@@ -231,8 +251,8 @@ export default function NewRecord({
                   onChange={(e) => setBrief(e.target.value)}
                 />
                 <p className="editorial-newrecord__note">
-                  {'Every field is asked for at once, holding to what you wrote. The '
-                    + 'proposals arrive in the record, to put in force or refuse.'}
+                  {writeNote ?? ('Every field is asked for at once, holding to what you wrote. The '
+                    + 'proposals arrive in the record, to put in force or refuse.')}
                 </p>
               </>
             )}

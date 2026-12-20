@@ -107,7 +107,8 @@ router.get('/:factionId', async (req, res) => {
   const names = new Map();
   if (wanted.length) {
     const marks = wanted.map(() => '?').join(',');
-    for (const [table, type] of [['factions', 'faction'], ['characters', 'character']]) {
+    // Places and faiths too: a society can rule a place and follow a faith, and those ends are named the same way.
+    for (const [table, type] of [['factions', 'faction'], ['characters', 'character'], ['locations', 'location'], ['religions', 'religion']]) {
       const found = await db.all(
         `SELECT id, name FROM ${table} WHERE id IN (${marks})`, ...wanted,
       ).catch(() => []);

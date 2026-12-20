@@ -4,7 +4,8 @@ import type { ViewItem } from '../api';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import { toParagraphs } from '../readerText';
-import { FoundAt, FoundHere } from './Found';
+import { AboutPlace, FoundAt, Holders } from './Found';
+import RemoveFaith from './RemoveFaith';
 import Shelf from './Shelf';
 
 /**
@@ -15,10 +16,11 @@ import Shelf from './Shelf';
  * be put in view in turn. It is "The record" in the panel beside the
  * conversation (components/FocusPanel.tsx), which gives it its heading.
  *
- * Three things are set here directly and not through the conversation, since
+ * Some things are set here directly and not through the conversation, since
  * each is a link or a choice and not words: where a creature is found, the
- * creatures found at a place, and the shelf a technology sits on in the list.
- * `onChanged` is told when one changes, so what is shown is read again.
+ * creatures found at a place, who rules a place and who contests it, who
+ * holds a faith, and the category a technology is listed under. `onChanged`
+ * is told when one changes, so what is shown is read again.
  */
 
 
@@ -35,6 +37,10 @@ export default function InView({ item, universeId, onChanged }: Props) {
   const section = (label: string, body: ReactNode) => (
     <section className="uv-section"><h2 className="uv-section__label">{label}</h2>{body}</section>
   );
+
+  // The ties that end at this record and have a run of their own above (who holds a faith, who rules a place
+  // or contests it) are not said a second time under Ties.
+  const ties = (item.ties ?? []).filter((t) => t.outward || !['follows', 'rules', 'contests'].includes(t.type));
 
   let body: ReactNode = null;
   if (item.kind === 'picture' || item.kind === 'map') {
@@ -90,6 +96,12 @@ export default function InView({ item, universeId, onChanged }: Props) {
         ) : null}
         {item.kind === 'technology' && <Shelf universeId={universeId} technology={item} onChanged={onChanged} />}
         {item.kind === 'creature' && <FoundAt universeId={universeId} creature={item} onChanged={onChanged} />}
+        {/* At the head of a place's record, not under it: who rules it, who contests it, the creatures found there. */}
+        {item.kind === 'place' && <AboutPlace universeId={universeId} place={item} onChanged={onChanged} />}
+        {item.kind === 'religion' && (
+          <Holders universeId={universeId} to={{ kind: 'religion', id: item.id }} type="follows" label="Held by" none="Nobody is recorded as holding it yet."
+            add="Add who holds it" among={['society', 'place', 'character']} held={item.held ?? []} onChanged={onChanged} />
+        )}
         {item.written?.length ? section("What's written", (
           <dl className="uv-written">{item.written.map((f) => (
             <div key={f.label} className="uv-written__row"><dt>{f.label}</dt><dd className="uv-written__prose">{f.value}</dd></div>
@@ -97,11 +109,11 @@ export default function InView({ item, universeId, onChanged }: Props) {
         )) : section("What's written", <p className="uv-muted">Nothing is written yet. Ask about it.</p>)}
         {item.parent ? section('Inside', chips([{ kind: item.kind, id: item.parent.id, name: item.parent.name }])) : null}
         {item.inside?.length ? section(item.kind === 'event' ? 'What happened inside it' : 'Places inside', chips(item.inside.map((x) => ({ kind: item.kind, id: x.id, name: x.name })))) : null}
-        {item.kind === 'place' && <FoundHere universeId={universeId} place={item} onChanged={onChanged} />}
         {item.place ? section('Where', chips([{ kind: 'place', id: item.place.id, name: item.place.name }])) : null}
         {item.events?.length ? section('Events', chips(item.events.map((x) => ({ kind: 'event', id: x.id, name: x.name })))) : null}
-        {item.ties?.length ? section('Ties', chips(item.ties.map((t) => ({ ...t.other, name: `${t.other.name} · ${t.type.replace(/_/g, ' ')}`, note: t.notes })))) : null}
+        {ties.length ? section('Ties', chips(ties.map((t) => ({ ...t.other, name: `${t.other.name} · ${t.type.replace(/_/g, ' ')}`, note: t.notes })))) : null}
         {item.mentionedIn?.length ? section('Mentioned in', chips(item.mentionedIn.map((m) => ({ kind: 'story', id: m.id, name: `${m.title} · ${m.chapters} chapter${m.chapters === 1 ? '' : 's'}` })))) : null}
+        {item.kind === 'religion' && <RemoveFaith universeId={universeId} faith={{ id: item.id, name: item.name }} onChanged={onChanged} />}
       </>
     );
   }

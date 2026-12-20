@@ -83,6 +83,8 @@
 .uview .uv-path a:first-child { flex-shrink: 0; min-width: 0; max-width: 14rem; }
 .uview .uv-path strong { flex: 0 100 auto; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--editorial-text-heading); font-weight: var(--editorial-weight-medium); }
 .uview .uv-path__step { color: var(--editorial-text-muted); }
+/* Three levels or more take a row of their own at any width: beside the bar's controls even a wide window cut them. */
+.uview .uv-path--deep { order: 5; flex: 1 1 100%; }
 .uview .uv-bar__end { margin-left: auto; display: flex; gap: var(--editorial-space-4); font-size: var(--editorial-font-size-sm); }
 
 .uview .uv-body {
@@ -238,6 +240,8 @@
 /* The row just pressed is where the author is, and says so while the pointer is still on it: under the pointer it
    wore the hover look, so a press that had worked looked as if it had not. */
 .uview .uv-grouprow[aria-current='page']:hover:not(:disabled) { background: var(--editorial-row-selected); color: var(--editorial-accent-on-selected); }
+/* The row at the foot of a part's list that starts something new there: quieter than the names above it. */
+.uview .uv-grouprow--new .uv-group { color: var(--editorial-text-muted); }
 /* A part with no list under it keeps the arrow's room, so its name starts where its neighbors' do. */
 .uview span.uv-grouprow__fold { display: inline-block; width: 1em; }
 /* A shelf with nothing on it yet says so on its own line. */
@@ -449,6 +453,8 @@
 .uview .uv-arranged__summary { flex-basis: 100%; margin: 0; max-width: var(--editorial-measure-prose); color: var(--editorial-text-body); font-size: var(--editorial-font-size-sm); }
 .uview .uv-arranged__open { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--editorial-space-2); padding: var(--editorial-space-3); border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface-subtle); }
 .uview .uv-arranged__field + .uv-arranged__field { margin-top: var(--editorial-space-2); }
+/* A run of sections over another (a place's ties over what its map marks). */
+.uview .uv-arranged--before { margin-bottom: var(--editorial-space-5); }
 .uview .uv-arranged__field { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
 .uview .uv-arranged__label { color: var(--editorial-text-muted); }
 .uview .uv-focus__acts { display: flex; flex-wrap: wrap; gap: var(--editorial-space-1) var(--editorial-space-3); margin-top: var(--editorial-space-1); font-size: var(--editorial-font-size-sm); }
@@ -614,14 +620,11 @@
 .uview .uv-time__plate:focus-within { z-index: 2; }
 .uview .uv-time__plate--chosen { border-color: var(--editorial-accent-primary); }
 .uview .uv-time__inside { color: var(--editorial-text-muted); font-variant-numeric: tabular-nums; }
-/* What the chosen event is, in a line or two under the drawing: only where the panel is not beside it. */
-.uview .uv-time__chosen { display: none; margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
-.uview .uv-time__chosen strong { font-weight: var(--editorial-weight-medium); color: var(--editorial-text-heading); }
-@media (max-width: 1180px) {
-  .uview .uv-time__chosen { display: block; }
-}
 .uview .uv-time__unordered { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 .uview .uv-time__none { margin: 0; padding: var(--editorial-space-5); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+
+/* Something that could not be done, said plainly in the warning colors: not in the accent the labels wear. */
+.uview .uv-alert { flex: none; margin: var(--editorial-space-3) var(--editorial-space-5) 0; padding: var(--editorial-space-2) var(--editorial-space-3); border: 1px solid var(--editorial-status-warning-border); border-radius: var(--editorial-radius-md); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-sm); }
 
 /* Where creatures are found, in a record (components/Found.tsx), and the shelf a technology sits on
    (components/Shelf.tsx): each tie on a line with a way to take it back, then one control to add another. */
@@ -630,7 +633,7 @@
 .uview .uv-found__notes { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 .uview .uv-found__add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-2); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
 .uview .uv-found__addlabel { color: var(--editorial-text-muted); }
-.uview .uv-found__failed { margin: var(--editorial-space-1) 0 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-accent-on-selected); }
+.uview .uv-found__failed { margin: var(--editorial-space-1) 0 0; padding: var(--editorial-space-1) var(--editorial-space-2); border: 1px solid var(--editorial-status-warning-border); border-radius: var(--editorial-radius-control); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-sm); }
 .uview .uv-select {
   max-width: 100%;
   height: var(--editorial-control-height);
@@ -652,6 +655,7 @@
 .uview .uv-page__name { margin: 0; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); font-weight: var(--editorial-weight-normal); color: var(--editorial-text-heading); }
 .uview .uv-page__tie { margin: 0; font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); }
 .uview .uv-page__word { color: var(--editorial-text-muted); }
+.uview .uv-page__standing { color: var(--editorial-text-heading); }
 .uview .uv-page__prose { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-reading); color: var(--editorial-text-body); }
 .uview .uv-page__none { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 .uview .uv-page__one { white-space: nowrap; }
@@ -957,7 +961,8 @@
   /* Not room in the bar for the way back as well: it takes a row of its own under the bar's controls, where
      every level can be read. Beside them it had about 216px, and three levels in read "Time... > The ...". */
   .uview .uv-bar { flex-wrap: wrap; row-gap: var(--editorial-space-1); }
-  .uview .uv-path { order: 5; flex: 1 1 100%; }
+  /* Only a path with a way back in it: on its own it is the name of what is in view, which stays in the bar. */
+  .uview .uv-path:not(.uv-path--alone) { order: 5; flex: 1 1 100%; }
   .uview .uv-body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .uview .uv-nav { grid-row: 1 / span 2; }
   .uview .uv-splitter--panel { display: none; }
@@ -970,6 +975,12 @@
   .uview .uv-splitter--paneltall::after { left: 0; right: 0; top: 3px; height: 2px; }
   .uview .uv-main { grid-column: 2; grid-row: 2; }
 }
+
+/* In a narrow window, a page with something drawn in its middle keeps that first: the details sit under it, then
+   the conversation. They take what they hold, up to a share of the height, and the handle over them sets it. */
+/* The handle over them is only there while they are. */
+.uview .uv-splitter--under:not(:has(+ .uv-focus)) { display: none; }
+.uview .uv-body .uv-main > .uv-focus { flex: 0 1 var(--uv-panel-tall, auto); max-height: var(--uv-panel-tall, 30vh); min-height: 0; border-left: 0; border-bottom: 0; border-top: 1px solid var(--editorial-border-subtle); }
 
 /* Narrow windows: the tree above, shorter, never gone; then the panel; then the conversation. */
 @media (max-width: 900px) {

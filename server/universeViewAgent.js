@@ -27,6 +27,7 @@ const WRITABLE = {
   society: ['description', 'history', 'goals', 'doctrine', 'technology', 'economic_leverage', 'corporate_structure'],
   creature: ['description', 'ecological_niche', 'in_universe_backstory', 'motivation', 'tactics', 'notes'],
   technology: ['description', 'principles', 'history', 'limitations', 'patents_or_taboos'],
+  religion: ['beliefs', 'deities'],
 };
 export const CHANGEABLE = Object.fromEntries(Object.entries(WRITABLE).map(([kind, columns]) => [kind, {
   table: SPECS[kind].table,
@@ -34,7 +35,7 @@ export const CHANGEABLE = Object.fromEntries(Object.entries(WRITABLE).map(([kind
 }]));
 const MOST_CHANGES = 20;
 /** The kinds of record an answer can be found to name: the universe's parts and its stories. */
-const NAMED_KINDS = new Set(['character', 'place', 'event', 'society', 'creature', 'technology', 'story']);
+const NAMED_KINDS = new Set(['character', 'place', 'event', 'society', 'creature', 'technology', 'religion', 'story']);
 const LONGEST_VALUE = 20_000;
 
 const said = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -70,6 +71,12 @@ function inViewLines(item, picturesShown) {
       item.timeline.events.map((e) => `${when(e)}, ${e.name} [event:${e.id}]${e.inside ? ` (holds ${e.inside} more)` : ''}`).join('; ')}`);
     if (item.timeline.undated?.length) lines.push(`Undated: ${item.timeline.undated.map((e) => e.name).join('; ')}`);
   }
+  // What the author has set on the record directly: a technology's category, who holds a faith, who rules a place.
+  if (item.category) lines.push(`Category: ${item.category}`);
+  const holders = (list) => list.map((h) => `${h.name} [${h.kind}:${h.id}]`).join('; ');
+  if (item.held) lines.push(`HELD BY: ${item.held.length ? holders(item.held) : 'nobody recorded yet'}`);
+  if (item.rule?.rules?.length) lines.push(`RULED BY: ${holders(item.rule.rules)}`);
+  if (item.rule?.contests?.length) lines.push(`CONTESTED BY: ${holders(item.rule.contests)}`);
   // Where a creature is found, and the creatures found at a place or anywhere inside it.
   if (item.found) {
     lines.push(`FOUND AT: ${item.found.length
@@ -83,7 +90,7 @@ function inViewLines(item, picturesShown) {
   // The Religions page in the middle of the view, in words: the faiths recorded, and what each society believes.
   if (item.belief) {
     lines.push(`FAITHS RECORDED: ${item.belief.faiths.length
-      ? item.belief.faiths.map((f) => `${f.name} [religion:${f.id}]${f.teaches.length ? `, teaching ${clip(f.teaches.join('; '), 300)}` : ''}${f.worships.length ? `, worshipping ${clip(f.worships.join('; '), 200)}` : ''}`).join(' | ')
+      ? item.belief.faiths.map((f) => `${f.name} [religion:${f.id}]${f.teaches.length ? `, teaching ${clip(f.teaches.join('; '), 300)}` : ''}${f.worships.length ? `, worshipping ${clip(f.worships.join('; '), 200)}` : ''}${f.held?.length ? `, held by ${f.held.map((h) => h.name).join(', ')}` : ''}`).join(' | ')
       : 'none yet; belief is written on each society as what it believes'}`);
     for (const x of item.belief.societies) lines.push(`WHAT ${x.name.toUpperCase()} BELIEVES [society:${x.id}]: ${x.believes ? clip(x.believes, 700) : 'nothing written'}`);
   }
@@ -91,6 +98,9 @@ function inViewLines(item, picturesShown) {
   if (item.politics) {
     const tie = (t) => `${t.a.name} [${t.a.kind}:${t.a.id}] ${t.reads} ${t.b.name} [${t.b.kind}:${t.b.id}]${t.notes ? `: ${clip(t.notes, 200)}` : ''}`;
     if (item.politics.system) lines.push(`HOW POWER WORKS HERE: ${[item.politics.system.type, clip(item.politics.system.description, 700)].filter(Boolean).join('. ')}`);
+    lines.push('WHO RULES EACH PLACE:', ...(item.politics.ruled?.length
+      ? item.politics.ruled.map((p) => `  - ${p.name} [place:${p.id}]: ${p.rules.length ? `ruled by ${holders(p.rules)}` : 'no ruler recorded'}${p.contests.length ? `; contested by ${holders(p.contests)}` : ''}`)
+      : ['  - nothing recorded']));
     lines.push('BETWEEN THE POWERS:', ...(item.politics.between.length ? item.politics.between.map((t) => `  - ${tie(t)}`) : ['  - nothing recorded']));
     if (item.politics.withOthers.length) lines.push('POWERS AND PEOPLE:', ...item.politics.withOthers.map((t) => `  - ${tie(t)}`));
     if (item.politics.places.length) lines.push('PLACES WITH A POLITICAL NOTE:', ...item.politics.places.map((p) => `  - ${p.name} [place:${p.id}]: ${clip(p.notes, 200)}`));

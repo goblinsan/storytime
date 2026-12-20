@@ -110,8 +110,8 @@ export default function PlaceMap({ of, maps, shown: map, onShow, chosen, onChoos
         </div>
         <p className="uv-map__hint">
           {chosenHere
-            ? `${chosenHere.name} is open beside. Choose it again, or press Escape, to close it. Double-click to go into it.`
-            : 'Choose a place to open it beside. Double-click to go into it.'}
+            ? `The details of ${chosenHere.name} are open. Choose it again, or press Escape, to close them. Double-click to go into it.`
+            : 'Choose a place to open its details. Double-click to go into it; where nothing is inside it yet, that starts a place there.'}
         </p>
       </div>
       {map.off.length > 0 && (

@@ -42,9 +42,11 @@ describe('where the view of a universe lands', () => {
 
   it('marks the link to the universe as a whole as a choice, and the landing honors it', () => {
     const page = readFileSync(fileURLToPath(new URL('../../src/editorial/pages/UniverseView.tsx', import.meta.url)), 'utf8');
-    // The link, whatever it holds besides its words (an icon, since it became a button).
-    const link = page.match(/<Link[^>]*>(?:(?!<\/Link>)[\s\S])*?The universe as a whole(?:(?!<\/Link>)[\s\S])*<\/Link>/)?.[0] ?? '';
+    // The way there is the mark at the top left (the button that said "The universe as a whole" went the same
+    // place and was dropped, 2026-12-19): it is the one link that must say the whole was chosen.
+    const link = page.match(/<Link className="uv-home"[^>]*>/)?.[0] ?? '';
     expect(link).toContain('state={WHOLE}');
+    expect(page).not.toMatch(/The universe as a whole<\/span>/);
     expect(page).toMatch(/landOn\(universeId, choseWhole\)/);
   });
 });

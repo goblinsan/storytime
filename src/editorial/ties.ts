@@ -63,6 +63,10 @@ export const EDGE_LABEL: Record<string, { forward: string; back: string }> = {
   cold_war: { forward: 'in cold war with', back: 'in cold war with' },
   trade_war: { forward: 'in trade war with', back: 'in trade war with' },
   uneasy_alliance: { forward: 'uneasily allied with', back: 'uneasily allied with' },
+  // A society, a place or a person and the faith they hold; who rules a place, and who contests it.
+  follows: { forward: 'follows', back: 'followed by' },
+  rules: { forward: 'rules', back: 'ruled by' },
+  contests: { forward: 'contests', back: 'contested by' },
 };
 
 export const readEdge = (type: string, forward: boolean) => {

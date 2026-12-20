@@ -22,12 +22,14 @@ interface Props {
   chosen: ViewRef | null;
   onChoose: (ref: ViewRef) => void;
   onGoIn: (ref: ViewRef) => void;
+  /** Start a faith: the same dialog every record is started with. */
+  onNew?: () => void;
 }
 
 /** Text as its paragraphs: a creed is often written in several. */
 const paragraphs = (text: string) => text.split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
 
-export default function BeliefPage({ belief, chosen, onChoose, onGoIn }: Props) {
+export default function BeliefPage({ belief, chosen, onChoose, onGoIn, onNew }: Props) {
   const name = (ref: ViewRef) => (
     <button
       type="button" className="editorial-link" aria-current={chosen?.kind === ref.kind && chosen.id === ref.id ? 'true' : undefined}
@@ -41,10 +43,11 @@ export default function BeliefPage({ belief, chosen, onChoose, onGoIn }: Props) 
 
   return (
     <section className="uv-page" aria-label="Religions">
+      <p className="uv-map__hint">Choose a name to open its details. Double-click to go to it.</p>
       <section className="uv-page__part" aria-label="Faiths">
         <h2 className="uv-page__label">Faiths</h2>
         {belief.faiths.length === 0 ? (
-          <p className="uv-page__none">No faith is recorded as a record of its own yet. For now, belief is written on each society, below.</p>
+          <p className="uv-page__none">No faith is recorded as a record of its own yet. Until one is, belief is written on each society, below.</p>
         ) : (
           <ul className="uv-page__list">
             {belief.faiths.map((f) => (
@@ -52,10 +55,18 @@ export default function BeliefPage({ belief, chosen, onChoose, onGoIn }: Props) 
                 <h3 className="uv-page__name">{name({ kind: 'religion', id: f.id, name: f.name })}</h3>
                 {f.teaches.length > 0 && <p className="uv-page__prose"><span className="uv-page__word">Teaches </span>{f.teaches.join('; ')}</p>}
                 {f.worships.length > 0 && <p className="uv-page__prose"><span className="uv-page__word">Worships </span>{f.worships.join('; ')}</p>}
+                {f.held && f.held.length > 0 && (
+                  <p className="uv-page__prose">
+                    <span className="uv-page__word">Held by </span>
+                    {f.held.map((h, i) => <span key={h.tieId} className="uv-page__one">{name({ kind: h.kind, id: h.id, name: h.name })}{i < f.held!.length - 1 ? ',' : ''} </span>)}
+                  </p>
+                )}
+                {f.teaches.length === 0 && f.worships.length === 0 && <p className="uv-page__none">Nothing is written of it yet.</p>}
               </li>
             ))}
           </ul>
         )}
+        {onNew && <div><button type="button" className="editorial-button editorial-button--secondary" onClick={onNew}>New faith</button></div>}
       </section>
 
       <section className="uv-page__part" aria-label="What each society believes">
@@ -81,7 +92,6 @@ export default function BeliefPage({ belief, chosen, onChoose, onGoIn }: Props) 
         )}
       </section>
 
-      <p className="uv-map__hint">Choose a name to open it beside. Double-click to go to it.</p>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFileLines, faGear, faPanorama, faTableCellsLarge } from '@fortawesome/free-solid-svg-icons';
+import { faFileLines, faGear, faPanorama } from '@fortawesome/free-solid-svg-icons';
 import { DESK_BUILD } from '../account';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
@@ -10,6 +10,7 @@ import BeliefPage from '../components/BeliefPage';
 import CastPage from '../components/CastPage';
 import PoliticsPage from '../components/PoliticsPage';
 import TimeLine from '../components/TimeLine';
+import ViewNew, { type Making } from '../components/ViewNew';
 import type { Layers } from '../components/MovementChart';
 import StoryMovement from '../components/StoryMovement';
 import StoryShelf from '../components/StoryShelf';
@@ -45,6 +46,8 @@ import '../styles/universe-view.css';
 
 /** Carried by the link to the universe as a whole, so choosing it is not mistaken for arriving. */
 const WHOLE = { whole: true };
+/** The window width at and under which the panel no longer has a column of its own (styles/universe-view.css). */
+const NARROW = '(max-width: 1180px)';
 
 /**
  * How wide the author has made the tree and the panel (one width beside a record, another beside a story or
@@ -69,6 +72,8 @@ export default function UniverseView() {
   const navigate = useNavigate();
   const here = useLocation();
   const choseWhole = (here.state as { whole?: boolean } | null)?.whole === true;
+  // What to ask the collaborator on arriving: set when something was just made by describing it.
+  const asking = (here.state as { ask?: string } | null)?.ask ?? null;
   const tree = useAsync((signal) => editorialApi.getUniverseTree(universeId, signal), [universeId]);
   const { theme } = useTheme(universeId);
   const [appearance, setAppearance] = useState(appearanceNow);
@@ -130,6 +135,11 @@ export default function UniverseView() {
     if (besideHere?.kind === ref.kind && besideHere.id === ref.id) setBeside(null);
     else openBeside(ref, hereKey);
   };
+  // Going into something that holds nothing yet starts something inside it, and says why the dialog has come up.
+  const startInside = (what: 'place' | 'event', at: { id: string; name: string }) => {
+    setNotMade('');
+    setMaking({ kind: what, inside: { id: at.id, name: at.name }, lead: `Nothing is recorded inside ${at.name} yet. Start ${what === 'place' ? 'a place' : 'an event'} inside it:` });
+  };
   // A place chosen on the map opens beside; choosing it again closes it, as a chapter on a story's drawing does.
   const chooseOnMap = (place: { id: string; name: string }) => {
     if (besideHere?.kind === 'place' && besideHere.id === place.id) setBeside(null);
@@ -162,6 +172,20 @@ export default function UniverseView() {
   // The universe the view is open on, so opening Contesora lands here next time.
   const opened = Boolean(tree.data);
   useEffect(() => { if (opened) rememberUniverse(universeId); }, [universeId, opened]);
+  // A narrow window (the same width at which the stylesheet stops setting three columns side by side): there,
+  // on a page with a drawing in its middle, the details sit under the drawing and not over it.
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(NARROW);
+    const follow = () => setNarrow(query.matches);
+    follow();
+    query.addEventListener('change', follow);
+    return () => query.removeEventListener('change', follow);
+  }, []);
+  // Something new being started: a row at the foot of a part's list, or going into something that holds nothing yet.
+  const [making, setMaking] = useState<Making | null>(null);
+  const [notMade, setNotMade] = useState('');
   // The browser's tab, and so its history, names what is in view: every page of the view used to be "Contesora",
   // and the history menu could not tell one from another.
   const tabName = kind && itemId ? item.data?.name : tree.data?.universe.title;
@@ -242,16 +266,49 @@ export default function UniverseView() {
   // The events an event in view is inside, under the timeline as a whole: the way back out of it.
   const happened = kind === 'event' && item.data ? item.data : null;
   const mapOf = kind === 'map' ? placed?.subject?.name ?? tree.data.universe.title : placed?.name ?? '';
+  // How many levels the path shows above what is in view: with none it is only the name; with two or more it
+  // is long enough to need a row of its own at any width.
+  const above = (parentStory ? 1 : 0) + (placed?.universeMap ? 1 : 0) + trail.length + (kind === 'character' ? 1 : 0)
+    + (happened ? 1 + (happened.path?.length ?? 0) : 0);
 
   const storyId = parentStory?.id ?? (kind === 'story' ? itemId : undefined);
   const choice = resolveChoice(theme, storyId);
   const artwork = (art.data ?? []).filter(a => a.universeId === universeId && a.kind !== 'map' && a.url);
   // The names a record can be tied to from its own panel (a creature to places, a place to creatures), from the
   // tree already on the left.
+  const listOf = (part: string) => tree.data?.groups.find((g) => g.kind === part)?.items ?? [];
+  const plain = (part: string) => listOf(part).map((c) => ({ id: c.id, name: c.name }));
   const names = {
-    places: flattened(tree.data.groups.find((g) => g.kind === 'place')?.items ?? []),
-    creatures: (tree.data.groups.find((g) => g.kind === 'creature')?.items ?? []).map((c) => ({ id: c.id, name: c.name })),
+    places: flattened(listOf('place')), events: flattened(listOf('event')),
+    creatures: plain('creature'), societies: plain('society'), characters: plain('character'),
   };
+  // In a narrow window, a page with a drawing in its middle keeps the drawing first and the details under it,
+  // then the conversation ("move the details panel under the drawing"). Above the drawing they had about 143px.
+  // (The universe as a whole keeps its panel where it was: there it is the page's own heading, over the stories.)
+  const under = narrow && zoomed && Boolean(kind);
+  const panel = (
+    <>
+        {kind && itemId && !item.data ? (
+          <aside className="uv-focus" aria-label="In view">
+            {item.error ? (
+              <ErrorState
+                title="That could not be opened"
+                error={item.error instanceof EditorialApiError && item.error.status === 404
+                  ? new Error('It is not in this universe any more: it may have been renamed or removed. Choose something else on the left.')
+                  : item.error}
+                onRetry={item.retry}
+              />
+            ) : <LoadingState label="Opening it" />}
+          </aside>
+        ) : (
+          <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
+            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline} cast={cast}
+            beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)}
+            // A link or a shelf set from a record: what is in view is read again, and so is the list, which shows shelves.
+            onChanged={() => { item.retry(); tree.retry(); }} under={under} />
+        )}
+    </>
+  );
   return (
     <PreviewArt.Provider value={artwork}>
     <ViewNamesContext.Provider value={names}>
@@ -272,7 +329,7 @@ export default function UniverseView() {
         </label>
         {about && (
           // Where the author is, by level: the story a chapter or telling belongs to, then the thing in view.
-          <nav className="uv-path" aria-label="Where you are">
+          <nav className={`uv-path${above === 0 ? ' uv-path--alone' : ''}${above >= 2 ? ' uv-path--deep' : ''}`} aria-label="Where you are">
             {parentStory && (
               <>
                 <Link className="editorial-link" to={viewPath(universeId, 'story', parentStory.id)}>{parentStory.title}</Link>
@@ -320,11 +377,6 @@ export default function UniverseView() {
             document.documentElement.dataset.editorialAppearance = next;
             try { localStorage.setItem('editorial.appearance', next); } catch { /* session only */ }
           }} />
-          {about && (
-            <Link className="editorial-button editorial-button--ghost" to={viewPath(universeId)} state={WHOLE} title="The universe as a whole">
-              <FontAwesomeIcon icon={faTableCellsLarge} aria-hidden="true" /><span className="uv-bar__label">The universe as a whole</span>
-            </Link>
-          )}
           <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} state={{ from: here.pathname }} title="Inspiration">
             <FontAwesomeIcon icon={faPanorama} aria-hidden="true" /><span className="uv-bar__label">Inspiration</span>
           </Link>
@@ -343,7 +395,8 @@ export default function UniverseView() {
         </span>
       </header>
       <div className="uv-body" ref={body} style={{ '--uv-tree': px(sizes.tree), '--uv-panel': px(sizes[panelKey]), '--uv-panel-tall': px(sizes.panelTall) } as CSSProperties}>
-        <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} around={around} />
+        <UniverseTree tree={tree.data} universeId={universeId} current={kind && itemId ? { kind, id: itemId } : null} around={around}
+          onNew={(m) => { setNotMade(''); setMaking(m); }} />
         <Splitter label="Resize the tree" between="columns" className="uv-splitter--tree" value={sizes.tree ?? 272} min={200} max={treeMost}
           measure={() => body.current?.querySelector('.uv-nav')?.getBoundingClientRect().width ?? 272}
           fromPointer={(e) => e.clientX - (body.current?.getBoundingClientRect().left ?? 0)}
@@ -354,13 +407,19 @@ export default function UniverseView() {
           fromPointer={(e) => (body.current?.getBoundingClientRect().right ?? 0) - e.clientX}
           onShow={(n) => body.current?.style.setProperty('--uv-panel', `${n}px`)} onKeep={(n) => keepSize(panelKey, n)}
           onReset={() => { body.current?.style.removeProperty('--uv-panel'); keepSize(panelKey, undefined); }} />
-        <Splitter label="Resize the panel" between="rows" className="uv-splitter--paneltall" value={sizes.panelTall ?? 200} min={96} max={Math.round(window.innerHeight * 0.6)}
+        {!under && <Splitter label="Resize the panel" between="rows" className="uv-splitter--paneltall" value={sizes.panelTall ?? 200} min={96} max={Math.round(window.innerHeight * 0.6)}
           measure={() => body.current?.querySelector('.uv-focus')?.getBoundingClientRect().height ?? 200}
           fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
           onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
-          onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
+          onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />}
         <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline || cast || belief || politics ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
+          {/* Something that was to be made and was not, said where the author is looking, until they put it away. */}
+          {notMade && (
+            <p className="uv-alert" role="alert">
+              {notMade} <button type="button" className="editorial-link" onClick={() => setNotMade('')}>Dismiss</button>
+            </p>
+          )}
           {!kind && backdrop && <Drift universeId={universeId} picture={backdrop} fit="cover" className="uv-main__backdrop" />}
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
           {kind === 'story' && item.data && (
@@ -371,15 +430,27 @@ export default function UniverseView() {
           {mapShown && (
             <PlaceMap of={mapOf} maps={maps} shown={mapShown} onShow={(id) => setMapChosen({ at: hereKey, id })}
               chosen={besideHere?.kind === 'place' ? besideHere.id : null} onChoose={chooseOnMap}
-              onGoIn={(id) => navigate(viewPath(universeId, 'place', id))} />
+              onGoIn={(id) => {
+                // Going into a place that holds nothing, with no map of its own, is asking for what is not there yet:
+                // the way to start a place inside it comes up ("they should get to the location creation dialog").
+                const pin = mapShown.pins.find((p) => p.id === id);
+                if (pin && pin.inside === 0 && !pin.hasMap) startInside('place', pin);
+                else navigate(viewPath(universeId, 'place', id));
+              }} />
           )}
           {timeline && item.data && (
             <TimeLine of={kind === 'timeline' ? tree.data.universe.title : item.data.name} timeline={timeline}
               chosen={besideHere?.kind === 'event' ? besideHere.id : null} onChoose={chooseOnTimeline}
-              onGoIn={(id) => navigate(viewPath(universeId, 'event', id))} />
+              onGoIn={(id) => {
+                // The same for an event that holds nothing: the way to start one inside it.
+                const event = [...timeline.events, ...timeline.undated].find((e) => e.id === id);
+                if (event && event.inside === 0) startInside('event', event);
+                else navigate(viewPath(universeId, 'event', id));
+              }} />
           )}
           {belief && (
-            <BeliefPage belief={belief} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))} />
+            <BeliefPage belief={belief} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))}
+              onNew={() => { setNotMade(''); setMaking({ kind: 'religion' }); }} />
           )}
           {politics && (
             <PoliticsPage politics={politics} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))} />
@@ -389,6 +460,16 @@ export default function UniverseView() {
               chosen={besideHere?.kind === 'character' ? besideHere.id : null} onChoose={chooseOnCast}
               onGoIn={(id) => navigate(viewPath(universeId, 'character', id))} />
           )}
+          {under && (
+            <>
+              <Splitter label="Resize the details" between="rows" className="uv-splitter--under" value={sizes.panelTall ?? 240} min={96} max={Math.round(window.innerHeight * 0.6)}
+                measure={() => main.current?.querySelector(':scope > .uv-focus')?.getBoundingClientRect().height ?? 240}
+                fromPointer={(e) => (main.current?.querySelector(':scope > .uv-focus')?.getBoundingClientRect().bottom ?? 0) - e.clientY}
+                onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
+                onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
+              {panel}
+            </>
+          )}
           {zoomed && !unwritten && (
             <Splitter label="Resize the conversation" between="rows" className="uv-splitter--conv" value={sizes.conv ?? 240} min={160} max={Math.round(window.innerHeight * 0.7)}
               measure={() => main.current?.querySelector('.uv-conversation')?.getBoundingClientRect().height ?? 240}
@@ -397,28 +478,21 @@ export default function UniverseView() {
               onKeep={(n) => keepSize('conv', n)}
               onReset={() => { main.current?.classList.remove('uv-main--sized'); main.current?.style.removeProperty('--uv-conv'); keepSize('conv', undefined); }} />
           )}
-          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} onOpen={openBeside} />
+          <ViewConversation key={universeId} universeId={universeId} about={about} onChanged={item.retry} onThread={setThread} onOpen={openBeside}
+            // Something just made by describing it: what was written goes to the collaborator as the first thing
+            // said about it, once, and the address lets go of it so coming back does not ask again.
+            ask={asking && kind && itemId ? { kind, id: itemId, text: asking } : null}
+            onAsked={() => navigate(here.pathname, { replace: true })} />
         </main>
-        {kind && itemId && !item.data ? (
-          <aside className="uv-focus" aria-label="In view">
-            {item.error ? (
-              <ErrorState
-                title="That could not be opened"
-                error={item.error instanceof EditorialApiError && item.error.status === 404
-                  ? new Error('It is not in this universe any more: it may have been renamed or removed. Choose something else on the left.')
-                  : item.error}
-                onRetry={item.retry}
-              />
-            ) : <LoadingState label="Opening it" />}
-          </aside>
-        ) : (
-          <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
-            picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline} cast={cast}
-            beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)}
-            // A link or a shelf set from a record: what is in view is read again, and so is the list, which shows shelves.
-            onChanged={() => { item.retry(); tree.retry(); }} />
-        )}
+        {!under && panel}
       </div>
+      {/* Inside the page's own element, so the dialog wears the application's classes and this universe's theme:
+          a dialog goes to the top layer, but it still takes its look from where it sits in the page. */}
+      <ViewNew universeId={universeId} making={making} names={names} onDone={() => setMaking(null)} onFailed={setNotMade}
+        onMade={(made, brief) => {
+          tree.retry();
+          navigate(viewPath(universeId, made.kind, made.id), brief ? { state: { ask: `Draft every field of this record from what I have in mind, as changes for me to keep. ${brief}` } } : undefined);
+        }} />
     </div>
     </div>
     </ViewNamesContext.Provider>
