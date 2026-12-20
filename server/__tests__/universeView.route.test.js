@@ -1045,7 +1045,7 @@ describe('a planned length for a story', () => {
   it('tells the conversation the planned length and what falls early, of a story and of a chapter of it', async () => {
     const story = await say({ kind: 'story', id: ids.story });
     expect(story).toContain('The author plans it at 8 chapters; it has 2 so far, so 6 are still to come; 2 of the 8 beats are placed on a chapter.');
-    expect(story).toMatch(/Midpoint: [^\n]*Usually about halfway \(chapters 4 to 5 of 8\)\. Carried by: chapter 2, "The second night", placed by the author, EARLIER than usual\./);
+    expect(story).toMatch(/Midpoint \[beat:midpoint\]: [^\n]*Usually about halfway \(chapters 4 to 5 of 8\)\. Carried by: chapter 2, "The second night", placed by the author, EARLIER than usual\./);
     expect(story).toMatch(/use those, and do not work\s+them out again/);
     expect(await say({ kind: 'chapter', id: ids.ch2 })).toContain('The author plans it at 8 chapters; it has 2 so far, so 6 are still to come');
     // With no structure, the length is still said of the story.
@@ -1306,5 +1306,106 @@ describe("a story's plan: the arc it follows, read on the story", () => {
     // Put back: the campaign goes, and the story follows no plan, as the tests after this expect.
     await request(app).delete(`/api/derivatives/${plan.campaign}`);
     await setPlan(null);
+  });
+});
+
+describe('the conversation places a beat and adds an act, as changes to keep', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const movement = async () => (await request(app).get(`/api/universe-view/${U}/movement/${ids.story}`)).body;
+  const beatOf = (body, key) => body.structure.beats.find((b) => b.key === key);
+  const converse = async (inView, changes) => {
+    writeFileSync(reply, JSON.stringify({ written: 'It is recorded.', sources: [], new: '', options: [], ask: '', next: '', changes }));
+    const { body } = await request(app).post(`/api/universe-view/${U}/converse`).send({ inView, thread: [], message: 'Place it.' });
+    return { body, prompt: JSON.parse(readFileSync(heard, 'utf8')).prompt };
+  };
+  const keep = (changes) => request(app).post(`/api/universe-view/${U}/keep`).send({ changes, about: { kind: 'story', id: ids.story } });
+  const undo = (id) => request(app).post(`/api/universe-view/${U}/keep/${id}/undo`).send({});
+  const S = () => `story:${ids.story}`;
+  const made = {};
+
+  beforeAll(async () => {
+    // The story follows Three-act (the inciting incident and the midpoint are on its second chapter, from earlier) and its own plan.
+    await request(app).put(`/api/universe-view/${U}/structure/${ids.story}`).send({ key: 'three_act' });
+    made.plan = (await item('story', ids.story)).plans[0].id;
+    await request(app).put(`/api/universe-view/${U}/plan/${ids.story}`).send({ arcId: made.plan });
+    made.acts = (await item('story', ids.story)).plan.acts.length;
+  });
+
+  it('is told how, with the beats\' keys, and shows each change against what it replaces', async () => {
+    const { body, prompt } = await converse({ kind: 'story', id: ids.story }, [
+      { beat: { story: S(), beat: 'climax', chapter: 2, how: 'the last lamp' } },
+      { beat: { story: S(), beat: 'midpoint', chapter: 1 } },
+      { beat: { story: S(), beat: 'setup', chapter: 9 } },
+      { beat: { story: S(), beat: 'no_such_beat', chapter: 1 } },
+      { act: { story: S(), title: 'The last lamp', summary: 'She counts one more than there are.', beats: ['The count is wrong.', 'She tells no one.'] } },
+      { act: { story: `story:${ids.telling}`, title: 'A telling with no plan' } },
+    ]);
+    expect(prompt).toContain('FOR THE STORY IN VIEW, "changes" may also hold:');
+    expect(prompt).toContain(`{"beat": {"story": "story:${ids.story}"`);
+    expect(prompt).toContain(`{"act": {"story": "story:${ids.story}"`);
+    expect(prompt).toContain('- Midpoint [beat:midpoint]:');
+    expect(prompt).toMatch(/place it yourself with a beat change/);
+    expect(prompt).toMatch(/add it with an act change/);
+    expect(body.changes).toEqual([
+      expect.objectContaining({ kind: 'beat', id: `${ids.story}:climax`, name: 'The Lamp-Counter', label: 'Climax, in Three-act: the chapter that carries it', before: '', value: 'Chapter 2: The second night', protected: false }),
+      expect.objectContaining({ kind: 'beat', id: `${ids.story}:midpoint`, before: 'Chapter 2: The second night', value: 'Chapter 1: Two hundred and twelve' }),
+      expect.objectContaining({ kind: 'newact', name: 'The Lamp-Counter', label: 'A new act, after its last', before: '', value: 'The last lamp\nShe counts one more than there are.\n- The count is wrong.\n- She tells no one.' }),
+    ]);
+    made.changes = body.changes;
+  });
+
+  it('keeps them: the beats are on their chapters as the author\'s, and the act is in the plan', async () => {
+    const kept = await keep(made.changes);
+    expect(kept.status).toBe(200);
+    expect(kept.body.kept.count).toBe(3);
+    made.kept = kept.body.kept.id;
+    const now = await movement();
+    expect(beatOf(now, 'climax')).toMatchObject({ chapter: 2, by: 'author', how: 'the last lamp' });
+    expect(beatOf(now, 'midpoint')).toMatchObject({ chapter: 1, by: 'author' });
+    const plan = (await item('story', ids.story)).plan;
+    expect(plan.acts).toHaveLength(made.acts + 1);
+    expect(plan.acts.at(-1)).toMatchObject({ number: made.acts + 1, title: 'The last lamp', summary: 'She counts one more than there are.', beats: ['The count is wrong.', 'She tells no one.'], chapters: [] });
+    // Asked again, a beat already where it was asked is no change.
+    const again = await converse({ kind: 'story', id: ids.story }, [{ beat: { story: S(), beat: 'climax', chapter: 2 } }]);
+    expect(again.body.changes).toEqual([]);
+  });
+
+  it('takes a beat off its chapter, and undoes that', async () => {
+    const { body } = await converse({ kind: 'chapter', id: ids.ch2 }, [{ beat: { story: S(), beat: 'climax', chapter: 0 } }]);
+    expect(body.changes).toEqual([expect.objectContaining({ kind: 'beat', before: 'Chapter 2: The second night', value: '' })]);
+    const off = await keep(body.changes);
+    expect(off.status).toBe(200);
+    expect(beatOf(await movement(), 'climax')).toMatchObject({ chapter: null, by: null });
+    expect((await undo(off.body.kept.id)).body).toEqual({ undone: 1, leftAsIs: [] });
+    expect(beatOf(await movement(), 'climax')).toMatchObject({ chapter: 2, by: 'author' });
+  });
+
+  it('refuses a beat whose chapter changed since the author saw it, and keeps nothing', async () => {
+    const stale = await keep([{ ...made.changes[1], before: 'Chapter 2: The second night', placing: { story: S(), beat: 'midpoint', chapter: 2, how: '' } }]);
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/changed since you saw it/);
+    expect(beatOf(await movement(), 'midpoint').chapter).toBe(1);
+  });
+
+  it('undoes the keep: the beats go back to where they were, and the act goes', async () => {
+    expect((await undo(made.kept)).body).toEqual({ undone: 3, leftAsIs: [] });
+    const now = await movement();
+    expect(beatOf(now, 'climax')).toMatchObject({ chapter: null });
+    expect(beatOf(now, 'midpoint')).toMatchObject({ chapter: 2 });
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(made.acts);
+  });
+
+  it('leaves an act that has been worked on since it was added, and says so', async () => {
+    const { body } = await converse({ kind: 'story', id: ids.story }, [{ act: { story: S(), title: 'A fourth act' } }]);
+    const kept = await keep(body.changes);
+    expect(kept.status).toBe(200);
+    const added = (await item('story', ids.story)).plan.acts.at(-1);
+    await request(app).put(`/api/universe-view/${U}/chapter/${ids.ch2}/act`).send({ actId: added.id });
+    expect((await undo(kept.body.kept.id)).body).toEqual({ undone: 0, leftAsIs: ['The Lamp-Counter: the act added'] });
+    expect((await item('story', ids.story)).plan.acts.at(-1)).toMatchObject({ title: 'A fourth act', chapters: [2] });
+    // Put back: the chapter out of the act, the story on no structure and no plan.
+    await request(app).put(`/api/universe-view/${U}/chapter/${ids.ch2}/act`).send({ actId: null });
+    await request(app).put(`/api/universe-view/${U}/structure/${ids.story}`).send({ key: null });
+    await request(app).put(`/api/universe-view/${U}/plan/${ids.story}`).send({ arcId: null });
   });
 });

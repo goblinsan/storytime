@@ -86,6 +86,18 @@ export default function StoryMovement({ universeId, story, stories, picked, kept
     return () => { controller.abort(); stop.current?.abort(); };
   }, [universeId, story.id, draw, onKept]);
 
+  // The story read again (something about it was kept in the conversation, or set in the panel): what is kept
+  // with it is read again too, so a beat the conversation placed shows on the drawing. Never drawn again by this.
+  const seen = useRef<{ id: string; item: ViewItem } | null>(null);
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = { id: story.id, item: story };
+    if (!was || was.id !== story.id || was.item === story) return undefined;
+    const controller = new AbortController();
+    editorialApi.getMovement(universeId, story.id, controller.signal).then((k) => onKept(story.id, k), () => {});
+    return () => controller.abort();
+  }, [universeId, story, onKept]);
+
   useEffect(() => {
     if (!drawing) return undefined;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);

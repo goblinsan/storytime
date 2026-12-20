@@ -54,6 +54,7 @@ describe('a story\'s plan, in words', () => {
     expect(guidance).toContain('Work from it.');
     expect(guidance).toContain('make the change to the plan itself, in "changes"');
     expect(guidance).toContain('takes one item on each line');
-    expect(guidance).toContain('You cannot add an act or move a chapter between acts');
+    expect(guidance).toContain('When the author asks for a new act, add it with an act change.');
+    expect(guidance).toContain('You cannot move a chapter between acts');
   });
 });

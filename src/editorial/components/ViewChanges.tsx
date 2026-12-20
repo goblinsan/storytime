@@ -107,15 +107,30 @@ export default function ViewChanges({ universeId, changes, kept, busy, error, on
                   c.note ? <p className="uv-change__tienote">{c.note}</p> : null
                 ) : c.before?.trim() ? (
                   <>
-                    {whole.has(i) ? <p className="uv-change__after">{c.value}</p> : <ProseDiff before={c.before} after={c.value} summary="many" context={AROUND} />}
-                    <button type="button" className="editorial-link" onClick={() => setWhole((w) => flip(w, i))}>
-                      {whole.has(i) ? 'Show what changes' : 'Show the whole new text'}
-                    </button>
+                    {c.kind === 'beat' ? (
+                      // A beat moved from one chapter to another, or taken off its chapter: said whole, not as a difference of words.
+                      <p className="uv-change__after">
+                        {c.value ? `${c.value}, from ${c.before.replace(/^Chapter/, 'chapter')}.` : `Off its chapter (${c.before.replace(/^Chapter/, 'chapter')}): no chapter carries it.`}
+                        {c.value && c.placing?.how ? ` Here: ${c.placing.how}` : ''}
+                      </p>
+                    ) : (
+                      <>
+                        {whole.has(i) ? <p className="uv-change__after">{c.value}</p> : <ProseDiff before={c.before} after={c.value} summary="many" context={AROUND} />}
+                        <button type="button" className="editorial-link" onClick={() => setWhole((w) => flip(w, i))}>
+                          {whole.has(i) ? 'Show what changes' : 'Show the whole new text'}
+                        </button>
+                      </>
+                    )}
                   </>
                 ) : (
                   <>
                     <p className="uv-change__after">{c.value}</p>
-                    <p className="uv-change__aside">Fills an empty field.</p>
+                    {/* What it lands on, in the words of what it is: a beat with no chapter, an act that is new, a field that was empty. */}
+                    <p className="uv-change__aside">
+                      {c.kind === 'beat' ? `No chapter carries it yet.${c.placing?.how ? ` Here: ${c.placing.how}` : ''}`
+                        : c.kind === 'newact' ? 'Adds an act to the plan, after its last. Its chapters are placed in it on the story\'s record.'
+                          : 'Fills an empty field.'}
+                    </p>
                   </>
                 )}
               </div>

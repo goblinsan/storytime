@@ -126,9 +126,10 @@ describe('what the collaborator is told of a structure', () => {
     expect(lines).toContain('THE STRUCTURE THE AUTHOR CHOSE FOR IT: Three-act.');
     expect(lines).toContain('It has 3 chapters so far; 2 of the 8 beats are placed on a chapter.');
     expect(lines).toContain('  Act II: Confrontation (usually the middle half)');
-    expect(lines).toContain('    - Setup: The world as it is, and who we follow through it. Usually at the opening. Carried by: chapter 1, "The Carrion Tether", placed by the author.');
+    // Each beat carries its key, which is what the conversation names when it places one.
+    expect(lines).toContain('    - Setup [beat:setup]: The world as it is, and who we follow through it. Usually at the opening. Carried by: chapter 1, "The Carrion Tether", placed by the author.');
     expect(lines).toContain('Carried by: chapter 3, "The Ghost Hulk" (the hulk wakes), as you placed it from the chapters.');
-    expect(lines).toContain('    - Climax: The final confrontation, where the story\'s question is answered. Usually near the end. Carried by: no chapter yet.');
+    expect(lines).toContain('    - Climax [beat:climax]: The final confrontation, where the story\'s question is answered. Usually near the end. Carried by: no chapter yet.');
     expect(lines).not.toContain('THE CHAPTER IN VIEW');
   });
 
@@ -147,6 +148,8 @@ describe('what the collaborator is told of a structure', () => {
     const guidance = STRUCTURE_GUIDANCE.join(' ');
     expect(guidance).toContain('guide to pacing');
     expect(guidance).toContain('never a rule');
+    expect(guidance).toContain('place it yourself with a beat change');
+    expect(guidance).toContain('Place only what was asked about');
     expect(guidance).toContain('a story still being written has beats ahead of it');
   });
 });

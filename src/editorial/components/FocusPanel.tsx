@@ -268,6 +268,8 @@ function OnTheChart({ universeId, chart, plan, onPickChapter, onOpenBeside, onKe
         <section className="uv-section">
           <h2 className="uv-section__label">Its plan</h2>
           <p className="uv-arranged__field"><span className="uv-arranged__name">{plan.title}</span></p>
+          {/* Set out as the structure's parts are: side by side where the panel is wide, one under another where it is not. */}
+          <div className="uv-beats__parts">
           {acts.map((act) => (
             <div key={act.id} className="uv-beats__part">
               <h3 className="uv-beats__parthead">Act {act.number}{act.title ? `: ${act.title}` : ''}</h3>
@@ -281,6 +283,7 @@ function OnTheChart({ universeId, chart, plan, onPickChapter, onOpenBeside, onKe
               {act.beats.length > 0 && <ul className="uv-bullets uv-beats__what">{act.beats.map((b) => <li key={b}>{b}</li>)}</ul>}
             </div>
           ))}
+          </div>
           <p className="uv-arranged__field uv-muted">Its throughline, what is kept out of it, and the act each chapter sits in are in its record.</p>
         </section>
       )}

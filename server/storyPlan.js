@@ -133,6 +133,6 @@ export const PLAN_GUIDANCE = [
   'its place, answer from the act it serves and the beats that act still owes. When a suggestion would change the plan,',
   'say so and make the change to the plan itself, in "changes": its in brief, its throughline, what is kept out of it,',
   'or an act\'s title, where it falls, what it does and its beats. A field that is a list (what is kept out, an act\'s',
-  'beats) takes one item on each line. You cannot add an act or move a chapter between acts: the author does that on',
-  'the story\'s record.',
+  'beats) takes one item on each line. When the author asks for a new act, add it with an act change. You cannot move',
+  'a chapter between acts: the author does that on the story\'s record.',
 ];

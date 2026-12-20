@@ -11,7 +11,10 @@ import { viewPath } from '../paths';
 
 interface Props { universeId: string; stories: TreeStory[]; current?: string | null; size: 'large' | 'compact' }
 
-const TELLING: Record<string, string> = { graphic_novel: 'a graphic novel', illustrated_novel: 'an illustrated novel', storybook: 'a storybook', story: 'a story' };
+const TELLING: Record<string, string> = {
+  graphic_novel: 'a graphic novel', illustrated_novel: 'an illustrated novel', storybook: 'a storybook', story: 'a story',
+  audiobook: 'an audio book', show: 'a show',
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Text cut at a word, near `most` characters. */
 const clip = (text: string, most: number) => {

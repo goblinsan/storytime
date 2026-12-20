@@ -184,6 +184,26 @@ function inViewLines(item, picturesShown) {
   return lines;
 }
 
+/**
+ * What the conversation may change besides fields and ties, for the story in view (or the story the chapter in
+ * view belongs to): place a beat of its structure on a chapter, add an act to its plan.
+ */
+function alsoFor(item) {
+  const story = item?.kind === 'story' ? item.id : item?.kind === 'chapter' ? item.story?.id : null;
+  if (!story || (!item.structure && !item.plan)) return [];
+  return [
+    'FOR THE STORY IN VIEW, "changes" may also hold:',
+    ...(item.structure ? [
+      `  {"beat": {"story": "story:${story}", "beat": "a beat's key, in [beat:...] below", "chapter": 3, "how": "a few words: how that chapter carries it"}}`,
+      '    to place a beat of its structure on a chapter; chapter 0 takes it off the chapter it is on.',
+    ] : []),
+    ...(item.plan ? [
+      `  {"act": {"story": "story:${story}", "title": "its name", "summary": "what it does", "beats": ["one beat", "another"]}}`,
+      '    to add an act to its plan, after the last.',
+    ] : []),
+  ];
+}
+
 export function buildViewPrompt({ universe, index, item, picturesShown = 0, subject = null, mentions = [], namesakes = [], short = null, thread = [], message }) {
   return [
     'You are the author\'s collaborator on a story universe. The author is looking at something in it and talking',
@@ -234,6 +254,7 @@ export function buildViewPrompt({ universe, index, item, picturesShown = 0, subj
     'FIELDS YOU MAY CHANGE, by kind (field: what the author calls it):',
     ...Object.entries(CHANGEABLE).map(([kind, { fields }]) => `  ${kind}: ${[...fields].map(([column, label]) => `${column} (${label})`).join(', ')}`),
     `TIE KINDS, between characters and societies only: ${TIE_KINDS.join(', ')}`,
+    ...alsoFor(item),
     '',
     `THE UNIVERSE: ${universe.title}`,
     ...(said(universe.description) ? [`What it is: ${clip(universe.description, 800)}`] : []),
@@ -279,14 +300,62 @@ const refOf = (v) => {
   return m ? { kind: m[1], id: m[2] } : null;
 };
 
+/** A short, stable name for a piece of text: the same words always get the same one. */
+const nameOf = (text) => {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+};
+/** A chapter as a change says it: "Chapter 3: The Ghost Hulk", never "Chapter 3: Chapter 3: ...". */
+export const chapterWords = (c) => `Chapter ${c.number}: ${said(c.title).replace(/^Chapter \d+:\s*/i, '')}`;
+
 /**
  * The changes an answer makes, kept only when they can be: a field the
  * conversation may change, of a record this universe has, or a tie of a known
  * kind between two of its characters or societies. One change per field.
+ *
+ * Two more, for a story with a structure or a plan (`more`, from the route:
+ * the beats there are to place and the plans there are to add to). A beat
+ * placed on a chapter, or taken off it; and an act added after a plan's last.
+ * Both come back shaped like a field's change, so they are shown, kept and
+ * undone as every other change is, and each carries what was asked
+ * (`placing`, `adding`) so it can be read again when it is kept.
  */
-export function readChanges(list, known = new Map()) {
+export function readChanges(list, known = new Map(), more = {}) {
   const out = new Map();
   for (const c of Array.isArray(list) ? list : []) {
+    if (c?.beat) {
+      const story = refOf(c.beat.story);
+      const info = story?.kind === 'story' ? more.beats?.get(`${story.id}:${String(c.beat.beat ?? '')}`) : null;
+      if (!info) continue;
+      const n = typeof c.beat.chapter === 'number' ? Math.round(c.beat.chapter) : Number.parseInt(String(c.beat.chapter ?? '0'), 10);
+      // Chapter 0 takes it off its chapter; a chapter the story does not have is no change at all.
+      if (!Number.isInteger(n) || n < 0 || n > info.chapters.length) continue;
+      const chapter = n ? info.chapters[n - 1] : null;
+      const id = `${story.id}:${info.key}`;
+      out.set(`beat:${id}:chapter`, {
+        kind: 'beat', id, name: info.story, field: 'chapter', label: `${info.beat}, in ${info.structure}: the chapter that carries it`,
+        value: chapter ? chapterWords(chapter) : '',
+        placing: { story: `story:${story.id}`, beat: info.key, chapter: n, how: clip(c.beat.how, 160) },
+      });
+      continue;
+    }
+    if (c?.act) {
+      const story = refOf(c.act.story);
+      const plan = story?.kind === 'story' ? more.plans?.get(story.id) : null;
+      const title = clip(c.act.title, 120);
+      const summary = String(c.act.summary ?? '').trim().slice(0, 4000);
+      const beats = (Array.isArray(c.act.beats) ? c.act.beats : []).map(said).filter(Boolean).slice(0, 30);
+      if (!plan || (!title && !summary && !beats.length)) continue;
+      // What it will read as, which is also how the author is shown it.
+      const value = [title, summary, ...beats.map((b) => `- ${b}`)].filter(Boolean).join('\n');
+      const id = `${plan.arcId}:${nameOf(value)}`;
+      out.set(`newact:${id}:act`, {
+        kind: 'newact', id, name: plan.title, field: 'act', label: 'A new act, after its last', value,
+        adding: { story: `story:${story.id}`, title, summary, beats },
+      });
+      continue;
+    }
     if (c?.tie) {
       const from = refOf(c.tie.from);
       const to = refOf(c.tie.to);
@@ -328,7 +397,7 @@ function openOf(value, known) {
 const MARKER = /\s?\[([a-z_]+):([A-Za-z0-9_-]+)\]/g;
 export const unmarked = (text) => String(text ?? '').replace(MARKER, '').trim();
 
-export function readViewAnswer(text, known = new Map()) {
+export function readViewAnswer(text, known = new Map(), more = {}) {
   const raw = String(text ?? '').trim();
   let parsed = null;
   try { parsed = extractJson(raw); } catch { parsed = null; }
@@ -364,6 +433,6 @@ export function readViewAnswer(text, known = new Map()) {
     ask: typeof parsed.ask === 'string' ? unmarked(parsed.ask) : '',
     next: typeof parsed.next === 'string' ? clip(unmarked(parsed.next), 160) : '',
     open: openOf(parsed.open, known),
-    changes: readChanges(parsed.changes, known),
+    changes: readChanges(parsed.changes, known, more),
   };
 }

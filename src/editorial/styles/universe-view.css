@@ -335,7 +335,7 @@
    only how it is looked at. */
 .uview .uv-story__structure { display: inline-flex; align-items: center; gap: var(--editorial-space-2); }
 /* The structure's name is held to a width, so the length beside it and what the drawing was made from share its row. */
-.uview .uv-story__pick { max-width: 11rem; }
+.uview .uv-story__structure .uv-story__pick { max-width: 11rem; }
 .uview .uv-story__from { font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); }
 .uview .uv-story > .uv-error { padding: 0; }
 .uview .uv-story__chart { flex: none; border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface); }

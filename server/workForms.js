@@ -91,6 +91,31 @@ export const WORK_FORMS = {
       + 'NARRATOR only where the voices cannot carry it, each speaker\'s name before their lines, '
       + 'SOUND and MUSIC cues in brackets; about 2000 to 3000 words.' + FOLLOWS,
   },
+  /**
+   * Prose for the ear. From the operator, of what a universe is told as:
+   * "games, campaigns, videos, graphic novels, audio books, novels, shows".
+   * An audio book is not a podcast drama: one voice reads it, so it is prose,
+   * written so that nothing in it needs to be seen.
+   */
+  audiobook: {
+    label: 'an audio book',
+    parts: 'chapters',
+    script: false,
+    content: 'the prose of this chapter, written to be heard: one narrator will read it aloud. Complete and '
+      + 'continuous, 1200 to 2000 words, in the voice of the parts around it. Write what a listener can follow '
+      + 'without the page: say who speaks before or just after a line of dialogue, keep names and numbers easy to '
+      + 'say, and let rhythm do what layout cannot. No headings, no lists, nothing that has to be seen.' + FOLLOWS,
+  },
+  /** A series for the screen: each part an episode that stands as a story and moves the season on. */
+  show: {
+    label: 'a show',
+    parts: 'episodes',
+    script: true,
+    content: 'this episode of a show as a teleplay: a short teaser, then acts, each ending on a turn. Scene '
+      + 'headings (INT. or EXT., the place, the time of day), action in the present tense, each speaker\'s name '
+      + 'above their dialogue, parentheticals sparingly. An episode tells a story of its own and moves the '
+      + 'season\'s on; about 25 to 45 pages.' + FOLLOWS,
+  },
   promo_video: {
     label: 'a promotional video',
     parts: 'segments',

@@ -290,7 +290,7 @@ export function structureLines(view, { chapterCount, chapter = null } = {}) {
       const where = b.chapter
         ? `chapter ${b.chapter}${b.chapterTitle ? `, "${clip(b.chapterTitle, 80)}"` : ''}${b.how ? ` (${b.how})` : ''}${b.by === 'agent' ? ', as you placed it from the chapters' : ', placed by the author'}${timing}`
         : `no chapter yet${due}`;
-      lines.push(`    - ${b.name}: ${b.what} Usually ${b.usually}${b.usual ? ` (${chaptersOf(b.usual)} of ${planned})` : ''}. Carried by: ${where}.`);
+      lines.push(`    - ${b.name} [beat:${b.key}]: ${b.what} Usually ${b.usually}${b.usual ? ` (${chaptersOf(b.usual)} of ${planned})` : ''}. Carried by: ${where}.`);
     }
   }
   if (chapter) {
@@ -309,6 +309,7 @@ export const STRUCTURE_GUIDANCE = [
   'says the chapter it usually falls in and whether it is carried earlier or later than that: use those, and do not work',
   'them out again. Where no length is planned, judge early and late only when you can tell the story is all there: a',
   'story still being written has beats ahead of it, and that is not a fault. The structure is a guide, never a rule: the',
-  'author may break it on purpose, so say what you see once and do not press it. Which chapter carries a beat is set by',
-  'the author beside the drawing, not by a change here: say what you would place.',
+  'author may break it on purpose, so say what you see once and do not press it. When the author asks you to place a',
+  'beat, or settles where one falls, place it yourself with a beat change: they see it and keep it. Place only what',
+  'was asked about; the rest of the structure is theirs to place, or to have placed from the chapters.',
 ];

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Movement, StoryStructure } from '../api';
+import { MemoryRouter } from 'react-router-dom';
+import type { Movement, StoryStructure, ViewChange } from '../api';
 import MovementChart, { type Layers } from '../components/MovementChart';
 import StructureBeats from '../components/StructureBeats';
+import ViewChanges from '../components/ViewChanges';
 import { NOTHING_DRAWN, pickedFor } from '../storyChart';
 
 /**
@@ -239,5 +241,45 @@ describe('a planned length for the story', () => {
     const said = text(renderToStaticMarkup(<StructureBeats universeId="u" storyId="s" structure={structure} chapters={chapters} onKept={nothing} />));
     expect(said).toContain('No length is set for it, so no beat is marked early or late. Set one beside Structure, above the drawing.');
     expect(said).not.toContain('than usual');
+  });
+});
+
+describe('a beat placed and an act added by the conversation, as changes to keep', () => {
+  // Shaped like a field's change, so they are listed, ticked, kept and undone as every change is; what each lands
+  // on is said in its own words, never as "an empty field".
+  const beat = (more: Partial<ViewChange> = {}): ViewChange => ({
+    kind: 'beat', id: 's:midpoint', name: 'The Harrowed Veil', field: 'chapter', label: 'Midpoint, in Three-act: the chapter that carries it',
+    value: 'Chapter 3: The Ghost Hulk', before: '', placing: { story: 'story:s', beat: 'midpoint', chapter: 3, how: 'the hulk wakes' }, ...more,
+  } as ViewChange);
+  const act: ViewChange = {
+    kind: 'newact', id: 'arc:abc', name: 'Arc I: The Ghost Signal', field: 'act', label: 'A new act, after its last', value: 'The long dark\nThey drift.\n- The air runs low.', before: '',
+    adding: { story: 'story:s', title: 'The long dark', summary: 'They drift.', beats: ['The air runs low.'] },
+  };
+  const shown = (changes: ViewChange[]) => text(renderToStaticMarkup(
+    <MemoryRouter><ViewChanges universeId="u" changes={changes} busy={false} onKeep={nothing} onUndo={nothing} /></MemoryRouter>));
+
+  it('says where a beat lands, that no chapter carried it, and how the chapter carries it', () => {
+    const said = shown([beat()]);
+    expect(said).toContain('The Harrowed Veil Midpoint, in Three-act: the chapter that carries it');
+    expect(said).toContain('Chapter 3: The Ghost Hulk No chapter carries it yet. Here: the hulk wakes');
+    expect(said).not.toContain('Fills an empty field');
+  });
+
+  it('says a beat moved from one chapter to another whole, and one taken off its chapter', () => {
+    expect(shown([beat({ before: 'Chapter 2: Ambush' })])).toContain('Chapter 3: The Ghost Hulk, from chapter 2: Ambush. Here: the hulk wakes');
+    expect(shown([beat({ before: 'Chapter 2: Ambush', value: '' })])).toContain('Off its chapter (chapter 2: Ambush): no chapter carries it.');
+  });
+
+  it('shows an act to add as it will read, and says where its chapters are placed', () => {
+    const said = shown([act]);
+    expect(said).toContain('Arc I: The Ghost Signal A new act, after its last');
+    expect(said).toContain('The long dark They drift. - The air runs low.');
+    expect(said).toContain('Adds an act to the plan, after its last.');
+  });
+
+  it('counts them with every other change, each with its box to tick', () => {
+    const html = renderToStaticMarkup(<MemoryRouter><ViewChanges universeId="u" changes={[beat(), act]} busy={false} onKeep={nothing} onUndo={nothing} /></MemoryRouter>);
+    expect(text(html)).toContain('2 changes to keep');
+    expect(html.match(/type="checkbox"/g)).toHaveLength(2);
   });
 });

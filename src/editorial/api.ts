@@ -2986,6 +2986,13 @@ export interface ViewFieldChange {
   before?: string; protected?: boolean;
   /** The field changed after this answer was written (kept from another answer, or edited): ask again. */
   stale?: boolean;
+  /**
+   * Two changes that are not a record's field are shaped like one, so they are shown, kept and undone the same
+   * way: a beat of a story's structure put on a chapter (kind 'beat', its "field" the chapter), and an act added
+   * to a story's plan (kind 'newact'). Each carries what the conversation asked for, sent back as it came.
+   */
+  placing?: { story: string; beat: string; chapter: number; how: string };
+  adding?: { story: string; title: string; summary: string; beats: string[] };
 }
 /** A tie to add between two characters or societies. */
 export interface ViewTieChange {

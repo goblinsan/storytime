@@ -35,6 +35,14 @@ export const WORK_FORMATS = [
     note: 'An audio drama in episodes: voices, narration and sound cues.',
   },
   {
+    key: 'audiobook', label: 'Audio books', one: 'Audio book',
+    note: 'Prose written to be heard, chapter by chapter: one voice reads it aloud.',
+  },
+  {
+    key: 'show', label: 'Shows', one: 'Show',
+    note: 'A series for the screen, in episodes: each a teleplay with a teaser and acts.',
+  },
+  {
     key: 'promo_video', label: 'Promo videos', one: 'Promo video',
     note: 'A short script of shots and voiceover that sells the story without spoiling it.',
   },
@@ -81,7 +89,7 @@ export function tellingName(story: string, telling: { title: string; type: strin
 export const audienceLabel = (key?: string | null): string | null => (key ? RATINGS.get(key) ?? null : null);
 
 /** The forms written as scripts; the rest are prose. Held to server/workForms.js by a test. */
-const SCRIPTS = new Set(['graphic_novel', 'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
+const SCRIPTS = new Set(['graphic_novel', 'screenplay', 'play', 'storyboard', 'podcast', 'show', 'promo_video']);
 
 /** What a part of this form is made of, as its heading: "The script" or "The prose". */
 export const contentName = (type?: string): string => (SCRIPTS.has(type ?? '') ? 'The script' : 'The prose');
@@ -111,6 +119,6 @@ export const isPlated = (type?: string): boolean => PLATED.has(type ?? '');
 export const hasPages = (type?: string): boolean => isPaneled(type) || isPlated(type);
 
 const READABLE = new Set(['story', 'novel', 'illustrated_novel', 'childrens_book', 'graphic_novel',
-  'screenplay', 'play', 'storyboard', 'podcast', 'promo_video']);
+  'screenplay', 'play', 'storyboard', 'podcast', 'audiobook', 'show', 'promo_video']);
 
 export const isReadable = (type?: string): boolean => READABLE.has(type ?? '');

@@ -22,7 +22,7 @@ import { MEDIA_ROUTE, keepBytes, readKept } from '../mediaStore.js';
 import { BoundaryError } from '../../runner/boundary.js';
 import { NotDrawn, cannotDraw, codexReady, drawWithCodex } from '../codexDraw.js';
 import { FAR_PROMPT, OUTLINE_PROMPT, depthOffer } from '../pictureLayers.js';
-import { CHANGEABLE, LIST_FIELDS, buildViewPrompt, readChanges, readViewAnswer } from '../universeViewAgent.js';
+import { CHANGEABLE, LIST_FIELDS, buildViewPrompt, chapterWords, readChanges, readViewAnswer } from '../universeViewAgent.js';
 import { parseList } from '../arcActs.js';
 import { actName, planIsEmpty, planOf, plansIn } from '../storyPlan.js';
 import { audienceOf, formOf } from '../workForms.js';
@@ -1054,7 +1054,7 @@ router.post('/:id/converse', async (req, res) => {
     beat = setInterval(() => say({ stage: 'waiting', seconds: Math.round((Date.now() - started) / 1000) }), 5_000);
     const raw = await runAgent(prompt, { pictures, signal: stopped.signal });
     const known = await knownIn(universe.id, index);
-    const answer = readViewAnswer(raw, known);
+    const answer = readViewAnswer(raw, known, await changeContext(universe.id));
     answer.changes = await asTheyStand(universe.id, answer.changes);
     if (!streaming) return res.json(answer);
     say({ stage: 'answer', answer });
@@ -1097,10 +1097,76 @@ const asLines = (stored) => parseList(stored).map((x) => String(x ?? '').trim())
 const asList = (text) => JSON.stringify(String(text ?? '').split('\n').map((x) => x.replace(/^\s*[-*•]\s+/, '').trim()).filter(Boolean));
 
 /**
+ * What the conversation may place and add to, across the universe: every beat of every story's structure (by
+ * "storyId:beatKey", with the story's chapters), and the plan every story follows (by story id).
+ */
+async function changeContext(universeId) {
+  const beats = new Map();
+  const plans = new Map();
+  const works = await db.all(`SELECT id, title, metadata, adapted_from_id AS "adaptedFromId", arc_id AS "arcId"
+    FROM derivative_works WHERE project_id = ? AND parent_id IS NULL`, universeId);
+  const titles = new Map((await plansIn(db, universeId)).map((p) => [p.id, p.title]));
+  for (const w of works) {
+    if (w.arcId && titles.has(w.arcId)) plans.set(w.id, { arcId: w.arcId, title: titles.get(w.arcId) });
+    const chapters = await chaptersFor(w.id, { prose: false });
+    const view = await structureOf(w, chapters);
+    for (const b of view?.beats ?? []) {
+      beats.set(`${w.id}:${b.key}`, { key: b.key, beat: b.name, structure: view.name, story: w.title, chapters: chapters.map((c) => ({ number: c.number, title: c.title })) });
+    }
+  }
+  return { beats, plans };
+}
+
+/**
+ * A beat of the structure a story follows, as it stands now, read on a given connection (inside a keep, the
+ * keep's own, so two beats of one story kept together each see the other's placing). `key` is "storyId:beatKey".
+ * Null when this universe has no such story, it follows no structure, or the structure has no such beat.
+ */
+async function beatState(q, universeId, key) {
+  const at = String(key).lastIndexOf(':');
+  if (at < 1) return null;
+  const work = await q.get(`SELECT id, title, metadata, adapted_from_id AS "adaptedFromId" FROM derivative_works
+    WHERE id = ? AND project_id = ? AND parent_id IS NULL`, key.slice(0, at), universeId);
+  if (!work) return null;
+  let story = work;
+  for (let steps = 0; story.adaptedFromId && steps < 5; steps += 1) {
+    const above = await q.get('SELECT id, title, metadata, adapted_from_id AS "adaptedFromId" FROM derivative_works WHERE id = ? AND parent_id IS NULL', story.adaptedFromId);
+    if (!above) break;
+    story = above;
+  }
+  const structure = structureByKey(keptStructure(shapeOf(story)).key);
+  const beat = structure?.beats.find((b) => b.key === key.slice(at + 1));
+  if (!beat) return null;
+  const chapters = (await q.all('SELECT id, title FROM derivative_works WHERE parent_id = ? ORDER BY part_number NULLS LAST, created_at', work.id))
+    .map((c, i) => ({ ...c, number: i + 1 }));
+  const own = keptStructure(shapeOf(work));
+  const placing = own.placed[structure.key] ?? {};
+  const on = chapters.find((c) => c.id === placing.beats?.[beat.key]?.chapterId) ?? null;
+  return { work, structure, beat, chapters, own, placing, text: on ? chapterWords(on) : '' };
+}
+
+/** Puts a beat on the chapter a change names ("Chapter 3: ..."), or takes it off its chapter (no words): the author's, since they kept it. */
+async function writeBeat(q, universeId, key, value, how = '') {
+  const state = await beatState(q, universeId, key);
+  if (!state) return;
+  const named = String(value ?? '').match(/^Chapter (\d+)\b/);
+  const chapter = named ? state.chapters[Number(named[1]) - 1] ?? null : null;
+  const beats = { ...(state.placing.beats ?? {}) };
+  if (chapter) beats[state.beat.key] = { chapterId: chapter.id, how, by: 'author' };
+  else delete beats[state.beat.key];
+  await keepStructure(state.work.id, { ...state.own, placed: { ...state.own.placed, [state.structure.key]: { ...state.placing, beats } } }, q);
+}
+
+/**
  * What one changeable field reads now, and whether its record is protected; null when this universe has no
- * such record. An act is found through the plan it belongs to, and is protected when its plan is.
+ * such record. An act is found through the plan it belongs to, and is protected when its plan is. A beat's
+ * "field" is the chapter that carries it.
  */
 async function fieldNow(q, universeId, kind, id, field) {
+  if (kind === 'beat') {
+    const state = await beatState(q, universeId, id);
+    return state ? { value: state.text, protected: false } : null;
+  }
   const row = kind === 'act'
     ? await q.get(`SELECT a.${field} AS value, arc.is_protected AS protected FROM arc_acts a JOIN story_arcs arc ON arc.id = a.arc_id
         WHERE a.id = ? AND arc.project_id = ?`, id, universeId)
@@ -1133,6 +1199,8 @@ async function asTheyStand(universeId, changes) {
       out.push((await tieThere(universeId, c)) ? { ...c, already: true } : c);
       continue;
     }
+    // An act to add replaces nothing: it is always a change.
+    if (c.kind === 'newact') { out.push({ ...c, before: '', protected: false }); continue; }
     const row = await fieldNow(db, universeId, c.kind, c.id, c.field);
     if (!row || row.value.trim() === c.value) continue;
     out.push({ ...c, before: row.value, protected: row.protected });
@@ -1153,7 +1221,10 @@ router.post('/:id/keep', async (req, res) => {
   const list = Array.isArray(changes) ? changes : [];
   const known = await knownIn(universe.id);
   // Read again here, as anything sent is: only what the conversation may change, of what this universe has.
-  const wanted = readChanges(list.map((c) => (c?.kind === 'tie' ? { tie: c } : c)), known);
+  // A beat placed and an act added come back as the conversation asked for them, and are read again as it was.
+  const asAsked = (c) => (c?.kind === 'tie' ? { tie: c } : c?.kind === 'beat' ? { beat: c.placing } : c?.kind === 'newact' ? { act: c.adding } : c);
+  const context = await changeContext(universe.id);
+  const wanted = readChanges(list.map(asAsked), known, context);
   const shown = new Map(list.filter((c) => c && c.kind !== 'tie').map((c) => [`${c.kind}:${c.id}:${c.field}`, typeof c.before === 'string' ? c.before : null]));
   // Protection keeps agents off a settled record; the author, shown it is protected, may still choose to change it.
   const overProtection = new Set(list.filter((c) => c && c.kind !== 'tie' && c.protected === true).map((c) => `${c.kind}:${c.id}:${c.field}`));
@@ -1164,8 +1235,22 @@ router.post('/:id/keep', async (req, res) => {
     const kept = await db.transaction(async (q) => {
       const fields = [];
       const ties = [];
+      const acts = [];
       const refused = [];
       for (const c of wanted) {
+        if (c.kind === 'newact') {
+          // An act added after the plan's last, with what was asked for it. Kept by its own id, so it can be taken back.
+          const plan = context.plans.get(String(c.adding.story).replace(/^story:/, ''));
+          const arc = plan ? await q.get('SELECT id, is_protected AS protected FROM story_arcs WHERE id = ? AND project_id = ?', plan.arcId, universe.id) : null;
+          const key = `${c.kind}:${c.id}:${c.field}`;
+          if (!arc) { refused.push({ key, why: `${c.name} is not in this universe any more` }); continue; }
+          const last = await q.get('SELECT MAX(act_number) AS m FROM arc_acts WHERE arc_id = ?', arc.id);
+          const id = randomUUID();
+          await q.run(`INSERT INTO arc_acts (id, arc_id, act_number, title, span, summary, beats, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`,
+            id, arc.id, (last?.m ?? 0) + 1, c.adding.title, c.adding.summary, JSON.stringify(c.adding.beats), at, at);
+          acts.push({ id, name: c.name, title: c.adding.title, summary: c.adding.summary, beats: c.adding.beats });
+          continue;
+        }
         if (c.kind === 'tie') {
           if (await tieThere(universe.id, c, q)) continue;
           const id = randomUUID();
@@ -1180,17 +1265,18 @@ router.post('/:id/keep', async (req, res) => {
         if (!row) { refused.push({ key, why: `${c.name} is not in this universe any more` }); continue; }
         if (row.protected && !overProtection.has(key)) { refused.push({ key, why: `${c.name} is protected` }); continue; }
         if (expected != null && row.value !== expected) { refused.push({ key, why: `${c.name}: ${c.label.toLowerCase()} changed since you saw it` }); continue; }
-        await writeField(q, c.kind, c.id, c.field, c.value);
+        if (c.kind === 'beat') await writeBeat(q, universe.id, c.id, c.value, c.placing?.how ?? '');
+        else await writeField(q, c.kind, c.id, c.field, c.value);
         // A list is kept as its items: what it reads after is what was written, item by item.
         const after = isList(c.kind, c.field) ? asLines(asList(c.value)) : c.value;
         fields.push({ kind: c.kind, id: c.id, name: c.name, field: c.field, label: c.label, before: row.value, after });
       }
       if (refused.length) throw Object.assign(new Error(refused.map((r) => r.why).join('; ')), { refused });
       await q.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint) VALUES (?, ?, 'view_keep', ?::jsonb, 'accepted', ?)`,
-        keptId, universe.id, JSON.stringify({ fields, ties, about, at }), `view_keep:${keptId}`);
-      return { fields, ties };
+        keptId, universe.id, JSON.stringify({ fields, ties, acts, about, at }), `view_keep:${keptId}`);
+      return { fields, ties, acts };
     });
-    return res.json({ kept: { id: keptId, count: kept.fields.length + kept.ties.length, at } });
+    return res.json({ kept: { id: keptId, count: kept.fields.length + kept.ties.length + kept.acts.length, at } });
   } catch (error) {
     if (error.refused) {
       return res.status(409).json({
@@ -1217,11 +1303,22 @@ router.post('/:id/keep/:keptId/undo', async (req, res) => {
   try {
     await db.transaction(async (q) => {
       for (const f of payload.fields ?? []) {
-        if (!CHANGEABLE[f.kind]?.fields.has(f.field)) continue;
+        if (f.kind !== 'beat' && !CHANGEABLE[f.kind]?.fields.has(f.field)) continue;
         const row = await fieldNow(q, req.params.id, f.kind, f.id, f.field);
         if (!row) continue;
         if (row.value !== f.after) { leftAsIs.push(`${f.name}: ${f.label.toLowerCase()}`); continue; }
-        await writeField(q, f.kind, f.id, f.field, f.before);
+        if (f.kind === 'beat') await writeBeat(q, req.params.id, f.id, f.before);
+        else await writeField(q, f.kind, f.id, f.field, f.before);
+        undone += 1;
+      }
+      // An act the keep added goes, unless it has been worked on since: words changed, or a chapter placed in it.
+      for (const a of payload.acts ?? []) {
+        const act = await q.get('SELECT id, title, summary, beats FROM arc_acts WHERE id = ?', a.id);
+        if (!act) continue;
+        const placed = await q.get('SELECT count(*)::int AS n FROM derivative_works WHERE act_id = ?', a.id);
+        const same = act.title === a.title && act.summary === a.summary && JSON.stringify(parseList(act.beats)) === JSON.stringify(a.beats ?? []);
+        if (!same || placed.n > 0) { leftAsIs.push(`${a.name}: the act added`); continue; }
+        await q.run('DELETE FROM arc_acts WHERE id = ?', a.id);
         undone += 1;
       }
       for (const t of payload.ties ?? []) undone += (await q.run('DELETE FROM canon_relationships WHERE id = ?', t.id)).changes;
@@ -1333,8 +1430,8 @@ const keepPlanned = (workId, value) => db.run(`UPDATE derivative_works SET metad
     jsonb_set(COALESCE(metadata, '{}'::jsonb), '{shape}', COALESCE(metadata->'shape', '{}'::jsonb), true),
     '{shape,planned}', ?::jsonb, true) WHERE id = ?`, JSON.stringify(value), workId);
 
-/** Writes what is kept of a work's structure, leaving the rest of its shape as it is. */
-const keepStructure = (workId, value) => db.run(`UPDATE derivative_works SET metadata = jsonb_set(
+/** Writes what is kept of a work's structure, leaving the rest of its shape as it is; on the connection given, when a keep is under way. */
+const keepStructure = (workId, value, q = db) => q.run(`UPDATE derivative_works SET metadata = jsonb_set(
     jsonb_set(COALESCE(metadata, '{}'::jsonb), '{shape}', COALESCE(metadata->'shape', '{}'::jsonb), true),
     '{shape,structure}', ?::jsonb, true) WHERE id = ?`, JSON.stringify(value), workId);
 
