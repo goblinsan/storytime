@@ -9,8 +9,9 @@
  * only where pictures are kept, so portraits and maps show; nothing here
  * writes to that store. No value from either file is printed.
  *
- * The test database holds a hand-made copy of a real universe. `npm test`
- * empties it; use `npm run test:pglite` beside this.
+ * The test database holds a copy of a real universe, made by
+ * scripts/copy-universe-to-test.mjs (which reads the live database: ask the
+ * operator first). `npm test` empties it; use `npm run test:pglite` beside this.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
