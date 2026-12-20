@@ -1931,6 +1931,11 @@ export const editorialApi = {
     );
   },
 
+  /** Put a technology on a shelf of the universe's list (vehicle, medicine, weapon), or on none (''). */
+  async setTechnologyShelf(universeId: string, technologyId: string, shelf: string, signal?: AbortSignal): Promise<{ id: string; shelf: string; kind: string }> {
+    return request('POST', `/universe-view/${encodeURIComponent(universeId)}/shelf/${encodeURIComponent(technologyId)}`, { signal, body: { shelf } });
+  },
+
   async updateTechnology(
     id: string, patch: Record<string, unknown>, signal?: AbortSignal,
   ): Promise<Technology> {
@@ -2704,8 +2709,22 @@ const SEARCHABLE_GROUPS: Partial<Record<keyof EncyclopediaCatalog, EditorialEnti
 
 export default editorialApi;
 
-export interface TreeNode { id: string; name: string; detail?: string | null; children?: TreeNode[]; /** A character recorded as a principal. */ main?: boolean }
-export interface TreeGroup { kind: string; label: string; count: number; items: TreeNode[] }
+export interface TreeNode {
+  id: string; name: string; detail?: string | null; children?: TreeNode[];
+  /** A character recorded as a principal. */
+  main?: boolean;
+  /** The shelf a technology sits on in the list: vehicle, medicine, weapon, or none. */
+  category?: string;
+}
+export interface TreeGroup {
+  kind: string; label: string; items: TreeNode[];
+  /** How many it holds; null for a part that is a page and lists nothing (Politics). */
+  count: number | null;
+  /** The section of the list it sits under: the universe's own parts, or Culture. */
+  section?: 'universe' | 'culture';
+  /** The kind of page its row opens on, when it has one that is not drawn from its own list (Religions, Politics). */
+  opensOn?: string;
+}
 export interface TreeStory {
   /** Where it stands: chapters with prose, open questions, decisions, its seed and premise, when last touched. */
   written?: number; openQuestions?: number; decisions?: number; seed?: string; premise?: string; touched?: string | null;
@@ -2766,6 +2785,23 @@ export interface ViewCast {
   total: number;
   years: { from: number; to: number } | null;
 }
+/**
+ * Belief, for the page Religions opens on: the faiths recorded as records of their own, and what each society
+ * believes (its creed), which is where belief has been written since the faiths' own screen was retired.
+ */
+export interface ViewBelief {
+  faiths: Array<{ id: string; name: string; teaches: string[]; worships: string[] }>;
+  societies: Array<{ id: string; name: string; believes: string }>;
+}
+/** One standing tie, read from its first end: "the Guild, in cold war with, the Cartel". */
+export interface ViewStanding { id: string; a: ViewRef; b: ViewRef; type: string; reads: string; notes: string }
+/** Politics, for the page Politics opens on, from what is recorded: how the powers stand, to each other and to people. */
+export interface ViewPolitics {
+  system: { type: string; description: string } | null;
+  between: ViewStanding[];
+  withOthers: ViewStanding[];
+  places: Array<{ id: string; name: string; notes: string }>;
+}
 /** One map of a place, or of the universe itself: its picture, what it is for, its pins, and what is inside but not drawn on it. */
 export interface ViewMap {
   id: string; pictureId: string; title: string; purpose: string; opensFirst: boolean;
@@ -2787,6 +2823,15 @@ export interface ViewItem {
   timeline?: ViewTimeline | null;
   /** The cast, when Characters as a whole is in view. */
   cast?: ViewCast;
+  /** Belief, when Religions as a whole is in view; politics, when Politics is. */
+  belief?: ViewBelief;
+  politics?: ViewPolitics;
+  /** Where a creature is found: the places it is recorded at, each with what it does there when that is written. */
+  found?: Array<{ rangeId: string; id: string; name: string; notes?: string }>;
+  /** The creatures found at a place or anywhere inside it, each with the places it is recorded at, nearest first. */
+  creatures?: Array<{ id: string; name: string; detail?: string | null; at: Array<{ rangeId: string; id: string; name: string; notes?: string }> }>;
+  /** The shelf a technology sits on in the list: vehicle, medicine, weapon, or none. */
+  category?: string;
   /** Who belongs to it: the people a chapter or a story names, the people at a place, the people in an event. */
   people?: Array<{ id: string; name: string; detail?: string | null }>;
   /** A place's maps (a map in view carries itself here), the places it is inside, outermost first, and the universe's own map above them. */

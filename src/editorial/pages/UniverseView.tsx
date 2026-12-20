@@ -6,7 +6,9 @@ import { DESK_BUILD } from '../account';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
 import PlaceMap from '../components/PlaceMap';
+import BeliefPage from '../components/BeliefPage';
 import CastPage from '../components/CastPage';
+import PoliticsPage from '../components/PoliticsPage';
 import TimeLine from '../components/TimeLine';
 import type { Layers } from '../components/MovementChart';
 import StoryMovement from '../components/StoryMovement';
@@ -25,7 +27,9 @@ import ThemeButton from '../looks/ThemeButton';
 import { PreviewArt } from '../looks/art';
 import studio from '../looks/studio.svg';
 import { mediaUrl } from '../mediaUrl';
+import { readEdge } from '../ties';
 import { useAsync } from '../useAsync';
+import { ViewNamesContext, flattened } from '../viewNames';
 import { keepLayers, pickedFor, readLayers, type ChartView, type PickedChapter } from '../storyChart';
 import { landOn, readViewThread, rememberInView, rememberUniverse, type ViewTurn } from '../viewThread';
 import '../styles/universe-view.css';
@@ -117,6 +121,14 @@ export default function UniverseView() {
     if (besideHere?.kind === 'character' && besideHere.id === person.id) setBeside(null);
     else openBeside({ kind: 'character', id: person.id, name: person.name }, hereKey);
   };
+  // Belief and politics, when Religions or Politics as a whole is in view: the pages those parts of the list open on.
+  const belief = kind === 'religions' ? item.data?.belief ?? null : null;
+  const politics = kind === 'politics' ? item.data?.politics ?? null : null;
+  // A name chosen on one of those pages opens beside; chosen again, it closes.
+  const chooseBeside = (ref: ViewRef) => {
+    if (besideHere?.kind === ref.kind && besideHere.id === ref.id) setBeside(null);
+    else openBeside(ref, hereKey);
+  };
   // A place chosen on the map opens beside; choosing it again closes it, as a chapter on a story's drawing does.
   const chooseOnMap = (place: { id: string; name: string }) => {
     if (besideHere?.kind === 'place' && besideHere.id === place.id) setBeside(null);
@@ -175,7 +187,7 @@ export default function UniverseView() {
   if (!tree.data) return <div className="editorial-app uview"><LoadingState label="Opening the universe" /></div>;
 
   // The stories, a story, a place's map or the timeline, zoomed out above the conversation.
-  const zoomed = !kind || kind === 'story' || Boolean(mapShown) || Boolean(timeline) || Boolean(cast);
+  const zoomed = !kind || kind === 'story' || Boolean(mapShown) || Boolean(timeline) || Boolean(cast) || Boolean(belief) || Boolean(politics);
   // The panel keeps one width beside a record and another beside the stories; neither handle can squeeze the middle
   // under what it needs, and each stops where the page itself caps the part (a third of the width, two fifths).
   const panelKey = zoomed ? 'panelZoom' : 'panel';
@@ -198,7 +210,9 @@ export default function UniverseView() {
       const tied = new Map<string, { id: string; name: string; detail: string }>();
       for (const t of it.ties ?? []) {
         if (t.other.kind !== 'character') continue;
-        const word = t.type.replace(/_/g, ' ');
+        // What the other person is to the one in view, read from the other's end of the tie: under "Around
+        // Malakor" his daughter reads "child", not "parent" (the tie is recorded as his, "parent of").
+        const word = readEdge(t.type, !t.outward).replace(/ of$/, '');
         const seen = tied.get(t.other.id);
         tied.set(t.other.id, seen ? { ...seen, detail: `${seen.detail}, ${word}` } : { id: t.other.id, name: t.other.name, detail: word });
       }
@@ -222,8 +236,15 @@ export default function UniverseView() {
   const storyId = parentStory?.id ?? (kind === 'story' ? itemId : undefined);
   const choice = resolveChoice(theme, storyId);
   const artwork = (art.data ?? []).filter(a => a.universeId === universeId && a.kind !== 'map' && a.url);
+  // The names a record can be tied to from its own panel (a creature to places, a place to creatures), from the
+  // tree already on the left.
+  const names = {
+    places: flattened(tree.data.groups.find((g) => g.kind === 'place')?.items ?? []),
+    creatures: (tree.data.groups.find((g) => g.kind === 'creature')?.items ?? []).map((c) => ({ id: c.id, name: c.name })),
+  };
   return (
     <PreviewArt.Provider value={artwork}>
+    <ViewNamesContext.Provider value={names}>
     <div className="look" style={treatment(choice, appearance)} data-mode={appearance}>
     <div className="editorial-app uview" data-appearance={appearance}>
       <header className="uv-bar">
@@ -328,7 +349,7 @@ export default function UniverseView() {
           fromPointer={(e) => e.clientY - (body.current?.querySelector('.uv-focus')?.getBoundingClientRect().top ?? 0)}
           onShow={(n) => body.current?.style.setProperty('--uv-panel-tall', `${n}px`)} onKeep={(n) => keepSize('panelTall', n)}
           onReset={() => { body.current?.style.removeProperty('--uv-panel-tall'); keepSize('panelTall', undefined); }} />
-        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline || cast ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
+        <main ref={main} className={`uv-main${kind === 'story' ? ' uv-main--story' : !kind ? ' uv-main--universe' : mapShown || timeline || cast || belief || politics ? ' uv-main--map' : ''}${unwritten ? ' uv-main--unwritten' : zoomed && sizes.conv ? ' uv-main--sized' : ''}${!kind && backdrop ? ' uv-main--backdrop' : ''}`}
           style={{ '--uv-conv': px(sizes.conv) } as CSSProperties}>
           {!kind && backdrop && <Drift universeId={universeId} picture={backdrop} fit="cover" className="uv-main__backdrop" />}
           {!kind && <div className="uv-main__shelf"><StoryShelf universeId={universeId} stories={tree.data.stories} size="large" /></div>}
@@ -346,6 +367,12 @@ export default function UniverseView() {
             <TimeLine of={kind === 'timeline' ? tree.data.universe.title : item.data.name} timeline={timeline}
               chosen={besideHere?.kind === 'event' ? besideHere.id : null} onChoose={chooseOnTimeline}
               onGoIn={(id) => navigate(viewPath(universeId, 'event', id))} />
+          )}
+          {belief && (
+            <BeliefPage belief={belief} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))} />
+          )}
+          {politics && (
+            <PoliticsPage politics={politics} chosen={besideHere} onChoose={chooseBeside} onGoIn={(ref) => navigate(viewPath(universeId, ref.kind, ref.id))} />
           )}
           {cast && (
             <CastPage universeId={universeId} of={tree.data.universe.title} cast={cast}
@@ -377,11 +404,14 @@ export default function UniverseView() {
         ) : (
           <FocusPanel universeId={universeId} universeTitle={tree.data.universe.title} item={item.data ?? null} thread={thread}
             picked={pickedHere} onUnpick={() => setPicked(null)} chart={chart} onPickChapter={pickChapter} map={mapShown ? { of: mapOf, map: mapShown } : null} timeline={timeline} cast={cast}
-            beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)} />
+            beside={besideHere} onCloseBeside={() => setBeside(null)} onOpenBeside={(ref) => openBeside(ref, hereKey)}
+            // A link or a shelf set from a record: what is in view is read again, and so is the list, which shows shelves.
+            onChanged={() => { item.retry(); tree.retry(); }} />
         )}
       </div>
     </div>
     </div>
+    </ViewNamesContext.Provider>
     </PreviewArt.Provider>
   );
 }

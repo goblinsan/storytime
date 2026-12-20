@@ -88,8 +88,9 @@ describe('the tree', () => {
       tellings: [expect.objectContaining({ id: ids.telling })],
     })]);
     const group = (kind) => body.groups.find((g) => g.kind === kind);
-    // No part for maps: a place shows its own, and the universe's own is where Places opens.
-    expect(body.groups.map((g) => g.label)).toEqual(['Characters', 'Places', 'Timeline', 'Societies', 'Creatures', 'Technologies', 'Pictures']);
+    // No part for maps: a place shows its own, and the universe's own is where Places opens. Creatures sit
+    // beside the places they are found in; the last four are Culture (see the sections test below).
+    expect(body.groups.map((g) => g.label)).toEqual(['Characters', 'Places', 'Creatures', 'Timeline', 'Pictures', 'Societies', 'Religions', 'Politics', 'Technologies']);
     expect(body.universeMap).toBeNull();
     expect(group('place')).toMatchObject({ count: 2, items: [{ name: 'Nexus Prime', children: [{ name: 'Rust-Bazaar Overlook' }] }] });
     expect(group('character').items.map((c) => c.name)).toEqual(['Lyra of the Outer Rim', 'Mara Sunder']);
@@ -569,6 +570,138 @@ describe('the cast, for the page Characters opens on', () => {
     expect(got.prompt).toContain(`THE MAIN CHARACTERS: Lord Malakor Vane [character:${made.malakor}] (270 onward), Warlord`);
     expect(got.prompt).toContain(`HOUSE VANE: Elias Vane [character:${made.elias}] (238 to 285); Lord Malakor Vane [character:${made.malakor}] (270 onward); Solenne Vane [character:${made.solenne}] (292 to 304)`);
     expect(got.prompt).toMatch(/OF NO HOUSE: .*Quill \[character:/);
+  });
+});
+
+describe('the list in its two sections, and what Culture holds', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const tree = async () => (await request(app).get(`/api/universe-view/${U}/tree`)).body;
+  const made = {};
+
+  beforeAll(async () => {
+    const post = async (p, body) => (await request(app).post(`/api/${p}`).send(body)).body;
+    made.guild = (await post('factions', { projectId: U, name: 'Scrap-Guild' })).id;
+    made.cartel = (await post('factions', { projectId: U, name: 'Orbital Cartel' })).id;
+    made.quiet = (await post('factions', { projectId: U, name: 'The Quiet Ones' })).id;
+    await db.run('UPDATE factions SET doctrine = ? WHERE id = ?', 'Salvage is owed to whoever reaches it first.', made.guild);
+    await db.run('UPDATE factions SET doctrine = ? WHERE id = ?', 'Order is a debt, and debts are collected.', made.cartel);
+    // A faith kept as a record of its own, the way the first app kept it: lists, as JSON text.
+    await db.run('INSERT INTO religions (id, project_id, name, beliefs, deities) VALUES (?, ?, ?, ?, ?)',
+      'faith-view-1', U, 'The Lamp-Keepers', JSON.stringify(['Every lamp is a soul owed a count']), JSON.stringify(['The Unlit']));
+    await db.run(`INSERT INTO canon_relationships (id, project_id, source_entity_id, source_entity_type, target_entity_id, target_entity_type, relationship_type, notes)
+      VALUES ('tie-view-pol-1', ?, ?, 'faction', ?, 'faction', 'cold_war', 'Over the salvage lanes')`, U, made.guild, made.cartel);
+    await db.run(`INSERT INTO canon_relationships (id, project_id, source_entity_id, source_entity_type, target_entity_id, target_entity_type, relationship_type, notes)
+      VALUES ('tie-view-pol-2', ?, ?, 'character', ?, 'faction', 'hostile', '')`, U, ids.mara, made.cartel);
+    made.cortex = (await post('technologies', { projectId: U, name: 'Drone Frigate Cortex', classification: 'cybernetics' })).id;
+    made.binding = (await post('technologies', { projectId: U, name: 'Soul Binding', classification: 'weaponized grief' })).id;
+  });
+
+  it('puts the universe\'s own parts under one heading and Culture under another, Religions and Politics each a page', async () => {
+    const { groups } = await tree();
+    expect(groups.map((g) => `${g.section}:${g.kind}`)).toEqual([
+      'universe:character', 'universe:place', 'universe:creature', 'universe:event', 'universe:picture',
+      'culture:society', 'culture:religion', 'culture:politics', 'culture:technology',
+    ]);
+    // Politics lists nothing and counts nothing: it is a page. Religions lists the faiths recorded, and is a page too.
+    expect(groups.find((g) => g.kind === 'politics')).toMatchObject({ label: 'Politics', count: null, opensOn: 'politics', items: [] });
+    expect(groups.find((g) => g.kind === 'religion')).toMatchObject({ label: 'Religions', count: 1, opensOn: 'religions', items: [{ id: 'faith-view-1', name: 'The Lamp-Keepers' }] });
+  });
+
+  it('gives belief both ways it is recorded: the faiths of their own, and what each society believes', async () => {
+    const whole = await item('religions', 'all');
+    expect(whole).toMatchObject({ kind: 'religions', id: 'all', name: 'Religions' });
+    expect(whole.belief.faiths).toEqual([{ id: 'faith-view-1', name: 'The Lamp-Keepers', teaches: ['Every lamp is a soul owed a count'], worships: ['The Unlit'] }]);
+    expect(whole.belief.societies.find((x) => x.id === made.guild)).toMatchObject({ name: 'Scrap-Guild', believes: 'Salvage is owed to whoever reaches it first.' });
+    expect(whole.belief.societies.find((x) => x.id === made.quiet).believes).toBe('');
+    const withCreed = whole.belief.societies.filter((x) => x.believes).length;
+    expect(whole.detail).toBe(`1 faith recorded, ${withCreed} of ${whole.belief.societies.length} societies with a creed`);
+    // A faith in view is its record, in the words the author knows.
+    expect(await item('religion', 'faith-view-1')).toMatchObject({
+      kind: 'religion', name: 'The Lamp-Keepers',
+      written: [{ label: 'What it teaches', value: 'Every lamp is a soul owed a count' }, { label: 'Who or what it worships', value: 'The Unlit' }],
+    });
+    expect((await request(app).get(`/api/universe-view/${U}/item/religion/no-such-faith`)).status).toBe(404);
+  });
+
+  it('gives politics from what is recorded: how the powers stand to each other, and to people', async () => {
+    const whole = await item('politics', 'all');
+    expect(whole).toMatchObject({ kind: 'politics', id: 'all', name: 'Politics', detail: '2 standing ties recorded' });
+    expect(whole.politics.between).toEqual([{
+      id: 'tie-view-pol-1', type: 'cold_war', reads: 'in cold war with', notes: 'Over the salvage lanes',
+      a: { kind: 'society', id: made.guild, name: 'Scrap-Guild' }, b: { kind: 'society', id: made.cartel, name: 'Orbital Cartel' },
+    }]);
+    expect(whole.politics.withOthers).toMatchObject([{ a: { kind: 'character', id: ids.mara }, b: { kind: 'society', id: made.cartel }, reads: 'hostile to' }]);
+    // Nothing is written about how power works in this universe as a whole, or about any place.
+    expect(whole.politics.system).toBeNull();
+    expect(whole.politics.places).toEqual([]);
+  });
+
+  it('tells the agent the page in view: belief, or how the powers stand', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'They are at odds.', sources: [], new: '', options: [], ask: '' }));
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'politics', id: 'all' }, message: 'Who is at odds?' });
+    expect(JSON.parse(readFileSync(heard, 'utf8')).prompt).toContain(`  - Scrap-Guild [society:${made.guild}] in cold war with Orbital Cartel [society:${made.cartel}]: Over the salvage lanes`);
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'religions', id: 'all' }, message: 'Who believes what?' });
+    const said = JSON.parse(readFileSync(heard, 'utf8')).prompt;
+    expect(said).toContain('FAITHS RECORDED: The Lamp-Keepers [religion:faith-view-1], teaching Every lamp is a soul owed a count, worshipping The Unlit');
+    expect(said).toContain(`WHAT SCRAP-GUILD BELIEVES [society:${made.guild}]: Salvage is owed to whoever reaches it first.`);
+  });
+
+  it('shelves a technology from its record, in how its Kind begins, and takes it off as it went on', async () => {
+    const shelve = (id, shelf) => request(app).post(`/api/universe-view/${U}/shelf/${id}`).send({ shelf });
+    const listed = async (id) => (await tree()).groups.find((g) => g.kind === 'technology').items.find((t) => t.id === id);
+    // A Kind that only begins like a shelf's word is not on it.
+    expect(await listed(made.binding)).toMatchObject({ category: '', detail: 'weaponized grief' });
+    expect(await listed(made.cortex)).toMatchObject({ category: '', detail: 'cybernetics' });
+    expect((await shelve(made.cortex, 'vehicle')).body).toEqual({ id: made.cortex, shelf: 'vehicle', kind: 'Vehicle: cybernetics' });
+    expect(await listed(made.cortex)).toMatchObject({ category: 'vehicle', detail: 'cybernetics' });
+    expect((await item('technology', made.cortex)).category).toBe('vehicle');
+    // Moved to another shelf, its own kind is not doubled; taken off, it is exactly what it was.
+    expect((await shelve(made.cortex, 'weapon')).body.kind).toBe('Weapon: cybernetics');
+    expect((await shelve(made.cortex, '')).body.kind).toBe('cybernetics');
+    expect((await item('technology', made.cortex)).category).toBe('');
+    expect((await shelve(made.cortex, 'furniture')).status).toBe(400);
+    expect((await shelve('no-such-technology', 'weapon')).status).toBe(404);
+  });
+});
+
+describe('where creatures are found', () => {
+  const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
+  const made = {};
+
+  beforeAll(async () => {
+    made.phantom = (await request(app).post('/api/bestiary').send({ projectId: U, name: 'Voidshroud Phantom', category: 'rift_haunting' })).body.id;
+    made.elsewhere = (await request(app).post('/api/locations').send({ projectId: U, name: 'Zeta Station' })).body.id;
+    // It is recorded once, at the overlook, which is inside the cluster.
+    made.range = (await request(app).post(`/api/bestiary/surface/${made.phantom}/range`).send({ locationId: ids.overlook, notes: 'Hunts the gantries' })).body.id;
+  });
+
+  it('says where a creature is found, with what it does there', async () => {
+    const phantom = await item('creature', made.phantom);
+    expect(phantom.found).toMatchObject([{ id: ids.overlook, name: 'Rust-Bazaar Overlook', notes: 'Hunts the gantries' }]);
+    expect(typeof phantom.found[0].rangeId).toBe('string');
+  });
+
+  it('shows a place the creatures found there, and those found anywhere inside it with where', async () => {
+    const overlook = await item('place', ids.overlook);
+    expect(overlook.creatures).toMatchObject([{ id: made.phantom, name: 'Voidshroud Phantom', detail: 'rift haunting', at: [{ id: ids.overlook, notes: 'Hunts the gantries' }] }]);
+    // The cluster holds the overlook: the creature is found in it, and the place it is recorded at is named.
+    const cluster = await item('place', ids.cluster);
+    expect(cluster.creatures).toMatchObject([{ id: made.phantom, at: [{ id: ids.overlook, name: 'Rust-Bazaar Overlook' }] }]);
+    expect((await item('place', made.elsewhere)).creatures).toEqual([]);
+  });
+
+  it('tells the agent where a creature is found and what is found at a place', async () => {
+    writeFileSync(reply, JSON.stringify({ written: 'At the overlook.', sources: [], new: '', options: [], ask: '' }));
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'creature', id: made.phantom }, message: 'Where does it hunt?' });
+    expect(JSON.parse(readFileSync(heard, 'utf8')).prompt).toContain(`FOUND AT: Rust-Bazaar Overlook [place:${ids.overlook}] (Hunts the gantries)`);
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView: { kind: 'place', id: ids.cluster }, message: 'What lives here?' });
+    expect(JSON.parse(readFileSync(heard, 'utf8')).prompt).toContain(`CREATURES FOUND HERE: Voidshroud Phantom [creature:${made.phantom}] (at Rust-Bazaar Overlook, inside here)`);
+  });
+
+  it('no longer shows a creature at a place once that is taken back', async () => {
+    await request(app).delete(`/api/bestiary/surface/range/${made.range}`);
+    expect((await item('creature', made.phantom)).found).toEqual([]);
+    expect((await item('place', ids.cluster)).creatures).toEqual([]);
   });
 });
 

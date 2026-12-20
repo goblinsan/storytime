@@ -26,6 +26,8 @@ import { CHANGEABLE, buildViewPrompt, readChanges, readViewAnswer } from '../uni
 import { buildMovementPrompt, fingerprintOf, readMovement } from '../storyMovement.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 import { buildFamilyTrees } from '../story-harness/familyTree.js';
+import { readEdge } from '../tieWords.js';
+import { SHELVES, onShelf, shelfOf } from '../technologyShelf.js';
 
 const router = Router();
 
@@ -90,7 +92,7 @@ router.get('/:id/tree', async (req, res) => {
   const universe = await db.get('SELECT id, title FROM stories WHERE id = ? AND type = \'universe\'', req.params.id);
   if (!universe) return res.status(404).json({ error: 'There is no such universe.' });
   const u = universe.id;
-  const [universes, stories, characters, places, events, societies, creatures, technologies, pictures] = await Promise.all([
+  const [universes, stories, characters, places, events, societies, creatures, technologies, pictures, religions] = await Promise.all([
     db.all('SELECT id, title FROM stories WHERE type = \'universe\' ORDER BY title'),
     storiesOf(u),
     db.all(`SELECT id, name, role AS detail, (importance = 'principal') AS main FROM characters WHERE project_id = ? ORDER BY name`, u),
@@ -101,6 +103,7 @@ router.get('/:id/tree', async (req, res) => {
     db.all('SELECT id, name, classification AS detail FROM technologies WHERE project_id = ? ORDER BY name', u),
     db.all(`SELECT id, title, caption, kind, subject_type AS "subjectType", subject_id AS "subjectId" FROM media_assets
       WHERE project_id = ? AND kind <> 'panel' ORDER BY created_at DESC`, u),
+    db.all('SELECT id, name FROM religions WHERE project_id = ? ORDER BY name', u),
   ]);
   // Maps are not a part of their own: a place shows its own map, and the universe's own map is where Places opens.
   const others = pictures.filter((p) => p.kind !== 'map');
@@ -111,16 +114,23 @@ router.get('/:id/tree', async (req, res) => {
     universes,
     stories,
     universeMap: await universeMapOf(u),
+    // The parts, in the two sections the list shows them under. From the operator: "Societies, Religions,
+    // Politics, and Technologies ... could all be grouped in a category for the left nav": that category is
+    // Culture, the name his first app gave the same four. Creatures sit beside Places, where they are found.
     groups: [
       // `main`: recorded as a principal. The list shows these, and whoever belongs to what is in view, before everyone.
-      { kind: 'character', label: 'Characters', items: characters.map((c) => ({ id: c.id, name: c.name, detail: c.detail, main: Boolean(c.main) })) },
-      { kind: 'place', label: 'Places', items: nest(places), count: places.length },
-      { kind: 'event', label: 'Timeline', items: nest(events), count: events.length },
-      { kind: 'society', label: 'Societies', items: societies },
-      { kind: 'creature', label: 'Creatures', items: creatures },
-      { kind: 'technology', label: 'Technologies', items: technologies },
-      { kind: 'picture', label: 'Pictures', items: others.map(slim) },
-    ].map((g) => ({ ...g, count: g.count ?? g.items.length })),
+      { kind: 'character', label: 'Characters', section: 'universe', items: characters.map((c) => ({ id: c.id, name: c.name, detail: c.detail, main: Boolean(c.main) })) },
+      { kind: 'place', label: 'Places', section: 'universe', items: nest(places), count: places.length },
+      { kind: 'creature', label: 'Creatures', section: 'universe', items: creatures },
+      { kind: 'event', label: 'Timeline', section: 'universe', items: nest(events), count: events.length },
+      { kind: 'picture', label: 'Pictures', section: 'universe', items: others.map(slim) },
+      { kind: 'society', label: 'Societies', section: 'culture', items: societies },
+      // Religions and Politics each open on a page of their own, so their rows work with nothing listed under them.
+      { kind: 'religion', label: 'Religions', section: 'culture', items: religions, opensOn: 'religions' },
+      { kind: 'politics', label: 'Politics', section: 'culture', items: [], count: null, opensOn: 'politics' },
+      // `category`: the shelf a technology sits on (vehicle, medicine, weapon), or none, read from how its Kind begins.
+      { kind: 'technology', label: 'Technologies', section: 'culture', items: technologies.map((t) => ({ id: t.id, name: t.name, detail: shelfOf(t.detail).rest, category: shelfOf(t.detail).shelf })) },
+    ].map((g) => ({ ...g, count: g.count === undefined ? g.items.length : g.count })),
   });
 });
 
@@ -418,8 +428,116 @@ async function castOf(universeId) {
   };
 }
 
+/** A list kept as JSON text (the first app's beliefs and deities), or as plain words, as its lines. */
+const linesOf = (value) => {
+  const parsed = parseJson(value, null);
+  if (Array.isArray(parsed)) return parsed.map((x) => (typeof x === 'string' ? x : x?.name ?? x?.text ?? '')).map((x) => String(x).trim()).filter(Boolean);
+  const said = String(value ?? '').trim();
+  return said && said !== '[]' ? [said] : [];
+};
+
+/**
+ * Belief, for the page Religions opens on: the faiths recorded as records of their own (the first app's
+ * religions: what each teaches, who or what it worships), and what each society believes, which is where the
+ * September rebuild wrote belief (a society's doctrine) when the faiths' own table was empty.
+ */
+async function beliefOf(universeId) {
+  const [faiths, societies] = await Promise.all([
+    db.all('SELECT id, name, beliefs, deities FROM religions WHERE project_id = ? ORDER BY name', universeId),
+    db.all('SELECT id, name, doctrine FROM factions WHERE project_id = ? ORDER BY name', universeId),
+  ]);
+  return {
+    faiths: faiths.map((f) => ({ id: f.id, name: f.name, teaches: linesOf(f.beliefs), worships: linesOf(f.deities) })),
+    societies: societies.map((x) => ({ id: x.id, name: x.name, believes: String(x.doctrine ?? '').trim() })),
+  };
+}
+
+/**
+ * Politics, for the page Politics opens on, from what is already recorded and nothing else: how the societies
+ * stand to each other and to people (the ties in the relationship graph with a society at one end, each read
+ * from its first end: "in cold war with"), how power works in the universe as a whole when that is written
+ * (the first app's politics type and description), and the places with a political note.
+ */
+async function politicsOf(universeId) {
+  const [edges, system, places] = await Promise.all([
+    db.all(`SELECT id, relationship_type AS type, notes, source_entity_id AS "aId", source_entity_type AS "aType",
+        target_entity_id AS "bId", target_entity_type AS "bType"
+      FROM canon_relationships WHERE project_id = ? AND (source_entity_type = 'faction' OR target_entity_type = 'faction')`, universeId),
+    db.get('SELECT politics_type AS type, politics_description AS description FROM cultures WHERE project_id = ?', universeId),
+    db.all(`SELECT id, name, political_notes AS notes FROM locations WHERE project_id = ? AND coalesce(political_notes, '') <> '' ORDER BY name`, universeId),
+  ]);
+  const named = async (type, id) => {
+    const kind = TIE_KIND[type];
+    const spec = RECORDS[kind];
+    const row = spec ? await db.get(`SELECT ${spec.name} AS name FROM ${spec.table} WHERE id = ?`, id) : null;
+    return row ? { kind, id, name: row.name } : null;
+  };
+  const standing = [];
+  for (const e of edges) {
+    const a = await named(e.aType, e.aId);
+    const b = await named(e.bType, e.bId);
+    if (a && b) standing.push({ id: e.id, a, b, type: e.type, reads: readEdge(e.type, true), notes: e.notes || '' });
+  }
+  const powers = (x) => x.a.kind === 'society' && x.b.kind === 'society';
+  const byName = (x, y) => x.a.name.localeCompare(y.a.name) || x.b.name.localeCompare(y.b.name);
+  const type = String(system?.type ?? '').trim();
+  const description = String(system?.description ?? '').trim();
+  return {
+    system: type || description ? { type, description } : null,
+    between: standing.filter(powers).sort(byName),
+    withOthers: standing.filter((x) => !powers(x)).sort(byName),
+    places: places.map((p) => ({ id: p.id, name: p.name, notes: p.notes })),
+  };
+}
+
+/**
+ * The creatures found at a place or anywhere inside it. Where a creature is found is recorded once, at the place
+ * it was met (bestiary_ranges); "and everything inside there" is worked out from the places' own tree, so each
+ * creature comes with the places it is recorded at, the nearest first.
+ */
+async function creaturesAt(universeId, placeId) {
+  const rows = await db.all(`
+    WITH RECURSIVE within AS (
+      SELECT id, name, 0 AS depth FROM locations WHERE id = ?
+      UNION ALL
+      SELECT l.id, l.name, within.depth + 1 FROM locations l JOIN within ON l.parent_id = within.id WHERE within.depth < 32
+    )
+    SELECT b.id, b.name, b.category AS detail, w.id AS "atId", w.name AS "atName", r.notes, r.id AS "rangeId"
+    FROM bestiary_ranges r JOIN within w ON w.id = r.location_id JOIN bestiary b ON b.id = r.bestiary_id
+    WHERE b.project_id = ? ORDER BY b.name, w.depth, w.name`, placeId, universeId);
+  const found = new Map();
+  for (const r of rows) {
+    if (!found.has(r.id)) found.set(r.id, { id: r.id, name: r.name, detail: words(r.detail), at: [] });
+    found.get(r.id).at.push({ rangeId: r.rangeId, id: r.atId, name: r.atName, notes: r.notes || '' });
+  }
+  return [...found.values()];
+}
+
 /** One thing in view, as it is recorded: what is written, its pictures, ties, where it turns up. */
 export async function viewItem(universeId, kind, itemId) {
+  // Belief as a whole: where the Religions part of the list opens.
+  if (kind === 'religions') {
+    const belief = await beliefOf(universeId);
+    const written = belief.societies.filter((x) => x.believes).length;
+    return {
+      kind, id: 'all', name: 'Religions', belief,
+      detail: `${belief.faiths.length} ${belief.faiths.length === 1 ? 'faith' : 'faiths'} recorded, ${written} of ${belief.societies.length} ${belief.societies.length === 1 ? 'society' : 'societies'} with a creed`,
+    };
+  }
+  // Politics as a whole: where the Politics part of the list opens.
+  if (kind === 'politics') {
+    const politics = await politicsOf(universeId);
+    const ties = politics.between.length + politics.withOthers.length;
+    return { kind, id: 'all', name: 'Politics', politics, detail: `${ties} standing ${ties === 1 ? 'tie' : 'ties'} recorded` };
+  }
+  // A faith recorded as a record of its own, as the first app kept it.
+  if (kind === 'religion') {
+    const row = await db.get('SELECT id, name, beliefs, deities FROM religions WHERE id = ? AND project_id = ?', itemId, universeId);
+    if (!row) return null;
+    const written = [['What it teaches', linesOf(row.beliefs)], ['Who or what it worships', linesOf(row.deities)]]
+      .filter(([, lines]) => lines.length).map(([label, lines]) => ({ label, value: lines.join('\n') }));
+    return { kind, id: row.id, name: row.name, detail: 'faith', written, pictures: [], ties: [], mentionedIn: [] };
+  }
   // The cast as a whole: where the Characters part of the list opens.
   if (kind === 'cast') {
     const cast = await castOf(universeId);
@@ -463,7 +581,15 @@ export async function viewItem(universeId, kind, itemId) {
       item.universeMap = await universeMapOf(universeId);
       item.maps = await mapsOf(universeId, row.id);
       item.people = await peopleAt(universeId, row.id);
+      item.creatures = await creaturesAt(universeId, row.id);
     }
+    // Where a creature is found: the places it is recorded at, each with what it does there when that is written.
+    if (kind === 'creature') {
+      item.found = await db.all(`SELECT r.id AS "rangeId", l.id, l.name, r.notes FROM bestiary_ranges r
+        JOIN locations l ON l.id = r.location_id WHERE r.bestiary_id = ? ORDER BY l.name`, row.id);
+    }
+    // The shelf a technology sits on in the list: vehicle, medicine, weapon, or none (server/technologyShelf.js).
+    if (kind === 'technology') item.category = shelfOf(row.detail).shelf;
     if (kind === 'event') {
       item.parent = await db.get('SELECT p.id, p.title AS name FROM timeline_events e JOIN timeline_events p ON p.id = e.parent_id WHERE e.id = ?', row.id) ?? null;
       item.inside = await db.all('SELECT id, title AS name, date AS detail FROM timeline_events WHERE parent_id = ? ORDER BY year NULLS LAST, title', row.id);
@@ -631,6 +757,21 @@ const listed = (parts) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} 
  * and that it has not stopped; the answer comes last. Otherwise it answers
  * once, as JSON.
  */
+/**
+ * Put a technology on a shelf of the list (vehicle, medicine, weapon), or take it off them all. The author's
+ * own choice, made on the technology's record; the shelf is written into how its Kind begins and the Kind's
+ * own words are kept (server/technologyShelf.js).
+ */
+router.post('/:id/shelf/:technologyId', async (req, res) => {
+  const shelf = String(req.body?.shelf ?? '').trim().toLowerCase();
+  if (shelf && !SHELVES.includes(shelf)) return res.status(400).json({ error: 'A technology is a vehicle, a medicine, a weapon, or none of them.' });
+  const row = await db.get('SELECT id, classification FROM technologies WHERE id = ? AND project_id = ?', req.params.technologyId, req.params.id);
+  if (!row) return res.status(404).json({ error: 'There is no such technology in this universe.' });
+  const kind = onShelf(row.classification, shelf);
+  await db.run('UPDATE technologies SET classification = ?, updated_at = ? WHERE id = ?', kind, new Date().toISOString(), row.id);
+  return res.json({ id: row.id, shelf, kind });
+});
+
 router.post('/:id/converse', async (req, res) => {
   const { inView = null, thread = [], message } = req.body ?? {};
   if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'Say something first.' });
@@ -665,7 +806,7 @@ router.post('/:id/converse', async (req, res) => {
     // What else the universe says about it: the subject a picture shows, and the
     // records that mention it, so an answer can draw on more than the one record.
     const subject = item?.subject ? await describeRecord(item.subject.kind, item.subject.id) : null;
-    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story', 'timeline', 'cast'].includes(item?.kind) ? null : item?.name);
+    const named = item?.subject?.name ?? (['picture', 'map', 'chapter', 'story', 'timeline', 'cast', 'religions', 'politics'].includes(item?.kind) ? null : item?.name);
     const { mentions = [], namesakes = [], short = null } = named ? await mentionsOf(universe.id, named, item?.subject?.id ?? item?.id, item?.subject?.kind ?? item?.kind) : {};
     // Where the people who mention it turn up, so a tie to another work can be raised.
     for (const m of mentions.filter((x) => x.kind === 'character').slice(0, 8)) {

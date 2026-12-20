@@ -4,6 +4,8 @@ import type { ViewItem } from '../api';
 import { mediaUrl } from '../mediaUrl';
 import { viewPath } from '../paths';
 import { toParagraphs } from '../readerText';
+import { FoundAt, FoundHere } from './Found';
+import Shelf from './Shelf';
 
 /**
  * The record of whatever is in view in the universe's new view
@@ -12,12 +14,17 @@ import { toParagraphs } from '../readerText';
  * chapter. Pictures are shown whole at their own shape. Anything it names can
  * be put in view in turn. It is "The record" in the panel beside the
  * conversation (components/FocusPanel.tsx), which gives it its heading.
+ *
+ * Three things are set here directly and not through the conversation, since
+ * each is a link or a choice and not words: where a creature is found, the
+ * creatures found at a place, and the shelf a technology sits on in the list.
+ * `onChanged` is told when one changes, so what is shown is read again.
  */
 
 
-interface Props { item: ViewItem; universeId: string }
+interface Props { item: ViewItem; universeId: string; onChanged?: () => void }
 
-export default function InView({ item, universeId }: Props) {
+export default function InView({ item, universeId, onChanged }: Props) {
   const to = (kind: string, id: string) => viewPath(universeId, kind, id);
   const chips = (refs: Array<{ kind: string; id: string; name: string; note?: string }>) => (
     <div className="uv-chips">
@@ -81,6 +88,8 @@ export default function InView({ item, universeId }: Props) {
             ))}
           </div>
         ) : null}
+        {item.kind === 'technology' && <Shelf universeId={universeId} technology={item} onChanged={onChanged} />}
+        {item.kind === 'creature' && <FoundAt universeId={universeId} creature={item} onChanged={onChanged} />}
         {item.written?.length ? section("What's written", (
           <dl className="uv-written">{item.written.map((f) => (
             <div key={f.label} className="uv-written__row"><dt>{f.label}</dt><dd className="uv-written__prose">{f.value}</dd></div>
@@ -88,6 +97,7 @@ export default function InView({ item, universeId }: Props) {
         )) : section("What's written", <p className="uv-muted">Nothing is written yet. Ask about it.</p>)}
         {item.parent ? section('Inside', chips([{ kind: item.kind, id: item.parent.id, name: item.parent.name }])) : null}
         {item.inside?.length ? section(item.kind === 'event' ? 'What happened inside it' : 'Places inside', chips(item.inside.map((x) => ({ kind: item.kind, id: x.id, name: x.name })))) : null}
+        {item.kind === 'place' && <FoundHere universeId={universeId} place={item} onChanged={onChanged} />}
         {item.place ? section('Where', chips([{ kind: 'place', id: item.place.id, name: item.place.name }])) : null}
         {item.events?.length ? section('Events', chips(item.events.map((x) => ({ kind: 'event', id: x.id, name: x.name })))) : null}
         {item.ties?.length ? section('Ties', chips(item.ties.map((t) => ({ ...t.other, name: `${t.other.name} · ${t.type.replace(/_/g, ' ')}`, note: t.notes })))) : null}

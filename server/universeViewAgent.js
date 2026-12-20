@@ -70,6 +70,31 @@ function inViewLines(item, picturesShown) {
       item.timeline.events.map((e) => `${when(e)}, ${e.name} [event:${e.id}]${e.inside ? ` (holds ${e.inside} more)` : ''}`).join('; ')}`);
     if (item.timeline.undated?.length) lines.push(`Undated: ${item.timeline.undated.map((e) => e.name).join('; ')}`);
   }
+  // Where a creature is found, and the creatures found at a place or anywhere inside it.
+  if (item.found) {
+    lines.push(`FOUND AT: ${item.found.length
+      ? item.found.map((f) => `${f.name} [place:${f.id}]${f.notes ? ` (${clip(f.notes, 160)})` : ''}`).join('; ')
+      : 'nowhere recorded yet'}`);
+  }
+  if (item.creatures?.length) {
+    lines.push(`CREATURES FOUND HERE: ${item.creatures.map((c) => `${c.name} [creature:${c.id}]${
+      c.at.some((a) => a.id !== item.id) ? ` (at ${c.at.map((a) => a.name).join(', ')}, inside here)` : ''}`).join('; ')}`);
+  }
+  // The Religions page in the middle of the view, in words: the faiths recorded, and what each society believes.
+  if (item.belief) {
+    lines.push(`FAITHS RECORDED: ${item.belief.faiths.length
+      ? item.belief.faiths.map((f) => `${f.name} [religion:${f.id}]${f.teaches.length ? `, teaching ${clip(f.teaches.join('; '), 300)}` : ''}${f.worships.length ? `, worshipping ${clip(f.worships.join('; '), 200)}` : ''}`).join(' | ')
+      : 'none yet; belief is written on each society as what it believes'}`);
+    for (const x of item.belief.societies) lines.push(`WHAT ${x.name.toUpperCase()} BELIEVES [society:${x.id}]: ${x.believes ? clip(x.believes, 700) : 'nothing written'}`);
+  }
+  // The Politics page in the middle of the view, in words: how the powers stand to each other and to people.
+  if (item.politics) {
+    const tie = (t) => `${t.a.name} [${t.a.kind}:${t.a.id}] ${t.reads} ${t.b.name} [${t.b.kind}:${t.b.id}]${t.notes ? `: ${clip(t.notes, 200)}` : ''}`;
+    if (item.politics.system) lines.push(`HOW POWER WORKS HERE: ${[item.politics.system.type, clip(item.politics.system.description, 700)].filter(Boolean).join('. ')}`);
+    lines.push('BETWEEN THE POWERS:', ...(item.politics.between.length ? item.politics.between.map((t) => `  - ${tie(t)}`) : ['  - nothing recorded']));
+    if (item.politics.withOthers.length) lines.push('POWERS AND PEOPLE:', ...item.politics.withOthers.map((t) => `  - ${tie(t)}`));
+    if (item.politics.places.length) lines.push('PLACES WITH A POLITICAL NOTE:', ...item.politics.places.map((p) => `  - ${p.name} [place:${p.id}]: ${clip(p.notes, 200)}`));
+  }
   // The cast in the middle of the view, in words: who the main characters are, who belongs to which house and when each lived.
   if (item.cast) {
     const lived = (p) => (p.from === null ? '' : ` (${p.from}${p.open ? ' onward' : p.to !== null ? ` to ${p.to}` : ''})`);

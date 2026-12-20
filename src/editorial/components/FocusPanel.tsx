@@ -56,9 +56,13 @@ interface Props {
   timeline?: ViewTimeline | null;
   /** The cast shown in the middle, for "The houses"; null when Characters as a whole is not in view. */
   cast?: ViewCast | null;
+  /** Something was changed from a record shown here (where a creature is found, a technology's shelf): read it again. */
+  onChanged?: () => void;
 }
 
 type Mode = 'question' | 'record' | 'chart' | 'map' | 'timeline' | 'cast';
+/** The kinds in view that are a page of the universe as a whole, with no record of their own. */
+const PAGES = new Set(['timeline', 'cast', 'religions', 'politics']);
 type Answer = Extract<ViewTurn, { role: 'agent' }>;
 
 /** The latest answer about the thing in view, where it is, and the question it answered. */
@@ -99,7 +103,7 @@ function marked(text: string, phrases: string[]): ReactNode {
   return out;
 }
 
-export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null }: Props) {
+export default function FocusPanel({ universeId, universeTitle, item, thread, picked = null, onUnpick, chart = null, onPickChapter, beside = null, onCloseBeside, onOpenBeside, map = null, timeline = null, cast = null, onChanged }: Props) {
   const key = item ? `${item.kind}:${item.id}` : 'universe';
   const art = useContext(PreviewArt);
   const latest = item ? latestAbout(thread, item.kind, item.id) : null;
@@ -120,7 +124,7 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
   const mode: Mode = view.mode ?? (chart ? 'chart' : map ? 'map' : timeline ? 'timeline' : cast ? 'cast' : 'record');
   const choose = (next: Mode) => setTrack((t) => ({ ...t, mode: next, held: next !== 'question', fresh: next === 'question' ? false : t.fresh }));
 
-  if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} />;
+  if (beside) return <BesidePanel key={`${beside.kind}:${beside.id}`} universeId={universeId} at={beside} onClose={onCloseBeside} onChanged={onChanged} />;
   if (picked) return <PickedPanel universeId={universeId} picked={picked} onUnpick={onUnpick} onOpenBeside={onOpenBeside} />;
 
   if (!item) {
@@ -137,6 +141,10 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
   }
 
   const arranged = mode === 'question' && latest;
+  // A page of the universe as a whole (the timeline, the cast, belief, politics) is not a record.
+  const hasRecord = Boolean(item) && !PAGES.has(item!.kind);
+  // How many ways the panel can show what is in view: the switch is only for choosing between them.
+  const ways = [chart, map, timeline, cast, latest, hasRecord].filter(Boolean).length;
   const picture = item.pictures?.[0];
   return (
     <aside className="uv-focus" aria-label={`In view: ${item.name}`}>
@@ -151,7 +159,9 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
           <h1 className="uv-focus__title">{item.name}</h1>
         </div>
       </header>
-      {latest || chart || map || timeline || cast ? (
+      {/* A switch is a choice between ways of seeing: with only one way there is nothing to choose, so it is
+          not shown ("On the timeline" used to stand there alone). */}
+      {ways > 1 ? (
         <div className="uv-focus__switch" role="group" aria-label="How this panel shows it">
           {chart && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'chart'} onClick={() => choose('chart')}>On the chart</button>
@@ -171,21 +181,23 @@ export default function FocusPanel({ universeId, universeTitle, item, thread, pi
               {view.fresh && mode !== 'question' ? <><span className="uv-focus__fresh" aria-hidden="true" /><span className="uv-hidden">, a new answer</span></> : null}
             </button>
           )}
-          {item.kind !== 'timeline' && item.kind !== 'cast' && (
+          {hasRecord && (
             <button type="button" className="editorial-button editorial-button--toggle" aria-pressed={mode === 'record'} onClick={() => choose('record')}>The record</button>
           )}
         </div>
-      ) : (
+      ) : ways === 1 && hasRecord ? (
         <p className="uv-focus__hint">Ask about it, and this panel also arranges itself around your question.</p>
-      )}
+      ) : null}
       <div className="uv-focus__body">
         {arranged
           ? <Arranged key={latest.at} universeId={universeId} item={item} answer={latest.answer} question={latest.question} onRecord={() => choose('record')} />
           : mode === 'chart' && chart ? <OnTheChart chart={chart} onPickChapter={onPickChapter} onOpenBeside={onOpenBeside} />
-            : mode === 'map' && map ? <OnTheMap of={map.of} map={map.map} onOpenBeside={onOpenBeside} />
+            : mode === 'map' && map ? <OnTheMap of={map.of} map={map.map} creatures={item.creatures} onOpenBeside={onOpenBeside} />
               : mode === 'timeline' && timeline ? <OnTheTimeline timeline={timeline} onOpenBeside={onOpenBeside} />
                 : mode === 'cast' && cast ? <TheHouses cast={cast} onOpenBeside={onOpenBeside} />
-              : <InView item={item} universeId={universeId} />}
+              : hasRecord ? <InView item={item} universeId={universeId} onChanged={onChanged} />
+                // A page of the universe (Religions, Politics) has no record of its own: what it shows is in the middle.
+                : <p className="uv-focus__hint">Choose a name in the middle to open it here.</p>}
       </div>
     </aside>
   );
@@ -291,9 +303,9 @@ function OnTheChart({ chart, onPickChapter, onOpenBeside }: { chart: ChartView; 
  * line, and whether there is further to step down; then the places inside that are on no map yet. A name
  * opens that place beside, as choosing its mark does.
  */
-function OnTheMap({ of, map, onOpenBeside }: { of: string; map: ViewMap; onOpenBeside?: (ref: ViewRef) => void }) {
-  const open = (p: { id: string; name: string }) => (onOpenBeside
-    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind: 'place', id: p.id, name: p.name })}>{p.name}</button>
+function OnTheMap({ of, map, creatures = [], onOpenBeside }: { of: string; map: ViewMap; creatures?: NonNullable<ViewItem['creatures']>; onOpenBeside?: (ref: ViewRef) => void }) {
+  const open = (p: { id: string; name: string }, kind = 'place') => (onOpenBeside
+    ? <button type="button" className="editorial-link" onClick={() => onOpenBeside({ kind, id: p.id, name: p.name })}>{p.name}</button>
     : <span className="uv-arranged__name">{p.name}</span>);
   // What else there is to know about a mark, as one sentence: how far down it goes, and whether anyone chose its spot.
   const more = (p: ViewMap['pins'][number]) => {
@@ -325,6 +337,23 @@ function OnTheMap({ of, map, onOpenBeside }: { of: string; map: ViewMap; onOpenB
           {map.off.map((p) => (
             <p key={p.id} className="uv-arranged__field">{open(p)}{p.detail ? <span className="uv-arranged__label"> ({p.detail})</span> : null}</p>
           ))}
+        </section>
+      )}
+      {/* The creatures found at the place this is a map of, or anywhere inside it: they are met in places, so the
+          map's own words name them too. Adding and removing one is on the place's record. */}
+      {creatures.length > 0 && (
+        <section className="uv-section">
+          <h2 className="uv-section__label">Creatures found here</h2>
+          {creatures.map((c) => {
+            const inside = c.at.filter((a) => a.name !== of);
+            return (
+              <p key={c.id} className="uv-arranged__field">
+                {open(c, 'creature')}
+                {c.detail ? <span className="uv-arranged__label"> ({c.detail})</span> : null}
+                {inside.length > 0 ? <span className="uv-arranged__label"> In {inside.map((a) => a.name).join(', ')}.</span> : null}
+              </p>
+            );
+          })}
         </section>
       )}
     </div>
@@ -408,14 +437,16 @@ function TheHouses({ cast, onOpenBeside }: { cast: ViewCast; onOpenBeside?: (ref
  * A record opened beside what the author is doing: by an answer about it ("where did Mara live?") or a name
  * chosen on the drawing. Its record, with Go to (it becomes the thing in view) and Close.
  */
-function BesidePanel({ universeId, at, onClose }: { universeId: string; at: ViewRef; onClose?: () => void }) {
+function BesidePanel({ universeId, at, onClose, onChanged }: { universeId: string; at: ViewRef; onClose?: () => void; onChanged?: () => void }) {
   const [item, setItem] = useState<ViewItem | null>(null);
   const [failed, setFailed] = useState(false);
+  // Read again when something is changed from the record shown here (where a creature is found, a shelf).
+  const [turn, setTurn] = useState(0);
   useEffect(() => {
     const stop = new AbortController();
     editorialApi.getViewItem(universeId, at.kind, at.id, stop.signal).then(setItem, () => { if (!stop.signal.aborted) setFailed(true); });
     return () => stop.abort();
-  }, [universeId, at.kind, at.id]);
+  }, [universeId, at.kind, at.id, turn]);
   return (
     <aside className="uv-focus" aria-label={`Beside: ${at.name}`}>
       <header className="uv-focus__head">
@@ -433,7 +464,7 @@ function BesidePanel({ universeId, at, onClose }: { universeId: string; at: View
         </div>
       </header>
       <div className="uv-focus__body">
-        {item ? <InView item={item} universeId={universeId} />
+        {item ? <InView item={item} universeId={universeId} onChanged={() => { setTurn((n) => n + 1); onChanged?.(); }} />
           : <p className="uv-focus__hint">{failed ? 'It could not be opened. Go to it instead.' : 'Opening it'}</p>}
       </div>
     </aside>

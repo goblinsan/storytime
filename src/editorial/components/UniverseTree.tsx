@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faBookOpen, faChevronDown, faChevronLeft, faChevronRight, faGear, faHourglassHalf, faImage, faLocationDot,
-  faMagnifyingGlass, faMap, faPaw, faPeopleGroup, faUser, type IconDefinition,
+  faBookOpen, faChevronDown, faChevronLeft, faChevronRight, faGear, faHourglassHalf, faImage, faLandmark, faLocationDot,
+  faMagnifyingGlass, faMap, faPaw, faPeopleGroup, faPlaceOfWorship, faUser, type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
-import type { TreeNode, UniverseTree as Tree } from '../api';
+import type { TreeGroup, TreeNode, UniverseTree as Tree } from '../api';
 import { viewPath } from '../paths';
+import { SHELVES } from '../viewWords';
 
 /**
  * The left navigation of the universe's new view (docs/story-shaping-plan.md):
@@ -26,14 +27,25 @@ import { viewPath } from '../paths';
  *
  * A part opens where the author is, once, when they get there; after that it
  * closes and opens only as they say.
+ *
+ * The parts sit under two headings: the universe's own (characters, places and
+ * the creatures found in them, the timeline, pictures) and Culture ("Societies,
+ * Religions, Politics, and Technologies ... could all be grouped in a category
+ * for the left nav"). Technologies are shelved: vehicles, medicine, weapons,
+ * and the rest. Religions and Politics open on a page of their own.
  */
 
 const RAIL = 'contesora.view.nav';
 const readRail = () => { try { return window.localStorage.getItem(RAIL) === 'icons'; } catch { return false; } };
 const ICONS: Record<string, IconDefinition> = {
   character: faUser, place: faLocationDot, map: faMap, event: faHourglassHalf, society: faPeopleGroup,
-  creature: faPaw, technology: faGear, picture: faImage,
+  creature: faPaw, technology: faGear, picture: faImage, religion: faPlaceOfWorship, politics: faLandmark,
 };
+/** The headings the parts sit under, in order. */
+const SECTIONS: Array<{ key: 'universe' | 'culture'; label: string }> = [
+  { key: 'universe', label: 'The universe' },
+  { key: 'culture', label: 'Culture' },
+];
 
 const openKey = (universeId: string) => `contesora.view.open.${universeId}`;
 const readOpen = (universeId: string): string[] => {
@@ -99,6 +111,7 @@ export default function UniverseTree({ tree, universeId, current, around = null 
     if (current.kind === 'map') keys.push('group:place');
     if (current.kind === 'timeline') keys.push('group:event');
     if (current.kind === 'character' || current.kind === 'cast') keys.push('group:character');
+    if (current.kind === 'religions') keys.push('group:religion');
     for (const g of tree.groups) if (containsId(g.items, current.id)) keys.push(`group:${g.kind}`);
     const walk = (nodes: TreeNode[]): boolean => nodes.some((n) => {
       // What is in view shows what is inside it, as a story shows its chapters: the name is enough, no arrow to find.
@@ -124,6 +137,12 @@ export default function UniverseTree({ tree, universeId, current, around = null 
   }, [arrived, universeId]);
 
   const toggle = (k: string) => keep(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]);
+  useEffect(() => {
+    const kind = reveal.current;
+    if (!kind) return;
+    reveal.current = null;
+    document.getElementById(`uv-part-${kind}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
   const isOpen = (k: string) => Boolean(q) || open.includes(k);
   const isHere = (kind: string, id: string) => current?.kind === kind && current.id === id;
 
@@ -131,7 +150,21 @@ export default function UniverseTree({ tree, universeId, current, around = null 
   const holding = !current ? null
     : tree.stories.some((s) => s.id === current.id || s.chapters.some((c) => c.id === current.id) || s.tellings.some((t) => t.id === current.id)) ? 'stories'
       : current.kind === 'map' ? 'place' : current.kind === 'timeline' ? 'event' : current.kind === 'cast' ? 'character'
-        : tree.groups.find((g) => containsId(g.items, current.id))?.kind ?? null;
+        : current.kind === 'religions' ? 'religion' : current.kind === 'politics' ? 'politics'
+          : tree.groups.find((g) => containsId(g.items, current.id))?.kind ?? null;
+
+  // Where a part opens on something of its own, its row goes there: Places opens on the universe's own map,
+  // Timeline on the timeline drawn, Characters on the main characters and the houses, Religions and Politics
+  // on their pages ("Clicking on it should do more than just expand or collapse the left nav").
+  const landingOf = (g: TreeGroup): { kind: string; id: string } | null => (
+    g.opensOn ? { kind: g.opensOn, id: 'all' }
+      : g.kind === 'place' && tree.universeMap ? { kind: 'map', id: tree.universeMap.id }
+        : g.kind === 'event' && g.count ? { kind: 'timeline', id: 'all' }
+          : g.kind === 'character' && g.count ? { kind: 'cast', id: 'all' } : null
+  );
+  // A part that has just been opened, to be brought into sight: opened at the foot of the list its rows came
+  // out below the window's edge, and the press looked like it had done nothing.
+  const reveal = useRef<string | null>(null);
 
   // An icon on the rail opens the tree at its part.
   const expandTo = (target: string) => {
@@ -160,7 +193,7 @@ export default function UniverseTree({ tree, universeId, current, around = null 
               <FontAwesomeIcon icon={isOpen(k) ? faChevronDown : faChevronRight} />
             </button>
           ) : <span className="uv-fold-space" />}
-          <Link className="uv-node" to={viewPath(universeId, kind, n.id)} aria-current={isHere(kind, n.id) ? 'page' : undefined} title={n.detail ?? undefined}>{n.name}</Link>
+          <Link className="uv-node" to={viewPath(universeId, kind, n.id)} aria-current={isHere(kind, n.id) ? 'page' : undefined} title={n.detail ? `${n.name} · ${n.detail}` : n.name}>{n.name}</Link>
         </div>
         {n.children?.length && isOpen(k) ? <ul className="uv-list">{n.children.map((c) => node(c, kind, depth + 1))}</ul> : null}
       </li>
@@ -219,6 +252,78 @@ export default function UniverseTree({ tree, universeId, current, around = null 
     );
   };
 
+  /**
+   * Technologies, shelved ("technologies could also contain sub categories of Vehicles, Medicine, and Weapons"):
+   * each shelf with what is on it, then the rest. A shelf with nothing on it still shows, on one line, so the
+   * author can see where a vehicle would go; a technology is put on a shelf from its own page.
+   */
+  const shelved = (all: TreeNode[]) => {
+    const known = new Set(SHELVES.map((x) => x.key));
+    const rest = all.filter((t) => !t.category || !known.has(t.category));
+    return (
+      <div className="uv-people">
+        {SHELVES.map((shelf) => {
+          const on = all.filter((t) => t.category === shelf.key);
+          return (
+            <Fragment key={shelf.key}>
+              <div className="uv-sub">{shelf.label}{on.length === 0 && <span className="uv-sub__none"> · none yet</span>}</div>
+              {on.length > 0 && <ul className="uv-list">{on.map((n) => node(n, 'technology', 1))}</ul>}
+            </Fragment>
+          );
+        })}
+        {rest.length > 0 && (
+          <>
+            <div className="uv-sub">Other</div>
+            <ul className="uv-list">{rest.map((n) => node(n, 'technology', 1))}</ul>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const part = (g: TreeGroup) => {
+    const k = `group:${g.kind}`;
+    const items = q ? g.items.filter((n) => matches(n, q)) : g.items;
+    if (q && !items.length) return null;
+    // Where a part opens on something of its own, its row goes there. Chosen again from there, the row closes
+    // and opens the list, as a part with nothing to open on always does.
+    const landing = landingOf(g);
+    const onLanding = Boolean(landing && isHere(landing.kind, landing.id));
+    // A part that is only a page (Politics; Religions while no faith is recorded) has no list to fold.
+    const lists = g.items.length > 0;
+    const choose = () => {
+      if (landing && !onLanding) {
+        navigate(viewPath(universeId, landing.kind, landing.id));
+        if (lists && !open.includes(k)) { reveal.current = g.kind; toggle(k); }
+      } else if (lists) {
+        if (!open.includes(k)) reveal.current = g.kind;
+        toggle(k);
+      }
+    };
+    return (
+      <li key={g.kind} id={`uv-part-${g.kind}`}>
+        {/* The whole row is the button ("not some easily missible target arrow"): its name and its count open and close it. */}
+        <button type="button" className="editorial-button editorial-button--row uv-grouprow" aria-expanded={lists ? isOpen(k) : undefined}
+          aria-current={onLanding ? 'page' : undefined} onClick={choose} disabled={!lists && !landing}>
+          {lists
+            ? <FontAwesomeIcon className="uv-grouprow__fold" icon={isOpen(k) ? faChevronDown : faChevronRight} aria-hidden="true" />
+            : <span className="uv-grouprow__fold" aria-hidden="true" />}
+          <span className="uv-group"><FontAwesomeIcon className="uv-group__icon" icon={ICONS[g.kind] ?? faBookOpen} aria-hidden="true" />{g.label}</span>
+          {g.count !== null && <span className="uv-count">{g.count}</span>}
+        </button>
+        {lists && isOpen(k) && (g.kind === 'character' && !q
+          ? people(g.items)
+          : g.kind === 'technology' && !q
+            ? shelved(g.items)
+            : <ul className="uv-list">{items.map((n) => node(n, g.kind, 1))}</ul>)}
+      </li>
+    );
+  };
+  // With words in Find and nothing to show for them, the list says so instead of standing empty.
+  const nothingFound = Boolean(q)
+    && !tree.stories.some((x) => x.title.toLowerCase().includes(q) || x.chapters.some((c) => c.title.toLowerCase().includes(q)))
+    && !tree.groups.some((g) => g.items.some((n) => matches(n, q)));
+
   return (
     <nav className={rail ? 'uv-nav uv-nav--rail' : 'uv-nav'} aria-label={tree.universe.title}>
       <div className="uv-nav__top">
@@ -238,9 +343,15 @@ export default function UniverseTree({ tree, universeId, current, around = null 
             <RailButton icon={faBookOpen} label={`Stories · ${tree.stories.length}`} here={holding === 'stories'} onClick={() => expandTo('stories')} />
           </div>
           <div className="uv-rail__run">
-            {tree.groups.map((g) => (
-              <RailButton key={g.kind} icon={ICONS[g.kind] ?? faBookOpen} label={`${g.label} · ${g.count}`} here={holding === g.kind} disabled={!g.count} onClick={() => expandTo(g.kind)} />
-            ))}
+            {tree.groups.map((g) => {
+              const landing = landingOf(g);
+              return (
+                <RailButton key={g.kind} icon={ICONS[g.kind] ?? faBookOpen} label={g.count === null ? g.label : `${g.label} · ${g.count}`} here={holding === g.kind}
+                  disabled={!g.count && !landing}
+                  // An icon does what its row does: it goes to the part's own page, and opens the list at it.
+                  onClick={() => { if (landing && !isHere(landing.kind, landing.id)) navigate(viewPath(universeId, landing.kind, landing.id)); expandTo(g.kind); }} />
+              );
+            })}
           </div>
         </>
       ) : (
@@ -277,42 +388,17 @@ export default function UniverseTree({ tree, universeId, current, around = null 
               })}
             </ul>
           </div>
-          <div className="uv-heading">The universe</div>
-          <ul className="uv-list">
-            {tree.groups.map((g) => {
-              const k = `group:${g.kind}`;
-              const items = q ? g.items.filter((n) => matches(n, q)) : g.items;
-              if (q && !items.length) return null;
-              // Where a part opens on something of its own, its row goes there: Places opens on the universe's
-              // own map, Timeline on the timeline drawn, Characters on the main characters and the houses
-              // ("Clicking on it should do more than just expand or collapse the left nav"). Chosen again from
-              // there, the row closes and opens the list, as a part with nothing to open on always does.
-              const landing = g.kind === 'place' && tree.universeMap ? { kind: 'map', id: tree.universeMap.id }
-                : g.kind === 'event' && g.count ? { kind: 'timeline', id: 'all' }
-                  : g.kind === 'character' && g.count ? { kind: 'cast', id: 'all' } : null;
-              const onLanding = Boolean(landing && isHere(landing.kind, landing.id));
-              const choose = () => {
-                if (landing && !onLanding) {
-                  navigate(viewPath(universeId, landing.kind, landing.id));
-                  if (!open.includes(k)) toggle(k);
-                } else toggle(k);
-              };
-              return (
-                <li key={g.kind} id={`uv-part-${g.kind}`}>
-                  {/* The whole row is the button ("not some easily missible target arrow"): its name and its count open and close it. */}
-                  <button type="button" className="editorial-button editorial-button--row uv-grouprow" aria-expanded={isOpen(k)}
-                    aria-current={onLanding ? 'page' : undefined} onClick={choose} disabled={!g.count}>
-                    <FontAwesomeIcon className="uv-grouprow__fold" icon={isOpen(k) ? faChevronDown : faChevronRight} aria-hidden="true" />
-                    <span className="uv-group"><FontAwesomeIcon className="uv-group__icon" icon={ICONS[g.kind] ?? faBookOpen} aria-hidden="true" />{g.label}</span>
-                    <span className="uv-count">{g.count}</span>
-                  </button>
-                  {isOpen(k) && (g.kind === 'character' && !q
-                    ? people(g.items)
-                    : <ul className="uv-list">{items.map((n) => node(n, g.kind, 1))}</ul>)}
-                </li>
-              );
-            })}
-          </ul>
+          {SECTIONS.map((section) => {
+            const parts = tree.groups.filter((g) => (g.section ?? 'universe') === section.key).map(part).filter(Boolean);
+            if (!parts.length) return null;
+            return (
+              <Fragment key={section.key}>
+                <div className="uv-heading">{section.label}</div>
+                <ul className="uv-list">{parts}</ul>
+              </Fragment>
+            );
+          })}
+          {q && nothingFound && <p className="uv-none">Nothing in this universe matches &ldquo;{find.trim()}&rdquo;.</p>}
         </>
       )}
     </nav>

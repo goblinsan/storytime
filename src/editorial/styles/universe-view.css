@@ -227,6 +227,15 @@
 .uview .uv-grouprow--in { margin-top: var(--editorial-space-1); padding-inline-start: calc(var(--editorial-space-4) + var(--editorial-space-2)); }
 .uview .uv-node__word { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); }
 .uview .uv-grouprow[aria-current='page'] { background: var(--editorial-row-selected); color: var(--editorial-accent-on-selected); }
+/* The row just pressed is where the author is, and says so while the pointer is still on it: under the pointer it
+   wore the hover look, so a press that had worked looked as if it had not. */
+.uview .uv-grouprow[aria-current='page']:hover:not(:disabled) { background: var(--editorial-row-selected); color: var(--editorial-accent-on-selected); }
+/* A part with no list under it keeps the arrow's room, so its name starts where its neighbors' do. */
+.uview span.uv-grouprow__fold { display: inline-block; width: 1em; }
+/* A shelf with nothing on it yet says so on its own line. */
+.uview .uv-sub__none { text-transform: none; letter-spacing: 0; font-style: italic; }
+/* Words in Find that match nothing. */
+.uview .uv-none { margin: var(--editorial-space-3) 0 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
 .uview .uv-group { flex: 1; color: var(--editorial-text-heading); }
 .uview .uv-count { color: var(--editorial-text-muted); font-size: var(--editorial-font-size-xs); font-variant-numeric: tabular-nums; padding-right: var(--editorial-space-2); }
 
@@ -256,6 +265,7 @@
 .uview .uv-main--map .uv-map { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 .uview .uv-main--map .uv-time { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 .uview .uv-main--map .uv-cast { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
+.uview .uv-main--map .uv-page { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: var(--editorial-space-3); }
 /* The box stays at the bottom while the stories or a story are zoomed out; the conversation above
    it keeps to under a third, scrolled to its latest answer, so the stories and the drawing keep
    the room whatever was talked about before. */
@@ -596,6 +606,39 @@
   .uview .uv-time__chosen { display: block; }
 }
 .uview .uv-time__none { margin: 0; padding: var(--editorial-space-5); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+
+/* Where creatures are found, in a record (components/Found.tsx), and the shelf a technology sits on
+   (components/Shelf.tsx): each tie on a line with a way to take it back, then one control to add another. */
+.uview .uv-found { list-style: none; margin: 0 0 var(--editorial-space-2); padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-1); }
+.uview .uv-found__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-2); }
+.uview .uv-found__notes { font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-found__add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editorial-space-1) var(--editorial-space-2); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-body); }
+.uview .uv-found__addlabel { color: var(--editorial-text-muted); }
+.uview .uv-found__failed { margin: var(--editorial-space-1) 0 0; font-size: var(--editorial-font-size-sm); color: var(--editorial-accent-on-selected); }
+.uview .uv-select {
+  max-width: 100%;
+  height: var(--editorial-control-height);
+  padding: 0 var(--editorial-space-2);
+  border: 1px solid var(--editorial-border-subtle);
+  border-radius: var(--editorial-radius-control);
+  background: var(--editorial-surface);
+  color: var(--editorial-text-heading);
+  font: inherit;
+}
+
+/* A page of words in the middle (components/BeliefPage.tsx, PoliticsPage.tsx): parts under small headings, each
+   an entry with a name that opens beside and what is written of it, held to the reading measure. */
+.uview .uv-page { display: flex; flex-direction: column; gap: var(--editorial-space-5); padding: var(--editorial-space-3) var(--editorial-space-5) 0; }
+.uview .uv-page__part { display: flex; flex-direction: column; gap: var(--editorial-space-2); }
+.uview .uv-page__label { margin: 0; font-size: var(--editorial-font-size-xs); color: var(--editorial-text-muted); font-weight: var(--editorial-weight-medium); text-transform: uppercase; letter-spacing: 0.06em; }
+.uview .uv-page__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--editorial-space-4); }
+.uview .uv-page__entry { display: flex; flex-direction: column; gap: var(--editorial-space-1); max-width: var(--editorial-measure-prose); }
+.uview .uv-page__name { margin: 0; font-family: var(--editorial-font-heading); font-size: var(--editorial-font-size-base); font-weight: var(--editorial-weight-normal); color: var(--editorial-text-heading); }
+.uview .uv-page__tie { margin: 0; font-size: var(--editorial-font-size-base); color: var(--editorial-text-heading); }
+.uview .uv-page__word { color: var(--editorial-text-muted); }
+.uview .uv-page__prose { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-reading); color: var(--editorial-text-body); }
+.uview .uv-page__none { margin: 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); color: var(--editorial-text-muted); }
+.uview .uv-page__one { white-space: nowrap; }
 
 /* The page Characters opens on (components/CastPage.tsx): the main characters with their portraits, then
    everyone by house, with a year to see who was alive then. */
