@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFileLines, faGear, faPanorama } from '@fortawesome/free-solid-svg-icons';
+import { faGear, faPanorama } from '@fortawesome/free-solid-svg-icons';
 import { DESK_BUILD } from '../account';
 import { EditorialApiError, editorialApi, type StoryMovement as Kept, type ViewRef } from '../api';
 import FocusPanel from '../components/FocusPanel';
@@ -21,7 +21,7 @@ import UniverseTree, { type Around } from '../components/UniverseTree';
 import ViewConversation from '../components/ViewConversation';
 import Splitter from '../components/Splitter';
 import { ErrorState, LoadingState } from '../components/StateViews';
-import { dashboardPath, inspirationPath, universePath, viewPath } from '../paths';
+import { dashboardPath, inspirationPath, viewPath } from '../paths';
 import Drift from '../components/Drift';
 import { backgroundOf } from '../inspiration';
 import { shortName } from '../viewWords';
@@ -397,11 +397,6 @@ export default function UniverseView() {
           }} />
           <Link className="editorial-button editorial-button--ghost" to={inspirationPath(universeId, backgroundOf(universeId) ?? undefined)} state={{ from: here.pathname }} title="Inspiration">
             <FontAwesomeIcon icon={faPanorama} aria-hidden="true" /><span className="uv-bar__label">Inspiration</span>
-          </Link>
-          {/* For now ("a short term link somewhere for me to view the old layout"): its words stay at every width,
-              because a bare icon was not found. */}
-          <Link className="editorial-button editorial-button--ghost" to={universePath(universeId)} title="The old layout, kept for now so its pages can be looked over">
-            <FontAwesomeIcon icon={faFileLines} aria-hidden="true" />Old layout
           </Link>
           {/* In Contesora Desk, its settings, from here too ("there was no way in from the new universe view"):
               Desk catches this address and shows them over the app, as it does the sidebar's link. */}

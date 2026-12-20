@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { legacyTabSection, legacyTargetPath, type LegacyTarget } from './legacyRoutes';
-import { universeSectionPath, withoutRetiredBase } from './paths';
+import { legacyTabSection, legacyTargetPath, newViewPath, type LegacyTarget } from './legacyRoutes';
+import { dashboardPath, universeSectionPath, withoutRetiredBase } from './paths';
 
 /** Legacy URLs, mapped into the rebuilt information architecture. See section 2.3. */
 export default function LegacyRedirect({ target }: { target: LegacyTarget }) {
@@ -31,4 +31,15 @@ export function UniverseTabRedirect({ children }: { children: ReactNode }) {
   const [search] = useSearchParams();
   const section = legacyTabSection(search.get('tab'));
   return section && id ? <Navigate to={universeSectionPath(id, section)} replace /> : <>{children}</>;
+}
+
+/**
+ * An old layout page, where the new view replaces it: the universe's place in
+ * the view, or home for the pages that were about no one universe.
+ */
+export function ToNewView({ section }: { section?: string }) {
+  const { id = '' } = useParams();
+  const [search] = useSearchParams();
+  const tab = section ? null : legacyTabSection(search.get('tab'));
+  return <Navigate to={id ? newViewPath(id, section ?? tab) : dashboardPath()} replace />;
 }

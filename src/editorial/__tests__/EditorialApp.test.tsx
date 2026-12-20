@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import EditorialApp from '../EditorialApp';
-import { legacyTabSection } from '../legacyRoutes';
+import { legacyTabSection, newViewPath } from '../legacyRoutes';
 import {
   EDITORIAL_BASE,
   compendiumPath,
   dashboardPath,
-  oldLayoutPath,
   libraryPath,
   newUniversePath,
   readerPath,
@@ -15,6 +14,7 @@ import {
   universePath,
   universeSectionPath,
   universesPath,
+  viewPath,
   withoutRetiredBase,
   type UniverseSection,
 } from '../paths';
@@ -32,15 +32,22 @@ const linkTargets = (markup: string) =>
 
 const U = 'u-void-requiem';
 
-/** Mount the tree the way src/App.tsx mounts it, so the test exercises the real prefix. */
-const renderAt = (path: string) =>
+/**
+ * Mount the tree the way src/App.tsx mounts it, so the test exercises the real prefix.
+ * The old layout by default: most of this file describes its pages, which the public
+ * site still shows. Where the new view exists they are gone (see 'the old layout, removed').
+ */
+const renderAt = (path: string, { oldLayout = true }: { oldLayout?: boolean } = {}) =>
   renderToStaticMarkup(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path={`${EDITORIAL_BASE}/*`} element={<EditorialApp />} />
+        <Route path={`${EDITORIAL_BASE}/*`} element={<EditorialApp oldLayout={oldLayout} />} />
       </Routes>
     </MemoryRouter>,
   );
+
+/** The old layout's front page, at the root where the old layout is shown. */
+const oldFront = dashboardPath();
 
 /**
  * Routes are asserted by the surface each one mounts, not by whatever that
@@ -61,7 +68,7 @@ const SECTIONS: Array<[UniverseSection, string]> = [
 ];
 
 const GLOBAL: Array<[string, string]> = [
-  [oldLayoutPath(), 'dashboard'],
+  [oldFront, 'dashboard'],
   [universesPath(), 'universes'],
   [newUniversePath(), 'universe-create'],
   [libraryPath(), 'library'],
@@ -121,18 +128,51 @@ describe('the editorial route tree resolves', () => {
 describe('home', () => {
   it('is the new view where it exists, not the old layout: the root opens outside the shell', () => {
     // The operator's own Contesora and Desk (every build but the public site's): opening the app goes to the
-    // new view of a universe, by way of pages/Home.tsx, and the old front page keeps an address of its own.
-    const markup = renderAt(dashboardPath());
+    // new view of a universe, by way of pages/Home.tsx.
+    const markup = renderAt(dashboardPath(), { oldLayout: false });
     expect(markup).toContain('Opening Contesora');
     expect(markup).not.toContain('editorial-shell__sidebar');
     expect(markup).not.toContain('data-surface="dashboard"');
-    expect(renderAt(oldLayoutPath())).toContain('data-surface="dashboard"');
+  });
+});
+
+describe('the old layout, removed', () => {
+  // The operator, 2026-12-20: "I'm happy with the new interface and we can remove the Old Layout".
+  const OLD = [
+    '/dashboard', universesPath(), libraryPath(), searchPath(), compendiumPath(),
+    universePath(U), ...SECTIONS.map(([s]) => universeSectionPath(U, s)), universeSectionPath(U, 'arcs'),
+    universeSectionPath(U, 'technologies'),
+  ];
+
+  it.each(OLD)('%s shows none of its pages and no shell where the new view exists', (path) => {
+    const markup = renderAt(path, { oldLayout: false });
+    expect(markup, path).not.toContain('data-surface=');
+    expect(markup, path).not.toContain('editorial-shell');
+  });
+
+  it('keeps making a universe, the reader and the view itself', () => {
+    expect(renderAt(newUniversePath(), { oldLayout: false })).toContain('data-surface="universe-create"');
+    expect(renderAt(readerPath(U, 'work-1'), { oldLayout: false })).toContain('data-surface="reader"');
+  });
+
+  it('sends each section to its place in the view, and the rest to the universe as a whole', () => {
+    expect(newViewPath(U, 'characters')).toBe(viewPath(U, 'cast', 'all'));
+    expect(newViewPath(U, 'timeline')).toBe(viewPath(U, 'timeline', 'all'));
+    expect(newViewPath(U, 'works')).toBe(viewPath(U, 'works', 'all'));
+    expect(newViewPath(U, 'arcs')).toBe(viewPath(U, 'works', 'all'));
+    expect(newViewPath(U, 'geography')).toBe(viewPath(U));
+    expect(newViewPath(U)).toBe(viewPath(U));
+  });
+
+  it('keeps every old page where the old layout is still shown (the public site)', () => {
+    expect(renderAt(universeSectionPath(U, 'characters'))).toContain('data-surface="characters"');
+    expect(renderAt(oldFront)).toContain('data-surface="dashboard"');
   });
 });
 
 describe('the shell frames every surface', () => {
   it('renders the sidebar, top bar and content region around a surface', () => {
-    const markup = renderAt(oldLayoutPath());
+    const markup = renderAt(oldFront);
     expect(markup).toContain('editorial-app editorial-shell');
     expect(markup).toContain('editorial-shell__sidebar');
     expect(markup).toContain('editorial-topbar');
@@ -156,12 +196,12 @@ describe('the shell frames every surface', () => {
   });
 
   it('applies theme variables to the shell root', () => {
-    expect(renderAt(oldLayoutPath())).toContain('--theme-canvas');
+    expect(renderAt(oldFront)).toContain('--theme-canvas');
   });
 
   it('shows the universe section of the sidebar only inside a universe', () => {
     expect(renderAt(universePath(U))).toContain('Active Universe');
-    expect(renderAt(oldLayoutPath())).not.toContain('Active Universe');
+    expect(renderAt(oldFront)).not.toContain('Active Universe');
   });
 
   it('does not treat universes/new as a universe', () => {

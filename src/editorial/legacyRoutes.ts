@@ -1,5 +1,5 @@
 import {
-  dashboardPath, newUniversePath, readerPath, universePath, universeSectionPath, universesPath,
+  dashboardPath, newUniversePath, readerPath, universePath, universeSectionPath, universesPath, viewPath,
 } from './paths';
 import type { UniverseSection } from './paths';
 
@@ -52,3 +52,21 @@ export function legacyTargetPath(
 /** The lens a legacy ?tab= query named, when it named one that still exists. */
 export const legacyTabSection = (tab?: string | null): UniverseSection | null =>
   TAB_TO_SECTION[(tab ?? '').toLowerCase()] ?? null;
+
+/**
+ * Where an old layout page goes, on every build that has the new view: the
+ * operator's instance and Desk ("I'm happy with the new interface and we can
+ * remove the Old Layout", 2026-12-20). A section the view shows as a page of
+ * its own opens on it; the rest open on the universe as a whole.
+ */
+const SECTION_IN_VIEW: Partial<Record<UniverseSection, [string, string]>> = {
+  characters: ['cast', 'all'],
+  timeline: ['timeline', 'all'],
+  works: ['works', 'all'],
+  arcs: ['works', 'all'],
+};
+
+export function newViewPath(universeId: string, section?: string | null): string {
+  const inView = section ? SECTION_IN_VIEW[section as UniverseSection] : undefined;
+  return inView ? viewPath(universeId, ...inView) : viewPath(universeId);
+}

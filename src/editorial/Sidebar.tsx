@@ -2,7 +2,7 @@ import studio from './looks/studio.svg';
 import { mediaUrl } from './mediaUrl';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { DESK_BUILD, PUBLIC_BUILD } from './account';
+import { DESK_BUILD } from './account';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { UniverseSummary } from './types';
 import { editorialApi } from './api';
@@ -11,7 +11,6 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
   compendiumPath,
   dashboardPath,
-  oldLayoutPath,
   libraryPath,
   newUniversePath,
   searchPath,
@@ -203,8 +202,7 @@ export function Sidebar({
   }, [mobileOpen, onCloseMobile]);
 
   const globalItems: NavItemConfig[] = [
-    // Where the new view is home, the root goes there; the old layout's front page has its own address.
-    { id: 'dashboard', label: 'Dashboard', to: PUBLIC_BUILD ? dashboardPath() : oldLayoutPath(), icon: faHouse, end: true },
+    { id: 'dashboard', label: 'Dashboard', to: dashboardPath(), icon: faHouse, end: true },
     { id: 'universes', label: 'Universes', to: universesPath(), icon: faBookAtlas },
     { id: 'library', label: 'Library', to: libraryPath(), icon: faBookBookmark },
     { id: 'compendium', label: 'Shared Compendium', to: compendiumPath(), icon: faLayerGroup },

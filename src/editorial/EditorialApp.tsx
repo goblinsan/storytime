@@ -1,8 +1,9 @@
+import type { ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import EditorialShell from './EditorialShell';
 import NotFound from './components/NotFound';
 import SurfaceBoundary from './components/SurfaceBoundary';
-import LegacyRedirect, { RetiredPrefixRedirect, UniverseTabRedirect } from './LegacyRedirect';
+import LegacyRedirect, { RetiredPrefixRedirect, ToNewView, UniverseTabRedirect } from './LegacyRedirect';
 import { RETIRED_EDITORIAL_BASE } from './paths';
 import { PUBLIC_BUILD } from './account';
 
@@ -37,11 +38,20 @@ import Account from './pages/Account';
 import PublicReader from './pages/PublicReader';
 
 /**
- * Where the new view exists, it is home: the operator's own Contesora and Desk
- * have it, and the public site does not yet (server/app.js mounts its routes
- * only off the public profile), so there the old front page stays at the root.
+ * The old layout's pages under a universe, each at its section's address. The
+ * one at the universe's own address (the overview) is listed separately,
+ * because a legacy ?tab= link lands there.
  */
-const NEW_VIEW_IS_HOME = !PUBLIC_BUILD;
+const OLD_SECTIONS = [
+  ['direction', Direction], ['encyclopedia', Encyclopedia], ['characters', Characters],
+  ['geography', Geography], ['timeline', Timeline], ['societies', Societies], ['bestiary', Bestiary],
+  ['arcs', Arcs], ['technologies', Technologies], ['works', Works], ['media', Media], ['settings', UniverseSettings],
+] as const;
+
+/** The old layout's pages that are about no one universe. */
+const OLD_GLOBAL = [
+  ['universes', Universes], ['library', Library], ['search', Search], ['compendium', Compendium],
+] as const;
 
 /**
  * The editorial route tree, which is the whole site since cutover.
@@ -51,8 +61,18 @@ const NEW_VIEW_IS_HOME = !PUBLIC_BUILD;
  * Everything the legacy shell and the pre-cutover /editorial prefix answered
  * to is redirected below rather than left to 404.
  */
-export default function EditorialApp() {
+export default function EditorialApp({ oldLayout = PUBLIC_BUILD }: {
+  /**
+   * Whether the old layout's pages are shown. The operator removed them on
+   * 2026-12-20 where the new view exists (the operator's own Contesora and
+   * Desk): there every one of their addresses goes to its place in the view.
+   * The public site keeps them until the new view is served there too
+   * (server/app.js mounts its routes only off the public profile).
+   */
+  oldLayout?: boolean;
+}) {
   const location = useLocation();
+  const away = (element: ReactNode) => <SurfaceBoundary key={location.pathname}>{element}</SurfaceBoundary>;
   return (
     <Routes>
       {/* Before cutover. Outside the shell, so the redirect is immediate and
@@ -61,7 +81,18 @@ export default function EditorialApp() {
       <Route path={RETIRED} element={<SurfaceBoundary key={location.pathname}><RetiredPrefixRedirect /></SurfaceBoundary>} />
 
       {/* Home is the new view (pages/Home.tsx): outside the shell, so the old layout never shows on the way in. */}
-      {NEW_VIEW_IS_HOME && <Route index element={<SurfaceBoundary key={location.pathname}><Home /></SurfaceBoundary>} />}
+      {!oldLayout && <Route index element={away(<Home />)} />}
+      {/* The old layout's addresses, where it is removed: each to its place in the new view, outside the shell. */}
+      {!oldLayout && (
+        <>
+          <Route path="dashboard" element={away(<ToNewView />)} />
+          {OLD_GLOBAL.map(([path]) => <Route key={path} path={path} element={away(<ToNewView />)} />)}
+          <Route path="universes/:id" element={away(<ToNewView />)} />
+          {OLD_SECTIONS.map(([section]) => (
+            <Route key={section} path={`universes/:id/${section}`} element={away(<ToNewView section={section} />)} />
+          ))}
+        </>
+      )}
 
       {/* A published work, for anyone, signed in or not: outside the shell,
           which is where signing in is asked for. */}
@@ -110,31 +141,19 @@ export default function EditorialApp() {
       />
 
       <Route element={<SurfaceBoundary key={location.pathname}><EditorialShell /></SurfaceBoundary>}>
-        {!NEW_VIEW_IS_HOME && <Route index element={<Dashboard />} />}
-        {/* The old layout's front page, at an address of its own while the old layout is kept to look over. */}
-        <Route path="dashboard" element={<Dashboard />} />
-        <Route path="universes" element={<Universes />} />
+        {oldLayout && (
+          <>
+            <Route index element={<Dashboard />} />
+            <Route path="dashboard" element={<Navigate to="/" replace />} />
+            {OLD_GLOBAL.map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
+            <Route path="universes/:id" element={<UniverseTabRedirect><UniverseDashboard /></UniverseTabRedirect>} />
+            {OLD_SECTIONS.map(([section, Page]) => <Route key={section} path={`universes/:id/${section}`} element={<Page />} />)}
+          </>
+        )}
         <Route path="universes/new" element={<UniverseCreate />} />
-        <Route path="library" element={<Library />} />
         <Route path="account" element={<Account />} />
         {/* Signing in happens in the shell; once in, the page has nothing to add. */}
         <Route path="signin" element={<Navigate to="/" replace />} />
-        <Route path="search" element={<Search />} />
-        <Route path="compendium" element={<Compendium />} />
-
-        <Route path="universes/:id" element={<UniverseTabRedirect><UniverseDashboard /></UniverseTabRedirect>} />
-        <Route path="universes/:id/direction" element={<Direction />} />
-        <Route path="universes/:id/encyclopedia" element={<Encyclopedia />} />
-        <Route path="universes/:id/characters" element={<Characters />} />
-        <Route path="universes/:id/geography" element={<Geography />} />
-        <Route path="universes/:id/timeline" element={<Timeline />} />
-        <Route path="universes/:id/societies" element={<Societies />} />
-        <Route path="universes/:id/bestiary" element={<Bestiary />} />
-        <Route path="universes/:id/arcs" element={<Arcs />} />
-        <Route path="universes/:id/technologies" element={<Technologies />} />
-        <Route path="universes/:id/works" element={<Works />} />
-        <Route path="universes/:id/media" element={<Media />} />
-        <Route path="universes/:id/settings" element={<UniverseSettings />} />
 
         {/* Legacy URLs, kept working across cutover. See section 2.3. */}
         <Route path="stories" element={<LegacyRedirect target="dashboard" />} />

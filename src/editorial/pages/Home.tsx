@@ -10,8 +10,7 @@ import { lastUniverse } from '../viewThread';
  * opening the app lands in the new view ("this should just be the new view"),
  * of the universe it was last open on, or else of the one worked in most
  * recently. The view then goes to what was in view last, as it always has.
- * With no universe yet, home is where one is made. The old layout's front page
- * has its own address (oldLayoutPath) for as long as it is kept.
+ * With no universe yet, home is where one is made.
  */
 export default function Home() {
   // The front page's own list: universes only (the stories table holds other kinds of row too), each with when it was last worked in.
