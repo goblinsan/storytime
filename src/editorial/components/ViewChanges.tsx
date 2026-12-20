@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { changeKey, isTieChange, type ViewChange } from '../api';
+import { changeKey, isTieChange, type ViewChange, type ViewFieldChange } from '../api';
 import { viewPath } from '../paths';
 import type { Kept } from '../viewThread';
 import ProseDiff from './ProseDiff';
@@ -39,6 +39,16 @@ const guarded = (c: ViewChange) => !isTieChange(c) && Boolean(c.protected);
 /** Listed first what will be kept, then what starts unchecked, then what cannot be. */
 const rank = (c: ViewChange) => (already(c) || stale(c) ? 2 : guarded(c) ? 1 : 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/**
+ * Where a kept change can be read: its record's own page. A beat and an act added are read on their story's page
+ * (the drawing and the plan are there); a plan's own words have no page to go to, so they are named and not linked.
+ */
+const pageOf = (universeId: string, c: ViewFieldChange): string | null => {
+  if (c.kind === 'beat') return viewPath(universeId, 'story', c.id.slice(0, c.id.lastIndexOf(':')));
+  if (c.kind === 'newact') return c.adding ? viewPath(universeId, 'story', c.adding.story.replace(/^story:/, '')) : null;
+  if (c.kind === 'arc' || c.kind === 'act') return null;
+  return viewPath(universeId, c.kind, c.id);
+};
 
 export default function ViewChanges({ universeId, changes, kept, busy, error, onKeep, onUndo }: Props) {
   const base = useId();
@@ -153,7 +163,7 @@ export default function ViewChanges({ universeId, changes, kept, busy, error, on
                         {n > 0 ? ', ' : ''}
                         {isTieChange(c)
                           ? <>a tie between <Link className="editorial-link" to={viewPath(universeId, c.from.kind, c.from.id)}>{c.from.name}</Link> and <Link className="editorial-link" to={viewPath(universeId, c.to.kind, c.to.id)}>{c.to.name}</Link></>
-                          : <><Link className="editorial-link" to={viewPath(universeId, c.kind, c.id)}>{c.name}</Link> ({c.label.toLowerCase()})</>}
+                          : <>{pageOf(universeId, c) ? <Link className="editorial-link" to={pageOf(universeId, c) as string}>{c.name}</Link> : c.name} ({c.label.toLowerCase()})</>}
                       </span>
                     )) : plural(kept.count, 'change')}.
                   </>

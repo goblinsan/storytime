@@ -1395,6 +1395,50 @@ describe('the conversation places a beat and adds an act, as changes to keep', (
     expect((await item('story', ids.story)).plan.acts).toHaveLength(made.acts);
   });
 
+  it('puts a beat back exactly as it was placed: the chapter, the words for how it carries it, and who placed it', async () => {
+    // The collaborator places the resolution on the first chapter, in its own words.
+    writeFileSync(reply, JSON.stringify({ beats: [{ beat: 'resolution', chapter: 1, how: 'the lamps are counted' }] }));
+    await request(app).post(`/api/universe-view/${U}/structure/${ids.story}/place`).send({});
+    expect(beatOf(await movement(), 'resolution')).toMatchObject({ chapter: 1, by: 'agent', how: 'the lamps are counted' });
+    const { body } = await converse({ kind: 'story', id: ids.story }, [{ beat: { story: S(), beat: 'resolution', chapter: 2, how: 'she stops counting' } }]);
+    const moved = await keep(body.changes);
+    expect(beatOf(await movement(), 'resolution')).toMatchObject({ chapter: 2, by: 'author', how: 'she stops counting' });
+    expect((await undo(moved.body.kept.id)).body).toEqual({ undone: 1, leftAsIs: [] });
+    expect(beatOf(await movement(), 'resolution')).toMatchObject({ chapter: 1, by: 'agent', how: 'the lamps are counted' });
+  });
+
+  it('keeps a beat only on the chapter the author was shown, by name', async () => {
+    const { body } = await converse({ kind: 'story', id: ids.story }, [{ beat: { story: S(), beat: 'climax', chapter: 2 } }]);
+    expect(body.changes).toEqual([expect.objectContaining({ kind: 'beat', value: 'Chapter 2: The second night' })]);
+    // A chapter that has since taken that number under another name is not the one they were shown.
+    const other = await keep([{ ...body.changes[0], value: 'Chapter 2: A night that came later' }]);
+    expect(other.status).toBe(409);
+    expect(other.body.error).toMatch(/its chapters changed since you saw it/);
+    expect(beatOf(await movement(), 'climax').chapter).toBeNull();
+  });
+
+  it('adds an act only once, and to a protected plan only when the author, shown that, chooses to', async () => {
+    const act = { story: S(), title: 'The count resumes', summary: 'She starts again from one.' };
+    await db.run('UPDATE story_arcs SET is_protected = true WHERE id = ?', made.plan);
+    const { body } = await converse({ kind: 'story', id: ids.story }, [{ act }]);
+    expect(body.changes).toEqual([expect.objectContaining({ kind: 'newact', protected: true })]);
+    // Sent as if it had not been shown as protected, nothing is kept.
+    const locked = await keep([{ ...body.changes[0], protected: false }]);
+    expect(locked.status).toBe(409);
+    expect(locked.body.error).toMatch(/The Lamp-Counter is protected/);
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(made.acts);
+    const chosen = await keep(body.changes);
+    expect(chosen.status).toBe(200);
+    await db.run('UPDATE story_arcs SET is_protected = false WHERE id = ?', made.plan);
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(made.acts + 1);
+    // Asked for again it is no change, however its title is cased; kept again, the plan still has it once.
+    expect((await converse({ kind: 'story', id: ids.story }, [{ act: { ...act, title: 'the count resumes ' } }])).body.changes).toEqual([]);
+    expect((await keep(body.changes)).body.kept.count).toBe(0);
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(made.acts + 1);
+    expect((await undo(chosen.body.kept.id)).body).toEqual({ undone: 1, leftAsIs: [] });
+    expect((await item('story', ids.story)).plan.acts).toHaveLength(made.acts);
+  });
+
   it('leaves an act that has been worked on since it was added, and says so', async () => {
     const { body } = await converse({ kind: 'story', id: ids.story }, [{ act: { story: S(), title: 'A fourth act' } }]);
     const kept = await keep(body.changes);

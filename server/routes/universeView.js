@@ -1141,20 +1141,31 @@ async function beatState(q, universeId, key) {
     .map((c, i) => ({ ...c, number: i + 1 }));
   const own = keptStructure(shapeOf(work));
   const placing = own.placed[structure.key] ?? {};
-  const on = chapters.find((c) => c.id === placing.beats?.[beat.key]?.chapterId) ?? null;
-  return { work, structure, beat, chapters, own, placing, text: on ? chapterWords(on) : '' };
+  const placed = placing.beats?.[beat.key] ?? null;
+  const on = chapters.find((c) => c.id === placed?.chapterId) ?? null;
+  return { work, structure, beat, chapters, own, placing, placed, text: on ? chapterWords(on) : '' };
 }
 
-/** Puts a beat on the chapter a change names ("Chapter 3: ..."), or takes it off its chapter (no words): the author's, since they kept it. */
-async function writeBeat(q, universeId, key, value, how = '') {
-  const state = await beatState(q, universeId, key);
-  if (!state) return;
-  const named = String(value ?? '').match(/^Chapter (\d+)\b/);
-  const chapter = named ? state.chapters[Number(named[1]) - 1] ?? null : null;
+/**
+ * The chapter a change's words name ("Chapter 3: Ice on the Bow"): one that reads exactly so now, never whichever
+ * has since taken its number.
+ */
+const chapterNamed = (state, words) => state.chapters.find((c) => chapterWords(c) === String(words ?? '').trim()) ?? null;
+
+/** Puts a beat where a placing says ({ chapterId, how, by }), or takes it off its chapter (none). */
+async function writeBeat(q, state, placing) {
   const beats = { ...(state.placing.beats ?? {}) };
-  if (chapter) beats[state.beat.key] = { chapterId: chapter.id, how, by: 'author' };
+  if (placing?.chapterId) beats[state.beat.key] = placing;
   else delete beats[state.beat.key];
   await keepStructure(state.work.id, { ...state.own, placed: { ...state.own.placed, [state.structure.key]: { ...state.placing, beats } } }, q);
+}
+
+/** Whether a plan already has the act a change would add: one of that title, or where none was given, of those words. */
+async function actThere(q, arcId, adding) {
+  const row = adding.title
+    ? await q.get('SELECT 1 AS there FROM arc_acts WHERE arc_id = ? AND lower(btrim(title)) = lower(?) LIMIT 1', arcId, adding.title.trim())
+    : await q.get(`SELECT 1 AS there FROM arc_acts WHERE arc_id = ? AND btrim(title) = '' AND btrim(summary) = ? LIMIT 1`, arcId, adding.summary.trim());
+  return Boolean(row);
 }
 
 /**
@@ -1199,8 +1210,14 @@ async function asTheyStand(universeId, changes) {
       out.push((await tieThere(universeId, c)) ? { ...c, already: true } : c);
       continue;
     }
-    // An act to add replaces nothing: it is always a change.
-    if (c.kind === 'newact') { out.push({ ...c, before: '', protected: false }); continue; }
+    if (c.kind === 'newact') {
+      // An act to add replaces nothing. It is a change unless its plan already has it (kept before, or added by
+      // hand); on a protected plan it is shown as protected, as a change to the plan's own words is.
+      const arc = await db.get('SELECT id, is_protected AS protected FROM story_arcs WHERE id = ? AND project_id = ?', c.id.slice(0, c.id.lastIndexOf(':')), universeId);
+      if (!arc || await actThere(db, arc.id, c.adding)) continue;
+      out.push({ ...c, before: '', protected: Boolean(arc.protected) });
+      continue;
+    }
     const row = await fieldNow(db, universeId, c.kind, c.id, c.field);
     if (!row || row.value.trim() === c.value) continue;
     out.push({ ...c, before: row.value, protected: row.protected });
@@ -1226,6 +1243,8 @@ router.post('/:id/keep', async (req, res) => {
   const context = await changeContext(universe.id);
   const wanted = readChanges(list.map(asAsked), known, context);
   const shown = new Map(list.filter((c) => c && c.kind !== 'tie').map((c) => [`${c.kind}:${c.id}:${c.field}`, typeof c.before === 'string' ? c.before : null]));
+  // The chapter each beat was shown landing on, by its words: it is kept there, or not at all.
+  const landing = new Map(list.filter((c) => c?.kind === 'beat').map((c) => [`beat:${c.id}:chapter`, typeof c.value === 'string' ? c.value : null]));
   // Protection keeps agents off a settled record; the author, shown it is protected, may still choose to change it.
   const overProtection = new Set(list.filter((c) => c && c.kind !== 'tie' && c.protected === true).map((c) => `${c.kind}:${c.id}:${c.field}`));
   if (!wanted.length) return res.status(400).json({ error: 'There is nothing to keep.' });
@@ -1244,6 +1263,9 @@ router.post('/:id/keep', async (req, res) => {
           const arc = plan ? await q.get('SELECT id, is_protected AS protected FROM story_arcs WHERE id = ? AND project_id = ?', plan.arcId, universe.id) : null;
           const key = `${c.kind}:${c.id}:${c.field}`;
           if (!arc) { refused.push({ key, why: `${c.name} is not in this universe any more` }); continue; }
+          if (arc.protected && !overProtection.has(key)) { refused.push({ key, why: `${c.name} is protected` }); continue; }
+          // An act only once, as a tie is: kept again, or added by hand since, the plan is left as it is.
+          if (await actThere(q, arc.id, c.adding)) continue;
           const last = await q.get('SELECT MAX(act_number) AS m FROM arc_acts WHERE arc_id = ?', arc.id);
           const id = randomUUID();
           await q.run(`INSERT INTO arc_acts (id, arc_id, act_number, title, span, summary, beats, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`,
@@ -1265,11 +1287,21 @@ router.post('/:id/keep', async (req, res) => {
         if (!row) { refused.push({ key, why: `${c.name} is not in this universe any more` }); continue; }
         if (row.protected && !overProtection.has(key)) { refused.push({ key, why: `${c.name} is protected` }); continue; }
         if (expected != null && row.value !== expected) { refused.push({ key, why: `${c.name}: ${c.label.toLowerCase()} changed since you saw it` }); continue; }
-        if (c.kind === 'beat') await writeBeat(q, universe.id, c.id, c.value, c.placing?.how ?? '');
-        else await writeField(q, c.kind, c.id, c.field, c.value);
+        let prior;
+        if (c.kind === 'beat') {
+          // On the chapter itself, found by the words the author was shown; a chapter that no longer reads so
+          // (renumbered, renamed, gone) is not guessed at. The author's, since they kept it. How it was placed
+          // before is kept whole, so undoing puts back the chapter, the words for how it carries it and who placed it.
+          const state = await beatState(q, universe.id, c.id);
+          const seen = landing.get(key);
+          const chapter = c.value ? chapterNamed(state, c.value) : null;
+          if ((seen != null && seen !== c.value) || (c.value && !chapter)) { refused.push({ key, why: `${c.name}: its chapters changed since you saw it` }); continue; }
+          prior = state.placed;
+          await writeBeat(q, state, chapter ? { chapterId: chapter.id, how: c.placing?.how ?? '', by: 'author' } : null);
+        } else await writeField(q, c.kind, c.id, c.field, c.value);
         // A list is kept as its items: what it reads after is what was written, item by item.
         const after = isList(c.kind, c.field) ? asLines(asList(c.value)) : c.value;
-        fields.push({ kind: c.kind, id: c.id, name: c.name, field: c.field, label: c.label, before: row.value, after });
+        fields.push({ kind: c.kind, id: c.id, name: c.name, field: c.field, label: c.label, before: row.value, after, ...(c.kind === 'beat' ? { prior } : {}) });
       }
       if (refused.length) throw Object.assign(new Error(refused.map((r) => r.why).join('; ')), { refused });
       await q.run(`INSERT INTO generated_drafts (id, project_id, artifact_type, payload, status, prompt_fingerprint) VALUES (?, ?, 'view_keep', ?::jsonb, 'accepted', ?)`,
@@ -1307,8 +1339,16 @@ router.post('/:id/keep/:keptId/undo', async (req, res) => {
         const row = await fieldNow(q, req.params.id, f.kind, f.id, f.field);
         if (!row) continue;
         if (row.value !== f.after) { leftAsIs.push(`${f.name}: ${f.label.toLowerCase()}`); continue; }
-        if (f.kind === 'beat') await writeBeat(q, req.params.id, f.id, f.before);
-        else await writeField(q, f.kind, f.id, f.field, f.before);
+        if (f.kind === 'beat') {
+          const state = await beatState(q, req.params.id, f.id);
+          if ('prior' in f) await writeBeat(q, state, f.prior);
+          else {
+            // A keep from before placings were recorded whole: back by the chapter's words, if a chapter still reads so.
+            const chapter = f.before ? chapterNamed(state, f.before) : null;
+            if (f.before && !chapter) { leftAsIs.push(`${f.name}: ${f.label.toLowerCase()}`); continue; }
+            await writeBeat(q, state, chapter ? { chapterId: chapter.id, how: '', by: 'author' } : null);
+          }
+        } else await writeField(q, f.kind, f.id, f.field, f.before);
         undone += 1;
       }
       // An act the keep added goes, unless it has been worked on since: words changed, or a chapter placed in it.

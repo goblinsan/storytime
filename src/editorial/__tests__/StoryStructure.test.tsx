@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import type { Movement, StoryStructure, ViewChange } from '../api';
+import { changeKey, type Movement, type StoryStructure, type ViewChange } from '../api';
 import MovementChart, { type Layers } from '../components/MovementChart';
 import StructureBeats from '../components/StructureBeats';
 import ViewChanges from '../components/ViewChanges';
+import { viewPath } from '../paths';
 import { NOTHING_DRAWN, pickedFor } from '../storyChart';
 
 /**
@@ -275,6 +276,31 @@ describe('a beat placed and an act added by the conversation, as changes to keep
     expect(said).toContain('Arc I: The Ghost Signal A new act, after its last');
     expect(said).toContain('The long dark They drift. - The air runs low.');
     expect(said).toContain('Adds an act to the plan, after its last.');
+  });
+
+  it('once kept, links each to a page there is: a beat and an act added to their story, a plan\'s own words to none', () => {
+    const words = { kind: 'arc', id: 'arc-1', name: 'Arc I: The Ghost Signal', field: 'throughline', label: 'Its throughline', value: 'They go home.', before: '' } as ViewChange;
+    const actWords = { kind: 'act', id: 'act-2', name: 'Arc I: The Ghost Signal', field: 'summary', label: 'Act 2: what happens', value: 'They drift.', before: '' } as ViewChange;
+    const lyra = { kind: 'character', id: 'char-lyra', name: 'Lyra', field: 'role', label: 'Role', value: 'Pilot', before: '' } as ViewChange;
+    const changes = [beat(), act, words, actWords, lyra];
+    const html = renderToStaticMarkup(
+      <MemoryRouter><ViewChanges universeId="u" changes={changes} kept={{ id: 'k', count: 5, keys: changes.map(changeKey) }} busy={false} onKeep={nothing} onUndo={nothing} /></MemoryRouter>);
+    const note = html.slice(html.indexOf('class="uv-kept"'));
+    expect([...note.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      viewPath('u', 'story', 's'), viewPath('u', 'story', 's'), viewPath('u', 'character', 'char-lyra'),
+    ]);
+    // The plan's own words are named where they stand, with nothing to follow.
+    expect(text(note)).toContain('Arc I: The Ghost Signal (its throughline)');
+    expect(text(note)).toContain('Arc I: The Ghost Signal (act 2: what happens)');
+    expect(text(note)).toContain('Lyra (role)');
+  });
+
+  it('starts an act for a protected plan unticked, and says it is protected', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter><ViewChanges universeId="u" changes={[beat(), { ...act, protected: true } as ViewChange]} busy={false} onKeep={nothing} onUndo={nothing} /></MemoryRouter>);
+    expect(text(html)).toContain('Protected: check it to change it anyway');
+    expect(html.match(/type="checkbox"[^>]*checked=""/g) ?? []).toHaveLength(1);
+    expect(text(html)).toContain('Keep 1 change');
   });
 
   it('counts them with every other change, each with its box to tick', () => {
