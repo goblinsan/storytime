@@ -224,6 +224,7 @@
     "PUT /api/timeline-events/:id",
     "PUT /api/timeline-events/:id/protection",
     "PUT /api/universe-view/:id/chapter/:chapterId/act",
+    "PUT /api/universe-view/:id/length/:storyId",
     "PUT /api/universe-view/:id/plan/:storyId",
     "PUT /api/universe-view/:id/structure/:storyId",
     "PUT /api/universe-view/:id/structure/:storyId/beats/:beat",

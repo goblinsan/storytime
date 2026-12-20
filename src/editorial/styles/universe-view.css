@@ -332,6 +332,8 @@
 /* The structure the story follows, chosen beside the layers: a decision about the story, where the layers are
    only how it is looked at. */
 .uview .uv-story__structure { display: inline-flex; align-items: center; gap: var(--editorial-space-2); }
+/* The structure's name is held to a width, so the length beside it and what the drawing was made from share its row. */
+.uview .uv-story__pick { max-width: 11rem; }
 .uview .uv-story > .uv-error { padding: 0; }
 .uview .uv-story__chart { flex: none; border: 1px solid var(--editorial-border-hairline); border-radius: var(--editorial-radius-md); background: var(--editorial-surface); }
 .uview .uv-story__drawing { overflow-x: auto; font-family: var(--editorial-font-body); font-size: var(--editorial-font-size-xs); }
@@ -418,6 +420,19 @@
 .uview .uv-mv__beatmark { fill: var(--editorial-surface); stroke: var(--editorial-border-strong); stroke-width: 1; }
 .uview .uv-mv__beat:hover .uv-mv__beatmark { stroke: var(--editorial-accent-primary); }
 .uview .uv-mv__beatname { fill: var(--editorial-text-heading); }
+/* With a length planned: a beat no chapter carries yet is an outline where it usually falls; one carried early or
+   late says so under its name, in the warning color; one at a chapter still to come opens nothing. */
+.uview .uv-mv__beat--outline .uv-mv__beatmark { stroke-dasharray: 3 3; }
+.uview .uv-mv__beat--outline .uv-mv__beatname { fill: var(--editorial-text-muted); }
+.uview .uv-mv__beat--off .uv-mv__beatmark { stroke: var(--editorial-status-warning-text); }
+.uview .uv-mv__beatflag { fill: var(--editorial-status-warning-text); font-weight: 600; }
+.uview .uv-mv__beat--tocome { cursor: default; }
+.uview .uv-mv__beat--tocome:hover .uv-mv__beatmark { stroke: var(--editorial-border-strong); }
+/* The chapters still to come of the length planned: dashed, and quieter than the ones there are. */
+.uview .uv-mv__column--tocome { stroke-dasharray: 2 4; }
+.uview .uv-mv__chnum--tocome,
+.uview .uv-mv__chtitle--tocome,
+.uview .uv-mv__beatchapter--tocome { font-style: italic; font-weight: 400; }
 /* The acts of the story's own plan: a name over a bracket that spans the chapters placed in the act. */
 .uview .uv-mv__actname { fill: var(--editorial-text-heading); font-weight: 600; }
 .uview .uv-mv__actspan { fill: none; stroke: var(--editorial-border-strong); stroke-width: 1.5; }
@@ -685,6 +700,8 @@
 .uview .uv-beats__beat--waiting .uv-beats__mark { border-color: var(--editorial-border-strong); background: transparent; }
 .uview .uv-beats__where { width: 100%; font-size: var(--editorial-font-size-sm); }
 .uview .uv-beats__what { margin: var(--editorial-space-1) 0 0; max-width: var(--editorial-measure-prose); font-size: var(--editorial-font-size-sm); line-height: var(--editorial-line-height-base); color: var(--editorial-text-body); }
+/* Against the length planned: a beat carried away from its usual place, or not carried where it usually falls. */
+.uview .uv-beats__flag { color: var(--editorial-status-warning-text); }
 .uview .uv-beats__failed { margin: var(--editorial-space-2) 0 0; padding: var(--editorial-space-1) var(--editorial-space-2); border: 1px solid var(--editorial-status-warning-border); border-radius: var(--editorial-radius-control); background: var(--editorial-status-warning-bg); color: var(--editorial-status-warning-text); font-size: var(--editorial-font-size-sm); }
 
 /* A story's plan on its record (components/StoryPlan.tsx): the arc it follows, with its acts; and what a telling is

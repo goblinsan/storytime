@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  STRUCTURES, STRUCTURE_GUIDANCE, beatsToPlace, buildPlacingPrompt, keptStructure, readPlacing, structureByKey, structureChoices, structureLines, structureView,
+  STRUCTURES, STRUCTURE_GUIDANCE, beatsToPlace, buildPlacingPrompt, keptStructure, plannedLength, readPlacing, structureByKey, structureChoices, structureLines,
+  structureView, usualChapters,
 } from '../storyStructures.js';
 
 const chapters = [{ id: 'c1', number: 1, title: 'The Carrion Tether' }, { id: 'c2', number: 2, title: 'Ambush' }, { id: 'c3', number: 3, title: 'The Ghost Hulk' }];
@@ -147,5 +148,90 @@ describe('what the collaborator is told of a structure', () => {
     expect(guidance).toContain('guide to pacing');
     expect(guidance).toContain('never a rule');
     expect(guidance).toContain('a story still being written has beats ahead of it');
+  });
+});
+
+describe('a planned length: where a beat usually falls, in chapters', () => {
+  const at = (key) => threeAct.beats.find((b) => b.key === key).at;
+
+  it('turns a beat\'s usual stretch of the story into the chapters it reaches into', () => {
+    // Five chapters: a quarter of the way in is the second chapter, not the first whose edge it only touches.
+    expect(usualChapters(at('setup'), 5)).toEqual({ from: 1, to: 1 });
+    expect(usualChapters(at('plot_point_1'), 5)).toEqual({ from: 2, to: 2 });
+    expect(usualChapters(at('rising'), 5)).toEqual({ from: 2, to: 3 });
+    expect(usualChapters(at('midpoint'), 5)).toEqual({ from: 3, to: 3 });
+    expect(usualChapters(at('plot_point_2'), 5)).toEqual({ from: 4, to: 4 });
+    expect(usualChapters(at('resolution'), 5)).toEqual({ from: 5, to: 5 });
+    // Twelve: the same beats spread over more chapters.
+    expect(usualChapters(at('plot_point_1'), 12)).toEqual({ from: 3, to: 4 });
+    expect(usualChapters(at('midpoint'), 12)).toEqual({ from: 6, to: 7 });
+    expect(usualChapters(at('climax'), 12)).toEqual({ from: 11, to: 12 });
+    // One chapter holds everything.
+    for (const b of threeAct.beats) expect(usualChapters(b.at, 1)).toEqual({ from: 1, to: 1 });
+  });
+
+  it('keeps every structure\'s beats in order and inside the story at any length', () => {
+    for (const structure of STRUCTURES) {
+      for (const length of [1, 2, 3, 5, 8, 12, 24, 60]) {
+        let last = 1;
+        for (const b of structure.beats) {
+          const usual = usualChapters(b.at, length);
+          expect(usual.from).toBeGreaterThanOrEqual(1);
+          expect(usual.to).toBeLessThanOrEqual(length);
+          expect(usual.to).toBeGreaterThanOrEqual(usual.from);
+          expect(usual.from).toBeGreaterThanOrEqual(last);
+          last = usual.from;
+        }
+        expect(usualChapters(structure.beats.at(-1).at, length).to).toBe(length);
+      }
+    }
+  });
+
+  it('reads a planned length kept with a story, never fewer than the chapters it has, and none when none was said', () => {
+    expect(plannedLength({ planned: { chapters: 12 } }, 5)).toBe(12);
+    expect(plannedLength({ planned: { chapters: 4 } }, 5)).toBe(5);
+    expect(plannedLength({ planned: null }, 5)).toBeNull();
+    expect(plannedLength({}, 5)).toBeNull();
+    expect(plannedLength({ planned: { chapters: 'twelve' } }, 5)).toBeNull();
+    expect(plannedLength(undefined, 0)).toBeNull();
+  });
+
+  it('says of a beat on a chapter whether that is where it usually falls, earlier or later', () => {
+    const view = structureView(threeAct, { beats: {
+      setup: { chapterId: 'c1', by: 'author' }, midpoint: { chapterId: 'c1', by: 'author' }, inciting: { chapterId: 'c3', by: 'agent' },
+    } }, chapters, { planned: 6 });
+    expect(view.planned).toBe(6);
+    expect(view.beats.find((b) => b.key === 'setup')).toMatchObject({ usual: { from: 1, to: 1 }, timing: 'usual', due: null });
+    expect(view.beats.find((b) => b.key === 'midpoint')).toMatchObject({ usual: { from: 3, to: 4 }, timing: 'early' });
+    expect(view.beats.find((b) => b.key === 'inciting')).toMatchObject({ usual: { from: 1, to: 1 }, timing: 'late' });
+  });
+
+  it('says of a beat on no chapter whether the chapters where it usually falls are written, being reached, or still to come', () => {
+    // Three chapters written of eight planned.
+    const view = structureView(threeAct, undefined, chapters, { planned: 8 });
+    const due = Object.fromEntries(view.beats.map((b) => [b.key, b.due]));
+    expect(due).toMatchObject({ setup: 'passed', inciting: 'passed', plot_point_1: 'passed', rising: 'now', midpoint: 'ahead', climax: 'ahead', resolution: 'ahead' });
+    expect(view.beats.every((b) => b.timing === null)).toBe(true);
+  });
+
+  it('judges nothing with no planned length', () => {
+    const view = structureView(threeAct, { beats: { midpoint: { chapterId: 'c1', by: 'author' } } }, chapters);
+    expect(view.planned).toBeNull();
+    expect(view.beats.every((b) => b.usual === null && b.timing === null && b.due === null)).toBe(true);
+  });
+
+  it('tells the collaborator the planned length, each beat\'s usual chapter, and which are carried early or late', () => {
+    const view = structureView(threeAct, { beats: { setup: { chapterId: 'c1', by: 'author' }, midpoint: { chapterId: 'c1', by: 'author' } } }, chapters, { planned: 6 });
+    const lines = structureLines(view, { chapterCount: 3 }).join('\n');
+    expect(lines).toContain('The author plans it at 6 chapters; it has 3 so far, so 3 are still to come; 2 of the 8 beats are placed on a chapter.');
+    expect(lines).toContain('(and which chapter that is, at the length planned)');
+    expect(lines).toContain('Usually about halfway (chapters 3 to 4 of 6). Carried by: chapter 1, "The Carrion Tether", placed by the author, EARLIER than usual.');
+    expect(lines).toContain('Usually at the opening (chapter 1 of 6). Carried by: chapter 1, "The Carrion Tether", placed by the author.');
+    expect(lines).toContain('Usually about a quarter of the way in (chapter 2 of 6). Carried by: no chapter yet, though the chapters where it usually falls are already written.');
+    expect(lines).toContain('Usually near the end (chapter 6 of 6). Carried by: no chapter yet, and the chapters where it usually falls are still to come.');
+    // Planned at what it has, it is all there.
+    expect(structureLines(structureView(threeAct, undefined, chapters, { planned: 3 }), { chapterCount: 3 })[1]).toMatch(/^The author plans it at 3 chapters, and it has them all;/);
+    // And told to use those and not to work them out again.
+    expect(STRUCTURE_GUIDANCE.join(' ')).toContain('use those, and do not work them out again');
   });
 });

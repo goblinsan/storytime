@@ -22,6 +22,13 @@ import { shortName } from '../viewWords';
  * beats run the acts of the story's own plan, each a span across the chapters
  * placed in it: the plan above, the pattern under it.
  *
+ * With a length planned for the story, the chapters still to come are drawn
+ * after the ones there are, as dashed columns with their numbers. A beat no
+ * chapter carries yet is then drawn too, as an outline at the chapter it
+ * usually falls in, written or still to come; and a beat carried earlier or
+ * later than usual says so. With no length planned none of that is drawn:
+ * a story still being written has beats ahead of it, and that is no fault.
+ *
  * It is drawn at the width it has, in the app's own type, never shrunk to fit:
  * a story with many chapters scrolls sideways instead. Chapters are what the
  * keyboard moves between (arrow keys step along them); a turning point or a
@@ -42,6 +49,8 @@ interface Props {
   structure?: StoryStructure | null;
   /** The acts of the story's own plan; drawn over the chapters each holds when their layer is on. */
   acts?: PlannedAct[];
+  /** How many chapters the story is planned to have: the ones still to come are drawn after the ones there are. */
+  planned?: number | null;
   picked: number | null;
   onPick: (chapter: number) => void;
   /** Goes into a chapter (a double click on it). */
@@ -80,7 +89,7 @@ function wrapTo(text: string, max: number, width: (t: string) => number, lines: 
   return kept;
 }
 
-export default function MovementChart({ movement, chapters, layers, structure = null, acts = [], picked, onPick, onOpenChapter, onOpenThread }: Props) {
+export default function MovementChart({ movement, chapters, layers, structure = null, acts = [], planned = null, picked, onPick, onOpenChapter, onOpenThread }: Props) {
   // The width the chart has, and the type it is drawn in, read from the page.
   const frame = useRef<HTMLDivElement>(null);
   const chapterMarks = useRef<Array<SVGGElement | null>>([]);
@@ -104,14 +113,18 @@ export default function MovementChart({ movement, chapters, layers, structure = 
   const cap = Math.round(size * 0.72);
 
   const n = chapters.length;
-  const open = movement.unshaped.length > 0;
+  // Every chapter the chart is drawn across: the ones there are, then any still to come of the length planned.
+  const all = Math.max(n, planned ?? 0);
+  const toCome = all - n;
+  // What is left open after the last chapter is said beside it, unless chapters still to come are drawn there.
+  const open = movement.unshaped.length > 0 && toCome === 0;
   // Room on the left for the threads' names, as wide as the longest.
   const LEFT = Math.max(64, Math.ceil(Math.max(0, ...movement.threads.map((t) => measure(shortName(t.name), 400))) * 1.12) + 24);
   const right = open ? Math.ceil(bold('Not shaped yet')) + 66 : 56;
-  const W = Math.max(room?.width ?? 760, LEFT + right + Math.max(0, n - 1) * MIN_GAP);
+  const W = Math.max(room?.width ?? 760, LEFT + right + Math.max(0, all - 1) * MIN_GAP);
   const span = W - LEFT - right;
-  const x = (c: number) => (n === 1 ? LEFT + span / 2 : LEFT + ((c - 1) * span) / (n - 1));
-  const column = n > 1 ? span / (n - 1) : Math.min(span, 240);
+  const x = (c: number) => (all <= 1 ? LEFT + span / 2 : LEFT + ((c - 1) * span) / (all - 1));
+  const column = all > 1 ? span / (all - 1) : Math.min(span, 240);
   const labelMax = Math.max(72, Math.min(column - 14, 220));
   const inside = (cx: number, lines: string[], width: (t: string) => number) => {
     const half = Math.max(...lines.map(width)) / 2;
@@ -158,17 +171,28 @@ export default function MovementChart({ movement, chapters, layers, structure = 
   const HEAD = LINE + 12;
   const PILL = 6;
   const carried = band ? band.beats.filter((b) => b.chapter !== null && b.chapter >= 1 && b.chapter <= n) : [];
-  const beatLines = carried.map((b) => wrapTo(b.name, labelMax - 14, plain, 2));
-  const tall = (lines: string[]) => lines.length * LINE + PILL;
+  // Each beat sits at the chapter that carries it. With a length planned, one that no chapter carries yet is
+  // drawn too, as an outline at the first chapter it usually falls in, written or still to come.
+  const drawn = (band ? band.beats : []).flatMap((beat) => {
+    if (beat.chapter !== null && beat.chapter >= 1 && beat.chapter <= n) return [{ beat, at: beat.chapter, outline: false }];
+    if (beat.chapter === null && beat.usual && beat.usual.from >= 1 && beat.usual.from <= all) return [{ beat, at: beat.usual.from, outline: true }];
+    return [];
+  });
+  const tall = (lines: number) => lines * LINE + PILL;
   const stacked = new Map<number, number>();
-  const pills = carried.map((beat, i) => {
-    const lines = beatLines[i];
-    const wide = Math.max(...lines.map(plain)) + 16;
-    const from = stacked.get(beat.chapter!) ?? 0;
-    stacked.set(beat.chapter!, from + tall(lines) + 4);
-    return { beat, lines, wide, from, cx: Math.min(W - 4 - wide / 2, Math.max(4 + wide / 2, x(beat.chapter!))) };
+  const pills = drawn.map(({ beat, at, outline }) => {
+    // A beat's name is never cut short while it can be read on three lines: "Approach to the inmost cave".
+    const lines = wrapTo(beat.name, Math.max(labelMax - 14, column - 18, 56), plain, 3);
+    // Carried away from where it usually falls: said under its name, since a color alone says it to nobody who cannot see it.
+    const flag = beat.timing === 'early' ? 'early' : beat.timing === 'late' ? 'late' : null;
+    const wide = Math.max(...lines.map(plain), flag ? bold(flag) : 0) + 16;
+    const from = stacked.get(at) ?? 0;
+    const height = tall(lines.length + (flag ? 1 : 0));
+    stacked.set(at, from + height + 4);
+    return { beat, at, outline, lines, flag, wide, from, height, cx: Math.min(W - 4 - wide / 2, Math.max(4 + wide / 2, x(at))) };
   });
   const bandBody = stacked.size ? Math.max(...stacked.values()) : 0;
+  const usualOf = (u: { from: number; to: number }) => (u.from === u.to ? `chapter ${u.from}` : `chapters ${u.from} to ${u.to}`);
   // The beats no chapter carries yet, named beside the count for as far as the width allows.
   const waiting = band ? band.beats.filter((b) => b.chapter === null).map((b) => b.name) : [];
   const counted = !band ? '' : carried.length === 0 ? `${band.name} · none of its ${band.beats.length} beats placed yet`
@@ -257,6 +281,9 @@ export default function MovementChart({ movement, chapters, layers, structure = 
   const flag = Math.round(size + 2);
   const columnEnd = movement.flags.length ? flagRow + flag + 8 : flagRow;
   const titles = chapters.map((ch) => wrapTo(ch.title.replace(/^Chapter \d+:\s*/i, ''), Math.max(72, Math.min(column - 10, 200)), plain, 3));
+  // What the chapters still to come are called, under their numbers.
+  const comeLabel = n === 0 ? `${all} ${all === 1 ? 'chapter' : 'chapters'} planned, none written yet`
+    : toCome === 1 ? 'still to come' : `${toCome} chapters still to come`;
   const height = columnEnd + LINE * (1 + Math.max(1, ...titles.map((t) => t.length))) + 12;
 
   // The stakes, as a line across the top: high stakes higher.
@@ -274,7 +301,7 @@ export default function MovementChart({ movement, chapters, layers, structure = 
   return (
     <div ref={frame} className="uv-story__drawing">
       <svg className="uv-mv" width={W} height={height} viewBox={`0 0 ${W} ${height}`} role="group"
-        aria-label={`How it moves across its ${n} chapters${movement.question ? `: ${movement.question}` : ''}`}>
+        aria-label={`How it moves across its ${n} ${n === 1 ? 'chapter' : 'chapters'}${toCome ? `, with ${toCome} still to come of the ${all} planned` : ''}${movement.question ? `: ${movement.question}` : ''}`}>
         {storyArc && (
           <g>
             <text x="14" y="22"><tspan className="uv-mv__band">STORY ARC</tspan><tspan className="uv-mv__note" dx="8">the stakes, chapter by chapter</tspan></text>
@@ -298,6 +325,23 @@ export default function MovementChart({ movement, chapters, layers, structure = 
           </g>
         ))}
 
+        {/* The chapters still to come of the length planned: a dashed column and a number each, and one line saying
+            what they are. Nothing in them can be chosen: there is no chapter there yet. */}
+        {toCome > 0 && (
+          <g aria-hidden="true">
+            {Array.from({ length: toCome }, (_, i) => n + 1 + i).map((c) => (
+              <g key={c}>
+                <line className="uv-mv__column uv-mv__column--tocome" x1={x(c)} y1={top} x2={x(c)} y2={columnEnd} />
+                <text className="uv-mv__chnum uv-mv__chnum--tocome" x={x(c)} y={columnEnd + LINE} textAnchor="middle">{c}</text>
+              </g>
+            ))}
+            {/* Under the chapters to come; where none is written it starts at the first, so it is read without scrolling. */}
+            {n === 0
+              ? <text className="uv-mv__chtitle uv-mv__chtitle--tocome" x="14" y={columnEnd + LINE * 2}>{comeLabel}</text>
+              : <text className="uv-mv__chtitle uv-mv__chtitle--tocome" x={inside((x(n + 1) + x(all)) / 2, [comeLabel], plain)} y={columnEnd + LINE * 2} textAnchor="middle">{comeLabel}</text>}
+          </g>
+        )}
+
         {/* The acts of its own plan, each across the chapters placed in it. */}
         {spans.map(({ act, from, to, x1, x2, name, label }) => (
           <g key={`${act.id}:${from}`} className="uv-mv__act">
@@ -315,18 +359,27 @@ export default function MovementChart({ movement, chapters, layers, structure = 
               <tspan className="uv-mv__band">STRUCTURE</tspan>
               <tspan className="uv-mv__note" dx="8">{counted}{yet ? `${lead}${yet}` : ''}</tspan>
             </text>
-            {NUMBERS > 0 && chapters.map((ch) => (
-              <text key={ch.id} className="uv-mv__beatchapter" x={x(ch.number)} y={top + NUMBERS - Math.round((LINE - cap) / 2)} textAnchor="middle" aria-hidden="true">{ch.number}</text>
+            {NUMBERS > 0 && Array.from({ length: all }, (_, i) => i + 1).map((c) => (
+              <text key={c} className={c > n ? 'uv-mv__beatchapter uv-mv__beatchapter--tocome' : 'uv-mv__beatchapter'} x={x(c)} y={top + NUMBERS - Math.round((LINE - cap) / 2)} textAnchor="middle" aria-hidden="true">{c}</text>
             ))}
-            {pills.map(({ beat, lines, wide, from, cx }) => (
-              <g key={beat.key} className="uv-mv__beat" onClick={() => onPick(beat.chapter!)}>
-                <rect className="uv-mv__beatmark" x={cx - wide / 2} y={beatsFrom + from} width={wide} height={tall(lines)} rx="4" />
-                {lines.map((line, j) => (
-                  <text key={`${j}:${line}`} className="uv-mv__beatname" x={cx} y={beatsFrom + from + PILL / 2 + cap + j * LINE + Math.round((LINE - cap) / 2) - 1} textAnchor="middle">{line}</text>
-                ))}
-                <title>{`${beat.name}: ${beat.what}${beat.how ? ` Here: ${beat.how}` : ''}`}</title>
-              </g>
-            ))}
+            {pills.map(({ beat, at, outline, lines, flag, wide, from, height, cx }) => {
+              const line = (j: number) => beatsFrom + from + PILL / 2 + cap + j * LINE + Math.round((LINE - cap) / 2) - 1;
+              const usually = beat.usual && planned ? ` It usually falls in ${usualOf(beat.usual)} of ${planned}.` : '';
+              return (
+                // One at a chapter there is opens that chapter, as a turning point does; one at a chapter still to come has nothing to open.
+                <g key={beat.key} className={`uv-mv__beat${outline ? ' uv-mv__beat--outline' : ''}${flag ? ' uv-mv__beat--off' : ''}${at > n ? ' uv-mv__beat--tocome' : ''}`}
+                  onClick={at <= n ? () => onPick(at) : undefined}>
+                  <rect className="uv-mv__beatmark" x={cx - wide / 2} y={beatsFrom + from} width={wide} height={height} rx="4" />
+                  {lines.map((text, j) => (
+                    <text key={`${j}:${text}`} className="uv-mv__beatname" x={cx} y={line(j)} textAnchor="middle">{text}</text>
+                  ))}
+                  {flag && <text className="uv-mv__beatflag" x={cx} y={line(lines.length)} textAnchor="middle">{flag}</text>}
+                  <title>{outline
+                    ? `${beat.name}: ${beat.what} No chapter carries it yet.${usually}`
+                    : `${beat.name}: ${beat.what}${beat.how ? ` Here: ${beat.how}` : ''}${flag ? ` Carried ${flag === 'early' ? 'earlier' : 'later'} than usual.${usually}` : ''}`}</title>
+                </g>
+              );
+            })}
           </g>
         )}
 

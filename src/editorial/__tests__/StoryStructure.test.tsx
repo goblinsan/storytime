@@ -20,10 +20,11 @@ const chapters = [
   { id: 'c3', number: 3, title: 'Chapter 3: The Ghost Hulk' },
 ];
 const beat = (key: string, name: string, part: string, chapter: number | null, more: Partial<StoryStructure['beats'][number]> = {}) => ({
-  key, part, name, what: `What ${name} is.`, usually: 'about halfway', chapter, chapterTitle: chapter ? chapters[chapter - 1].title : '', how: '', by: chapter ? 'author' as const : null, ...more,
+  key, part, name, what: `What ${name} is.`, usually: 'about halfway', chapter, chapterTitle: chapter ? chapters[chapter - 1].title : '', how: '', by: chapter ? 'author' as const : null,
+  usual: null, timing: null, due: null, ...more,
 });
 const structure: StoryStructure = {
-  key: 'three_act', name: 'Three-act', summary: 'Setup, confrontation, resolution.', of: null, placedAt: null, stale: false,
+  key: 'three_act', name: 'Three-act', summary: 'Setup, confrontation, resolution.', of: null, placedAt: null, stale: false, planned: null,
   parts: [{ key: 'act1', name: 'Act I: Setup', usually: 'the first quarter' }, { key: 'act2', name: 'Act II: Confrontation', usually: 'the middle half' }],
   beats: [
     beat('setup', 'Setup', 'act1', 1),
@@ -142,7 +143,7 @@ describe("the structure in the panel", () => {
 });
 
 describe('a chapter chosen on the drawing', () => {
-  const kept = { movement, drawnAt: null, stale: false, chapters, structure, structures: [] };
+  const kept = { movement, drawnAt: null, stale: false, chapters, structure, structures: [], planned: null };
 
   it('carries the beats placed on it, by name, with how it carries each', () => {
     const picked = pickedFor('The Harrowed Veil', kept, 1);
@@ -159,5 +160,84 @@ describe('a chapter chosen on the drawing', () => {
     // And with neither: a story whose chart shows only its chapters under its plan's acts.
     expect(pickedFor('The Harrowed Veil', { ...kept, movement: null, structure: null }, 3)).toMatchObject({ beats: [], structure: null });
     expect(pickedFor('The Harrowed Veil', kept, 9)).toBeNull();
+  });
+});
+
+describe('a planned length for the story', () => {
+  // Planned at six chapters with three written: the midpoint is carried later than usual, the climax has no
+  // chapter and usually falls in one still to come, and the first plot point has none where it usually falls.
+  const planned: StoryStructure = {
+    ...structure, planned: 6,
+    beats: [
+      beat('setup', 'Setup', 'act1', 1, { usual: { from: 1, to: 1 }, timing: 'usual' }),
+      beat('plot_point_1', 'First plot point', 'act1', null, { usual: { from: 2, to: 2 }, due: 'passed' }),
+      beat('midpoint', 'Midpoint', 'act2', 1, { usual: { from: 3, to: 4 }, timing: 'early' }),
+      beat('climax', 'Climax', 'act2', null, { usual: { from: 6, to: 6 }, due: 'ahead' }),
+    ],
+  };
+  const chart = (s: StoryStructure | null, length: number | null, ch = chapters) => renderToStaticMarkup(
+    <MovementChart movement={ch.length ? movement : NOTHING_DRAWN} chapters={ch} layers={layers} structure={s} planned={length} picked={null} onPick={nothing} />);
+  const marks = (html: string) => [...html.matchAll(/<g class="(uv-mv__beat[^"]*)"><rect class="uv-mv__beatmark" x="([\d.]+)"[^>]*><\/rect><text[^>]*>([^<]+)<\/text>/g)]
+    .map((m) => ({ classes: m[1], x: Number(m[2]), name: m[3] }));
+
+  it('draws the chapters still to come after the ones there are, numbered, and says how many', () => {
+    const html = chart(planned, 6);
+    expect([...html.matchAll(/class="uv-mv__chnum uv-mv__chnum--tocome"[^>]*>(\d+)</g)].map((m) => m[1])).toEqual(['4', '5', '6']);
+    expect(text(html)).toContain('3 chapters still to come');
+    expect(html).toContain('aria-label="How it moves across its 3 chapters, with 3 still to come of the 6 planned: Will he stay?"');
+    // The chapters there are can still be chosen; the ones to come cannot.
+    expect(html.match(/class="uv-mv__chapter"/g)).toHaveLength(3);
+  });
+
+  it('draws a beat no chapter carries as an outline where it usually falls, written or still to come', () => {
+    const drawn = marks(chart(planned, 6));
+    expect(drawn.map((m) => m.name)).toEqual(['Setup', 'First plot', 'Midpoint', 'Climax']);
+    const [setup, plot, , climax] = drawn;
+    expect(setup.classes).toBe('uv-mv__beat');
+    expect(plot.classes).toBe('uv-mv__beat uv-mv__beat--outline');
+    // The climax usually falls in the sixth chapter, which is still to come: an outline that opens nothing.
+    expect(climax.classes).toBe('uv-mv__beat uv-mv__beat--outline uv-mv__beat--tocome');
+    expect(climax.x).toBeGreaterThan(plot.x + 200);
+  });
+
+  it('says on a beat that it is carried early or late, in a word as well as a color', () => {
+    const html = chart(planned, 6);
+    expect(html).toMatch(/<g class="uv-mv__beat uv-mv__beat--off">.*?<text class="uv-mv__beatflag"[^>]*>early<\/text>/);
+    expect(html).toContain('Carried earlier than usual. It usually falls in chapters 3 to 4 of 6.</title>');
+    expect(html).toContain('<title>Climax: What Climax is. No chapter carries it yet. It usually falls in chapter 6 of 6.</title>');
+  });
+
+  it('draws none of that with no length planned: no chapters to come, no outlines, nothing marked early or late', () => {
+    const html = chart({ ...planned, planned: null, beats: planned.beats.map((b) => ({ ...b, usual: null, timing: null, due: null })) }, null);
+    expect(html).not.toContain('still to come');
+    expect(html).not.toContain('uv-mv__beat--outline');
+    expect(html).not.toContain('uv-mv__beatflag');
+    // What is left open after the last chapter is said beside it again, now that no chapters to come are drawn there.
+    expect(text(chart(structure, null))).not.toContain('Not shaped yet');
+  });
+
+  it('draws a story with no chapters as the chapters planned, with its beats where they usually fall', () => {
+    const none = { ...planned, beats: planned.beats.map((b) => ({ ...b, chapter: null, chapterTitle: '', by: null, timing: null, due: 'ahead' as const })) };
+    const html = chart(none, 6, []);
+    expect(text(html)).toContain('6 chapters planned, none written yet');
+    expect(marks(html).every((m) => m.classes.includes('uv-mv__beat--outline'))).toBe(true);
+    expect(marks(html)).toHaveLength(4);
+    expect(html).not.toContain('class="uv-mv__chapter"');
+  });
+
+  it('says in the panel what early and late are measured against, each beat\'s usual chapter, and which are off', () => {
+    const said = text(renderToStaticMarkup(<StructureBeats universeId="u" storyId="s" structure={planned} chapters={chapters} onKept={nothing} />));
+    expect(said).toContain('Measured against the 6 chapters it is planned to have, 3 of them still to come.');
+    expect(said).toContain('What Midpoint is. Usually about halfway: chapters 3 to 4 of 6. Carried earlier than usual.');
+    expect(said).toContain('What First plot point is. Usually about halfway: chapter 2 of 6. The chapters where it usually falls are written, and none carries it.');
+    expect(said).toContain('What Climax is. Usually about halfway: chapter 6 of 6. Still to come.');
+    // A beat carried where it usually falls says nothing more.
+    expect(said).toMatch(/What Setup is\. Usually about halfway: chapter 1 of 6\. First plot point/);
+  });
+
+  it('says in the panel that nothing is marked early or late until a length is set, and where to set it', () => {
+    const said = text(renderToStaticMarkup(<StructureBeats universeId="u" storyId="s" structure={structure} chapters={chapters} onKept={nothing} />));
+    expect(said).toContain('No length is set for it, so no beat is marked early or late. Set one beside Structure, above the drawing.');
+    expect(said).not.toContain('than usual');
   });
 });

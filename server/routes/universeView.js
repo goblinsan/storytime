@@ -27,7 +27,7 @@ import { parseList } from '../arcActs.js';
 import { actName, planOf, plansIn } from '../storyPlan.js';
 import { audienceOf, formOf } from '../workForms.js';
 import { buildMovementPrompt, chapterLines, fingerprintOf, readMovement } from '../storyMovement.js';
-import { beatsToPlace, buildPlacingPrompt, keptStructure, readPlacing, structureByKey, structureChoices, structureView } from '../storyStructures.js';
+import { beatsToPlace, buildPlacingPrompt, keptStructure, plannedLength, readPlacing, structureByKey, structureChoices, structureView } from '../storyStructures.js';
 import { fairShare, nameMatch, recordsMentioning } from '../deskLookup.js';
 import { buildFamilyTrees } from '../story-harness/familyTree.js';
 import { readEdge } from '../tieWords.js';
@@ -784,6 +784,8 @@ export async function viewItem(universeId, kind, itemId) {
       chapters, tellings: story?.tellings ?? [],
       // The structure it follows, with the chapter that carries each beat: what the conversation paces it by.
       structure: await structureOf(w, ordered),
+      // How many chapters it is planned to have, when the author has said.
+      planned: plannedLength(shape, ordered.length),
       // Its own plan (the arc it follows), and the plans there are in this universe to follow.
       plan: await planOf(db, universeId, w, ordered),
       plans: await plansIn(db, universeId),
@@ -1300,8 +1302,15 @@ async function structureOf(work, chapters) {
   return structureView(structure, keptStructure(shapeOf(work)).placed[structure.key], chapters, {
     of: story.id === work.id ? null : { id: story.id, title: story.title },
     fingerprint: fingerprintOf(chapters),
+    // How long this work is planned to be: a telling's own, since it has its own parts.
+    planned: plannedLength(shapeOf(work), chapters.length),
   });
 }
+
+/** Writes how long a work is planned to be, leaving the rest of its shape as it is. */
+const keepPlanned = (workId, value) => db.run(`UPDATE derivative_works SET metadata = jsonb_set(
+    jsonb_set(COALESCE(metadata, '{}'::jsonb), '{shape}', COALESCE(metadata->'shape', '{}'::jsonb), true),
+    '{shape,planned}', ?::jsonb, true) WHERE id = ?`, JSON.stringify(value), workId);
 
 /** Writes what is kept of a work's structure, leaving the rest of its shape as it is. */
 const keepStructure = (workId, value) => db.run(`UPDATE derivative_works SET metadata = jsonb_set(
@@ -1326,6 +1335,8 @@ async function storyWithMovement(universeId, storyId) {
       // The structure it follows, with the chapter that carries each beat, and the ones there are to choose between.
       structure: await structureOf(story, chapters),
       structures: structureChoices(),
+      // How many chapters it is planned to have, when the author has said: never fewer than it has.
+      planned: plannedLength(shapeOf(story), chapters.length),
     },
   };
 }
@@ -1389,6 +1400,24 @@ router.post('/:id/movement/:storyId', async (req, res) => {
   } finally {
     clearInterval(beat);
   }
+});
+
+/**
+ * Says how many chapters a story is planned to have, or that no length is planned. Never fewer than it has:
+ * a story with five chapters is planned at five (it is all there) or more (some are still to come).
+ */
+router.put('/:id/length/:storyId', async (req, res) => {
+  const found = await storyWithMovement(req.params.id, req.params.storyId);
+  if (!found) return res.status(404).json({ error: 'There is no such story in this universe.' });
+  const asked = req.body?.chapters ?? null;
+  if (asked !== null) {
+    if (!Number.isInteger(asked) || asked < 1 || asked > 500) return res.status(400).json({ error: 'A planned length is a whole number of chapters.' });
+    if (asked < found.chapters.length) {
+      return res.status(400).json({ error: `It already has ${found.chapters.length} chapters. Plan at least that many.` });
+    }
+  }
+  await keepPlanned(found.story.id, asked === null ? null : { chapters: asked });
+  return res.json((await storyWithMovement(req.params.id, req.params.storyId)).body);
 });
 
 /**

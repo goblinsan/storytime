@@ -29,6 +29,13 @@
  * moved by the collaborator; a beat on no chapter is anyone's to place.
  *
  * Adding a structure is adding an entry here: nothing else names them.
+ *
+ * A story may also be given a planned length, in chapters
+ * (`metadata.shape.planned = { chapters }`). With one, a beat's usual place is
+ * a chapter and not only a fraction of the way in, so the drawing can show the
+ * chapters still to come and say of each beat whether it is carried earlier or
+ * later than usual. Without one nothing is judged: a story still being written
+ * has beats ahead of it, and that is not a fault.
  */
 import { extractJson } from './canonAgent.js';
 
@@ -143,27 +150,53 @@ export function keptStructure(shape) {
 }
 
 /**
+ * The chapters a beat usually falls in, in a story of `planned` chapters: the
+ * chapters its usual stretch of the story's length reaches into. Where that
+ * stretch only touches a chapter's edge, the chapter is not counted: a beat
+ * that usually falls a quarter of the way in falls in chapter 2 of 4, not 1.
+ */
+export function usualChapters(at, planned) {
+  const from = Math.min(planned, Math.floor(at[0] * planned + 1e-9) + 1);
+  const to = Math.max(from, Math.min(planned, Math.ceil(at[1] * planned - 1e-9)));
+  return { from, to };
+}
+
+/** A story's planned length in chapters, as kept with its shape; never fewer than the chapters it has. Null when none is planned. */
+export function plannedLength(shape, chapterCount) {
+  const n = Number(shape?.planned?.chapters);
+  return Number.isInteger(n) && n > 0 ? Math.max(n, chapterCount) : null;
+}
+
+/**
  * A structure as a story follows it: its parts, and each beat with the chapter
  * that carries it now. A placement on a chapter that is gone is no placement.
- * `placing` is what is kept for this structure on the work in view.
+ * `placing` is what is kept for this structure on the work in view. With a
+ * planned length, each beat also says the chapters it usually falls in, and
+ * whether it is carried there, earlier or later; or, with no chapter, whether
+ * those chapters are already written or still to come.
  */
-export function structureView(structure, placing, chapters, { of = null, fingerprint = null } = {}) {
+export function structureView(structure, placing, chapters, { of = null, fingerprint = null, planned = null } = {}) {
   const byId = new Map(chapters.map((c) => [c.id, c]));
+  const written = chapters.length;
   const beats = structure.beats.map((b) => {
     const p = placing?.beats?.[b.key] ?? null;
     const on = p?.chapterId ? byId.get(p.chapterId) ?? null : null;
-    const gone = Boolean(p?.chapterId) && !on;
+    const usual = planned ? usualChapters(b.at, planned) : null;
     return {
       key: b.key, part: b.part, name: b.name, what: b.what, usually: b.usually,
       chapter: on ? on.number : null, chapterTitle: on ? said(on.title) : '',
       // Placed by someone only while it is on a chapter: off one, or on one that is gone, it is nobody's.
       how: on ? said(p.how) : '', by: on ? (p.by === 'agent' ? 'agent' : 'author') : null,
+      usual,
+      timing: usual && on ? (on.number < usual.from ? 'early' : on.number > usual.to ? 'late' : 'usual') : null,
+      due: usual && !on ? (usual.to <= written ? 'passed' : usual.from > written ? 'ahead' : 'now') : null,
     };
   });
   return {
     key: structure.key, name: structure.name, summary: structure.summary, of,
     parts: structure.parts.map(({ key, name, usually }) => ({ key, name, usually })),
     beats,
+    planned,
     placedAt: placing?.placedAt ?? null,
     // The collaborator placed some of them from chapters that have changed since.
     stale: Boolean(placing?.fingerprint && fingerprint && placing.fingerprint !== fingerprint && beats.some((b) => b.by === 'agent')),
@@ -238,18 +271,26 @@ export function readPlacing(text, { view, chapterCount }) {
 export function structureLines(view, { chapterCount, chapter = null } = {}) {
   if (!view) return [];
   const carried = view.beats.filter((b) => b.chapter);
+  const planned = view.planned ?? null;
+  const length = !planned ? `It has ${chapterCount} ${chapterCount === 1 ? 'chapter' : 'chapters'} so far`
+    : planned > chapterCount ? `The author plans it at ${planned} chapters; it has ${chapterCount} so far, so ${planned - chapterCount} ${planned - chapterCount === 1 ? 'is' : 'are'} still to come`
+      : `The author plans it at ${planned} ${planned === 1 ? 'chapter' : 'chapters'}, and it has them all`;
   const lines = [
     `THE STRUCTURE THE AUTHOR CHOSE FOR ${view.of ? `THE STORY THIS RETELLS, "${view.of.title}"` : 'IT'}: ${view.name}. ${view.summary}`,
-    `It has ${chapterCount} ${chapterCount === 1 ? 'chapter' : 'chapters'} so far; ${carried.length} of the ${view.beats.length} beats ${carried.length === 1 ? 'is' : 'are'} placed on a chapter.`
-      + ' Each beat, in order, with where it usually falls and the chapter that carries it now:',
+    `${length}; ${carried.length} of the ${view.beats.length} beats ${carried.length === 1 ? 'is' : 'are'} placed on a chapter.`
+      + ` Each beat, in order, with where it usually falls${planned ? ' (and which chapter that is, at the length planned)' : ''} and the chapter that carries it now:`,
   ];
+  const chaptersOf = (u) => (u.from === u.to ? `chapter ${u.from}` : `chapters ${u.from} to ${u.to}`);
   for (const part of view.parts) {
     lines.push(`  ${part.name} (usually ${part.usually})`);
     for (const b of view.beats.filter((x) => x.part === part.key)) {
+      const timing = b.timing === 'early' ? ', EARLIER than usual' : b.timing === 'late' ? ', LATER than usual' : '';
+      const due = b.due === 'passed' ? ', though the chapters where it usually falls are already written'
+        : b.due === 'ahead' ? ', and the chapters where it usually falls are still to come' : '';
       const where = b.chapter
-        ? `chapter ${b.chapter}${b.chapterTitle ? `, "${clip(b.chapterTitle, 80)}"` : ''}${b.how ? ` (${b.how})` : ''}${b.by === 'agent' ? ', as you placed it from the chapters' : ', placed by the author'}`
-        : 'no chapter yet';
-      lines.push(`    - ${b.name}: ${b.what} Usually ${b.usually}. Carried by: ${where}.`);
+        ? `chapter ${b.chapter}${b.chapterTitle ? `, "${clip(b.chapterTitle, 80)}"` : ''}${b.how ? ` (${b.how})` : ''}${b.by === 'agent' ? ', as you placed it from the chapters' : ', placed by the author'}${timing}`
+        : `no chapter yet${due}`;
+      lines.push(`    - ${b.name}: ${b.what} Usually ${b.usually}${b.usual ? ` (${chaptersOf(b.usual)} of ${planned})` : ''}. Carried by: ${where}.`);
     }
   }
   if (chapter) {
@@ -264,8 +305,10 @@ export const STRUCTURE_GUIDANCE = [
   'The story in view follows a structure the author chose (it is set out below). Use it as a guide to pacing. When it',
   'bears on what the author asks, say where the chapter in view sits in it; name a beat no chapter carries yet, or one',
   'that falls much earlier or later than usual for the chapters there are; and let it shape what you suggest comes',
-  'next, saying which beat a suggestion would carry. Judge early and late against the whole story only when you can',
-  'tell it is all there: a story still being written has beats ahead of it, and that is not a fault. The structure is a',
-  'guide, never a rule: the author may break it on purpose, so say what you see once and do not press it. Which',
-  'chapter carries a beat is set by the author beside the drawing, not by a change here: say what you would place.',
+  'next, saying which beat a suggestion would carry. Where the author has planned the story\'s length, each beat below',
+  'says the chapter it usually falls in and whether it is carried earlier or later than that: use those, and do not work',
+  'them out again. Where no length is planned, judge early and late only when you can tell the story is all there: a',
+  'story still being written has beats ahead of it, and that is not a fault. The structure is a guide, never a rule: the',
+  'author may break it on purpose, so say what you see once and do not press it. Which chapter carries a beat is set by',
+  'the author beside the drawing, not by a change here: say what you would place.',
 ];

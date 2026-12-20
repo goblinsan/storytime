@@ -147,6 +147,11 @@ function inViewLines(item, picturesShown) {
     if (item.openQuestions?.length) lines.push('OPEN QUESTIONS:', ...item.openQuestions.map((q) => `  - ${q.text ?? q}`));
     // Numbered as they stand, 1 to the last: the numbers the structure's beats are placed by.
     if (item.chapters?.length) lines.push('CHAPTERS:', ...item.chapters.map((c, i) => `  ${i + 1}. ${c.title}${c.description ? `: ${clip(c.description, 240)}` : ''}${c.proseLength ? '' : ' [no prose yet]'}`));
+    // How long it is planned to be, said here when no structure says it below.
+    if (item.planned && !item.structure) {
+      const have = item.chapters?.length ?? 0;
+      lines.push(`THE AUTHOR PLANS IT AT ${item.planned} ${item.planned === 1 ? 'CHAPTER' : 'CHAPTERS'}; it has ${have} so far${item.planned > have ? `, so ${item.planned - have} ${item.planned - have === 1 ? 'is' : 'are'} still to come` : ''}.`);
+    }
     lines.push(...planLines(item.plan, { chapterCount: item.chapters?.length ?? 0 }));
     lines.push(...structureLines(item.structure, { chapterCount: item.chapters?.length ?? 0 }));
     // A telling: the story it retells, what was asked of it, and which of its parts are its own.

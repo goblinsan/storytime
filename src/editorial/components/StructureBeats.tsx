@@ -11,6 +11,12 @@ import { editorialApi, type StoryMovement, type StoryStructure } from '../api';
  * read the chapters and place the ones not placed by hand. What the author
  * places stays where they put it. A beat with no chapter yet is the gap the
  * structure is there to show, so it is said as plainly as one that has one.
+ *
+ * With a length planned for the story, each beat's usual place is said as a
+ * chapter, and a beat carried earlier or later than that says so; one with no
+ * chapter says whether the chapters where it usually falls are written or
+ * still to come. With no length planned none of that is judged, and it says
+ * where a length is set.
  */
 
 interface Props {
@@ -90,6 +96,12 @@ export default function StructureBeats({ universeId, storyId, structure, chapter
             {placed === 0 ? `None of its ${total} beats is placed on a chapter yet.` : `${placed} of its ${total} beats ${placed === 1 ? 'is' : 'are'} placed on a chapter.`}
             {structure.stale ? ' The chapters have changed since the collaborator placed the ones it placed.' : ''}
           </p>
+          {/* What early and late are measured against, or that nothing is, and where that is set. */}
+          <p className="uv-arranged__field uv-muted">
+            {structure.planned
+              ? `Measured against the ${structure.planned} ${structure.planned === 1 ? 'chapter' : 'chapters'} it is planned to have${structure.planned > chapters.length ? `, ${structure.planned - chapters.length} of them still to come` : ''}.`
+              : 'No length is set for it, so no beat is marked early or late. Set one beside Structure, above the drawing.'}
+          </p>
           {placing ? (
             <div className="uv-working uv-beats__working">
               <span className="uv-working__pulse" aria-hidden="true" />
@@ -109,7 +121,10 @@ export default function StructureBeats({ universeId, storyId, structure, chapter
           ) : null}
         </>
       ) : (
-        <p className="uv-arranged__field">It has no chapters yet, so none of its {total} beats has one. The collaborator works from them as the story is shaped.</p>
+        <p className="uv-arranged__field">
+          It has no chapters yet, so none of its {total} beats has one. The collaborator works from them as the story is shaped.
+          {structure.planned ? ` At the ${structure.planned} ${structure.planned === 1 ? 'chapter' : 'chapters'} planned, each says below where it usually falls.` : ''}
+        </p>
       )}
       {error && <p className="uv-beats__failed" role="alert">{error}</p>}
       {/* Side by side where the panel is wide (under the drawing, in a narrow window), so the whole pattern is in
@@ -132,7 +147,20 @@ export default function StructureBeats({ universeId, storyId, structure, chapter
                     </select>
                   ) : <span className="uv-beats__aside">No chapter yet</span>}
                 </div>
-                <p className="uv-beats__what">{beat.what} <span className="uv-beats__aside">Usually {beat.usually}.</span></p>
+                <p className="uv-beats__what">
+                  {beat.what}{' '}
+                  <span className="uv-beats__aside">
+                    Usually {beat.usually}{beat.usual && structure.planned ? `: ${beat.usual.from === beat.usual.to ? `chapter ${beat.usual.from}` : `chapters ${beat.usual.from} to ${beat.usual.to}`} of ${structure.planned}` : ''}.
+                  </span>
+                </p>
+                {/* Against the length planned: carried away from its usual place, or not carried and where that leaves it. */}
+                {beat.timing === 'early' || beat.timing === 'late' ? (
+                  <p className="uv-beats__what uv-beats__flag">Carried {beat.timing === 'early' ? 'earlier' : 'later'} than usual.</p>
+                ) : beat.due === 'passed' ? (
+                  <p className="uv-beats__what uv-beats__flag">The chapters where it usually falls are written, and none carries it.</p>
+                ) : beat.due === 'ahead' ? (
+                  <p className="uv-beats__what"><span className="uv-beats__aside">Still to come.</span></p>
+                ) : null}
                 {beat.chapter !== null && (beat.how || beat.by === 'agent') ? (
                   <p className="uv-beats__what">
                     {beat.how ? <>In{' '}{onPickChapter

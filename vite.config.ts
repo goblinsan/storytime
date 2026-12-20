@@ -1,6 +1,13 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
+/**
+ * Where the dev server sends what the API answers. The API's own port unless
+ * CONTESORA_DEV_API names another, so a second working copy can run beside the
+ * first on ports of its own (two sessions at work on the app at once).
+ */
+const API = process.env.CONTESORA_DEV_API || 'http://localhost:3001'
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
   // Where the built client is served from. The gateway preview deployment
@@ -26,25 +33,25 @@ export default defineConfig(({ command }) => ({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: API,
         changeOrigin: true,
       },
       // Reference art is served by the API from import/, not from public/, so
       // it has to be proxied too or every portrait is a broken image in dev.
       '/reference': {
-        target: 'http://localhost:3001',
+        target: API,
         changeOrigin: true,
       },
       // Kept pictures, likewise: the API reads them off the storage volume.
       // Without this the dev server answers with index.html and every accepted
       // portrait is a broken image that looks like the copy failed.
       '/media-files': {
-        target: 'http://localhost:3001',
+        target: API,
         changeOrigin: true,
       },
       // A published work's pictures (server/editions.js).
       '/editions': {
-        target: 'http://localhost:3001',
+        target: API,
         changeOrigin: true,
       },
     },

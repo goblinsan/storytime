@@ -999,6 +999,86 @@ describe('making a faith, and the ties set on a record', () => {
 });
 
 
+describe('a planned length for a story', () => {
+  const kept = async (id = ids.story) => (await request(app).get(`/api/universe-view/${U}/movement/${id}`)).body;
+  const plan = (chapters, id = ids.story) => request(app).put(`/api/universe-view/${U}/length/${id}`).send({ chapters });
+  const choose = (key) => request(app).put(`/api/universe-view/${U}/structure/${ids.story}`).send({ key });
+  const beatOf = (body, key) => body.structure.beats.find((b) => b.key === key);
+  const say = async (inView) => {
+    writeFileSync(reply, JSON.stringify({ written: 'It is recorded.', sources: [], new: '', options: [], ask: '', next: '' }));
+    await request(app).post(`/api/universe-view/${U}/converse`).send({ inView, thread: [], message: 'How is it paced?' });
+    return JSON.parse(readFileSync(heard, 'utf8')).prompt;
+  };
+
+  it('has none at first, is set in chapters, and is kept with the story beside the rest of its shape', async () => {
+    expect((await kept()).planned).toBeNull();
+    const set = await plan(8);
+    expect(set.status).toBe(200);
+    expect(set.body.planned).toBe(8);
+    expect((await kept()).planned).toBe(8);
+    expect((await request(app).get(`/api/universe-view/${U}/item/story/${ids.story}`)).body).toMatchObject({ planned: 8, seed: 'A child counts the lamps.', decisions: ['A countdown.'] });
+    // The drawing kept with it is untouched.
+    expect(set.body.movement).toMatchObject({ question: 'Will Lyra count the last lamp?' });
+  });
+
+  it('refuses fewer chapters than it has, anything that is not a whole number of chapters, and a story not in this universe', async () => {
+    const few = await plan(1);
+    expect(few.status).toBe(400);
+    expect(few.body.error).toBe('It already has 2 chapters. Plan at least that many.');
+    expect((await plan(2.5)).status).toBe(400);
+    expect((await plan('eight')).status).toBe(400);
+    expect((await plan(0)).status).toBe(400);
+    expect((await plan(8, 'no-such-story')).status).toBe(404);
+    expect((await kept()).planned).toBe(8);
+  });
+
+  it('says of each beat, against it, the chapter it usually falls in and whether it is carried early or late', async () => {
+    const chosen = await choose('three_act');
+    // Placed earlier on: the inciting incident and the midpoint, both on the second chapter of the two there are.
+    expect(beatOf(chosen.body, 'midpoint')).toMatchObject({ chapter: 2, usual: { from: 4, to: 5 }, timing: 'early', due: null });
+    expect(beatOf(chosen.body, 'inciting')).toMatchObject({ chapter: 2, usual: { from: 1, to: 2 }, timing: 'usual' });
+    expect(beatOf(chosen.body, 'setup')).toMatchObject({ chapter: null, usual: { from: 1, to: 1 }, timing: null, due: 'passed' });
+    expect(beatOf(chosen.body, 'climax')).toMatchObject({ chapter: null, usual: { from: 7, to: 8 }, due: 'ahead' });
+    expect(chosen.body.structure.planned).toBe(8);
+  });
+
+  it('tells the conversation the planned length and what falls early, of a story and of a chapter of it', async () => {
+    const story = await say({ kind: 'story', id: ids.story });
+    expect(story).toContain('The author plans it at 8 chapters; it has 2 so far, so 6 are still to come; 2 of the 8 beats are placed on a chapter.');
+    expect(story).toMatch(/Midpoint: [^\n]*Usually about halfway \(chapters 4 to 5 of 8\)\. Carried by: chapter 2, "The second night", placed by the author, EARLIER than usual\./);
+    expect(story).toMatch(/use those, and do not work\s+them out again/);
+    expect(await say({ kind: 'chapter', id: ids.ch2 })).toContain('The author plans it at 8 chapters; it has 2 so far, so 6 are still to come');
+    // With no structure, the length is still said of the story.
+    await choose(null);
+    expect(await say({ kind: 'story', id: ids.story })).toContain('THE AUTHOR PLANS IT AT 8 CHAPTERS; it has 2 so far, so 6 are still to come.');
+  });
+
+  it('is never fewer than the chapters there are, and is each work\'s own: a telling has its own length', async () => {
+    await plan(2);
+    expect((await kept()).planned).toBe(2);
+    const third = (await request(app).post(`/api/derivatives/surface/${ids.story}/parts`).send({ title: 'The third night' })).body.id;
+    // A chapter was added past the length planned: the plan grows with the story.
+    expect((await kept()).planned).toBe(3);
+    await request(app).delete(`/api/derivatives/${third}`);
+    expect((await kept(ids.telling)).planned).toBeNull();
+    expect((await plan(6, ids.telling)).body.planned).toBe(6);
+    expect((await kept()).planned).toBe(2);
+    await plan(null, ids.telling);
+  });
+
+  it('is unset again, and then nothing is judged or said of it', async () => {
+    const none = await plan(null);
+    expect(none.status).toBe(200);
+    expect(none.body.planned).toBeNull();
+    await choose('three_act');
+    const body = await kept();
+    expect(body.structure.planned).toBeNull();
+    expect(body.structure.beats.every((b) => b.usual === null && b.timing === null && b.due === null)).toBe(true);
+    expect(await say({ kind: 'story', id: ids.story })).not.toMatch(/The author plans it|THE AUTHOR PLANS IT/);
+    await choose(null);
+  });
+});
+
 describe("a story's plan: the arc it follows, read on the story", () => {
   const item = async (kind, id) => (await request(app).get(`/api/universe-view/${U}/item/${kind}/${id}`)).body;
   const setPlan = (arcId, id = ids.story) => request(app).put(`/api/universe-view/${U}/plan/${id}`).send({ arcId });

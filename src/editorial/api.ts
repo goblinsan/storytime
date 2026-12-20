@@ -2688,6 +2688,11 @@ export const editorialApi = {
     return readStages<StoryMovement>(response, onStage);
   },
 
+  /** Says how many chapters a story is planned to have (never fewer than it has), or null for no planned length. */
+  async setPlannedLength(universeId: string, storyId: string, chapters: number | null): Promise<StoryMovement> {
+    return request<StoryMovement>('PUT', `/universe-view/${encodeURIComponent(universeId)}/length/${encodeURIComponent(storyId)}`, { body: { chapters } });
+  },
+
   /** Sets the plan a story follows: one of the universe's by id, 'new' for one of its own, or null for none. */
   async setPlan(universeId: string, storyId: string, arcId: string | null): Promise<{ arcId: string | null }> {
     return request<{ arcId: string | null }>('PUT', `/universe-view/${encodeURIComponent(universeId)}/plan/${encodeURIComponent(storyId)}`, { body: { arcId } });
@@ -2931,6 +2936,8 @@ export interface ViewItem {
   position?: { number: number; of: number } | null;
   /** The structure a story follows (or the story a chapter in view belongs to), with where its beats land. */
   structure?: StoryStructure | null;
+  /** How many chapters a story is planned to have, when the author has said. */
+  planned?: number | null;
   /** A story's own plan (or the plan of the story a chapter in view belongs to); null when it follows none. */
   plan?: StoryPlan | null;
   /** The plans there are in the universe for a story to follow. */
@@ -3056,6 +3063,8 @@ export interface StoryStructure {
   placedAt: string | null;
   /** The chapters have changed since the collaborator placed the beats it placed. */
   stale: boolean;
+  /** How many chapters the story is planned to have, when the author has said; never fewer than it has. */
+  planned: number | null;
 }
 export interface StoryBeat {
   key: string;
@@ -3069,8 +3078,14 @@ export interface StoryBeat {
   chapterTitle: string;
   /** How that chapter carries it, in the collaborator's words, when it placed it. */
   how: string;
-  /** Who placed it: the author (a chapter, or none), the collaborator, or nobody yet. */
+  /** Who placed it: the author, the collaborator, or nobody yet. */
   by: 'author' | 'agent' | null;
+  /** With a planned length: the chapters it usually falls in, of that length. Null when no length is planned. */
+  usual: { from: number; to: number } | null;
+  /** With a planned length and a chapter: whether that chapter is where it usually falls, earlier or later. */
+  timing: 'early' | 'late' | 'usual' | null;
+  /** With a planned length and no chapter: whether the chapters where it usually falls are written, being reached, or still to come. */
+  due: 'passed' | 'now' | 'ahead' | null;
 }
 /**
  * A story's plan (server/storyPlan.js): the arc it follows, read as part of the story. What it is underneath,
@@ -3124,4 +3139,6 @@ export interface StoryMovement {
   /** The structure it follows, or null; and the structures there are to choose between. */
   structure: StoryStructure | null;
   structures: Array<{ key: string; name: string; summary: string }>;
+  /** How many chapters it is planned to have, when the author has said; never fewer than it has. */
+  planned: number | null;
 }
